@@ -91,7 +91,7 @@ _Avoid_: Auto-detect, Sniffing, Crawling
 _Avoid_: Refresh, Fetch, Pull, Update
 
 **Feed Status**:
-源健康状态。The outcome state of a **Feed**'s latest **Sync**—either **Healthy**（正常）or **Failing**（失败，recording consecutive failure count and latest error summary without ever auto-unsubscribing the **Feed**).
+源健康状态。The outcome state of a **Feed**'s latest remote **Sync**—either **Healthy**（正常）or **Failing**（失败，recording consecutive failure count and latest error summary without ever auto-unsubscribing the **Feed**); local skips caused by the device being offline do not count as failures and never transition a **Feed** to **Failing**.
 _Avoid_: Sync State, Error State, Health Flag
 
 **OPML Transfer**:
