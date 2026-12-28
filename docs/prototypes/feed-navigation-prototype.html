@@ -1,0 +1,3566 @@
+<!DOCTYPE html>
+<!--
+  THROWAWAY UI PROTOTYPE — NOT PRODUCTION CODE
+  Ticket: #13 原型验证：主信息流与核心导航的 Material 3 Expressive 体验
+  Plan: Three radically different Material 3 Expressive variants of Loomfeed's main feed & core navigation,
+        switchable via ?variant=A|B|C and the floating bottom switcher bar (← / →).
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Loomfeed 原型验证 #13 — 主信息流与核心导航 (Material 3 Expressive)</title>
+<style>
+  /* ==========================================================================
+     1. Material 3 Expressive Theme Tokens (Issue #7)
+     ========================================================================== */
+  :root,
+  [data-theme="light"] {
+    --md-surface: #FBF9F5;
+    --md-surface-container-lowest: #FFFFFF;
+    --md-surface-container-low: #F4F0E9;
+    --md-surface-container: #EDE8DF;
+    --md-surface-container-high: #E7E1D6;
+    --md-surface-container-highest: #E0D9CD;
+
+    --md-primary: #3A5A78;
+    --md-on-primary: #FFFFFF;
+    --md-primary-container: #D3E4F8;
+    --md-on-primary-container: #112E48;
+
+    --md-secondary: #53606E;
+    --md-secondary-container: #D7E3F0;
+    --md-on-secondary-container: #162432;
+
+    --md-tertiary: #9A6B3E;
+    --md-on-tertiary: #FFFFFF;
+    --md-tertiary-container: #F7DFC7;
+    --md-on-tertiary-container: #3B220B;
+
+    --md-error: #B3261E;
+    --md-on-error: #FFFFFF;
+    --md-error-container: #F9DEDC;
+    --md-on-error-container: #410E0B;
+
+    --md-on-surface: #1C1B19;
+    --md-on-surface-variant: #57534C;
+    --md-outline: #837E75;
+    --md-outline-variant: #D6D0C5;
+    --md-inverse-surface: #31302D;
+    --md-inverse-on-surface: #F5F1EA;
+    --md-inverse-primary: #A6CBEF;
+    --md-scrim: rgba(28, 27, 25, 0.36);
+    --thumb-read-filter: saturate(0.55) opacity(0.68);
+    --phone-shadow: 0 28px 70px rgba(24, 22, 18, 0.16), 0 4px 16px rgba(24, 22, 18, 0.08);
+  }
+
+  [data-theme="dark"] {
+    --md-surface: #141413;
+    --md-surface-container-lowest: #0E0E0D;
+    --md-surface-container-low: #1C1C1A;
+    --md-surface-container: #22211F;
+    --md-surface-container-high: #2C2B28;
+    --md-surface-container-highest: #373531;
+
+    --md-primary: #A3C9EB;
+    --md-on-primary: #06314E;
+    --md-primary-container: #214360;
+    --md-on-primary-container: #D3E4F8;
+
+    --md-secondary: #BAC7D6;
+    --md-secondary-container: #2D3946;
+    --md-on-secondary-container: #D7E3F0;
+
+    --md-tertiary: #E5B689;
+    --md-on-tertiary: #45270A;
+    --md-tertiary-container: #633F1D;
+    --md-on-tertiary-container: #FDE4CB;
+
+    --md-error: #F2B8B5;
+    --md-on-error: #601410;
+    --md-error-container: #6B1E1A;
+    --md-on-error-container: #F9DEDC;
+
+    --md-on-surface: #EAE6DF;
+    --md-on-surface-variant: #B5AFA4;
+    --md-outline: #8D877D;
+    --md-outline-variant: #44403A;
+    --md-inverse-surface: #EAE6DF;
+    --md-inverse-on-surface: #1C1B19;
+    --md-inverse-primary: #3A5A78;
+    --md-scrim: rgba(0, 0, 0, 0.56);
+    --thumb-read-filter: saturate(0.5) opacity(0.55);
+    --phone-shadow: 0 28px 70px rgba(0, 0, 0, 0.55), 0 4px 18px rgba(0, 0, 0, 0.4);
+  }
+
+  [data-theme="amoled"] {
+    --md-surface: #000000;
+    --md-surface-container-lowest: #000000;
+    --md-surface-container-low: #111110;
+    --md-surface-container: #181816;
+    --md-surface-container-high: #22221F;
+    --md-surface-container-highest: #2C2B28;
+
+    --md-primary: #A3C9EB;
+    --md-on-primary: #06314E;
+    --md-primary-container: #1D3B55;
+    --md-on-primary-container: #D3E4F8;
+
+    --md-secondary: #BAC7D6;
+    --md-secondary-container: #27323E;
+    --md-on-secondary-container: #D7E3F0;
+
+    --md-tertiary: #E5B689;
+    --md-on-tertiary: #45270A;
+    --md-tertiary-container: #5A391A;
+    --md-on-tertiary-container: #FDE4CB;
+
+    --md-error: #F2B8B5;
+    --md-on-error: #601410;
+    --md-error-container: #631A16;
+    --md-on-error-container: #F9DEDC;
+
+    --md-on-surface: #ECEAE4;
+    --md-on-surface-variant: #A8A39A;
+    --md-outline: #7D7870;
+    --md-outline-variant: #34322E;
+    --md-inverse-surface: #ECEAE4;
+    --md-inverse-on-surface: #141413;
+    --md-inverse-primary: #3A5A78;
+    --md-scrim: rgba(0, 0, 0, 0.72);
+    --thumb-read-filter: saturate(0.45) opacity(0.52);
+    --phone-shadow: 0 28px 70px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  [data-theme="dynamic"] {
+    /* Android 12+ Dynamic Color simulation (Sage Pine & Berry Clay) */
+    --md-surface: #F6F9F4;
+    --md-surface-container-lowest: #FFFFFF;
+    --md-surface-container-low: #EFF4EC;
+    --md-surface-container: #E7EEE4;
+    --md-surface-container-high: #E0E8DC;
+    --md-surface-container-highest: #D8E2D4;
+
+    --md-primary: #36644F;
+    --md-on-primary: #FFFFFF;
+    --md-primary-container: #C6EBD7;
+    --md-on-primary-container: #0D3525;
+
+    --md-secondary: #516358;
+    --md-secondary-container: #D4E7DA;
+    --md-on-secondary-container: #13251B;
+
+    --md-tertiary: #845263;
+    --md-on-tertiary: #FFFFFF;
+    --md-tertiary-container: #FFD9E4;
+    --md-on-tertiary-container: #381120;
+
+    --md-error: #BA1A1A;
+    --md-on-error: #FFFFFF;
+    --md-error-container: #FFDAD6;
+    --md-on-error-container: #410002;
+
+    --md-on-surface: #181D1A;
+    --md-on-surface-variant: #4A544E;
+    --md-outline: #747E78;
+    --md-outline-variant: #C6D1C9;
+    --md-inverse-surface: #2C322E;
+    --md-inverse-on-surface: #EEF3EC;
+    --md-inverse-primary: #9FD4B8;
+    --md-scrim: rgba(24, 29, 26, 0.36);
+    --thumb-read-filter: saturate(0.55) opacity(0.68);
+    --phone-shadow: 0 28px 70px rgba(22, 42, 30, 0.14), 0 4px 16px rgba(22, 42, 30, 0.07);
+  }
+
+  /* Motion Scheme: Material 3 Expressive */
+  :root {
+    --spring-spatial: cubic-bezier(0.34, 1.48, 0.64, 1);
+    --spring-spatial-soft: cubic-bezier(0.28, 1.24, 0.56, 1);
+    --effect-standard: cubic-bezier(0.2, 0, 0, 1);
+    --dur-spatial: 380ms;
+    --dur-effect: 200ms;
+    --font-sans: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "Roboto", sans-serif;
+  }
+
+  [data-reduce-motion="true"] {
+    --spring-spatial: linear;
+    --spring-spatial-soft: linear;
+    --effect-standard: linear;
+    --dur-spatial: 1ms;
+    --dur-effect: 1ms;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    background: #1B1D21;
+    color: #EAECEF;
+    overflow-x: hidden;
+  }
+
+  /* ==========================================================================
+     2. Prototype Workbench Layout (Outside the Android Phone Frame)
+     ========================================================================== */
+  .workbench {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: minmax(290px, 340px) auto minmax(290px, 350px);
+    gap: 28px;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 28px 92px;
+    background:
+      radial-gradient(circle at 20% 15%, rgba(58, 90, 120, 0.22), transparent 44%),
+      radial-gradient(circle at 82% 80%, rgba(154, 107, 62, 0.16), transparent 40%),
+      #14161A;
+  }
+
+  @media (max-width: 1160px) {
+    .workbench {
+      grid-template-columns: 1fr;
+      justify-items: center;
+      padding: 18px 16px 96px;
+    }
+    .side-panel {
+      width: 100%;
+      max-width: 440px;
+    }
+    .side-panel.left { order: 2; }
+    .phone-stage { order: 1; }
+    .side-panel.right { order: 3; }
+  }
+
+  .side-panel {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 20px;
+    padding: 18px;
+    backdrop-filter: blur(14px);
+    align-self: start;
+    margin-top: 12px;
+  }
+
+  .proto-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(219, 39, 119, 0.18);
+    border: 1px solid rgba(244, 114, 182, 0.35);
+    color: #F9A8D4;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    margin-bottom: 10px;
+  }
+
+  .panel-title {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 700;
+    color: #F7F8FA;
+  }
+
+  .panel-desc {
+    margin: 0 0 14px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #A6B0BE;
+  }
+
+  .control-group {
+    margin-bottom: 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .control-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #8E99A8;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .chip-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wb-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    background: rgba(255, 255, 255, 0.05);
+    color: #DCE2EA;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .wb-btn:hover {
+    background: rgba(255, 255, 255, 0.11);
+  }
+
+  .wb-btn.active {
+    background: #D3E4F8;
+    color: #112E48;
+    border-color: #D3E4F8;
+    font-weight: 600;
+  }
+
+  .variant-spec-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .variant-spec-list li {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #C7CFD9;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .variant-spec-list strong {
+    color: #FFFFFF;
+    font-weight: 600;
+  }
+
+  .hint-box {
+    font-size: 12px;
+    line-height: 1.6;
+    color: #AEB8C6;
+    background: rgba(58, 90, 120, 0.18);
+    border: 1px solid rgba(163, 201, 235, 0.2);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+
+  .hint-box b { color: #E8F1FA; }
+
+  .state-pre {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #0D0F12;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: #9EE3C4;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .event-log {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 175px;
+    overflow-y: auto;
+  }
+
+  .event-item {
+    font-size: 11.5px;
+    color: #B6C0CD;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.035);
+    border-left: 2px solid #A3C9EB;
+  }
+
+  .event-item time {
+    color: #7D8897;
+    font-variant-numeric: tabular-nums;
+    margin-right: 6px;
+  }
+
+  /* ==========================================================================
+     3. Android Phone Viewport Frame (400 x 844dp portrait)
+     ========================================================================== */
+  .phone-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .phone-shell {
+    width: 400px;
+    height: 832px;
+    max-height: calc(100vh - 110px);
+    min-height: 660px;
+    border-radius: 42px;
+    padding: 10px;
+    background: linear-gradient(145deg, #2D3138, #1B1E23);
+    box-shadow: var(--phone-shadow);
+    position: relative;
+  }
+
+  .phone-screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 34px;
+    background: var(--md-surface);
+    color: var(--md-on-surface);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background var(--dur-effect) var(--effect-standard),
+                color var(--dur-effect) var(--effect-standard);
+    user-select: none;
+  }
+
+  /* Android Status Bar */
+  .status-bar {
+    height: 36px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-on-surface);
+    flex-shrink: 0;
+    z-index: 25;
+    position: relative;
+  }
+
+  .camera-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #101114;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: inset 0 0 2px rgba(255, 255, 255, 0.25);
+  }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    opacity: 0.88;
+  }
+
+  /* App Content Area */
+  .app-viewport {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .scroll-canvas {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    position: relative;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+  }
+  .scroll-canvas::-webkit-scrollbar { display: none; }
+
+  /* ==========================================================================
+     4. Top App Bar Variants (MediumFlexible / LargeFlexible / Compact)
+     ========================================================================== */
+  .top-bar-wrap {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--md-surface);
+    transition: background var(--dur-effect) var(--effect-standard),
+                box-shadow var(--dur-effect) var(--effect-standard);
+  }
+
+  .top-bar-wrap.scrolled {
+    background: var(--md-surface-container);
+  }
+
+  .top-bar-row {
+    height: 52px;
+    padding: 0 8px 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .top-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .top-bar-compact-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity var(--dur-effect) var(--effect-standard),
+                transform var(--dur-effect) var(--effect-standard);
+  }
+
+  .top-bar-wrap.scrolled .top-bar-compact-title,
+  [data-variant="C"] .top-bar-compact-title,
+  .top-bar-wrap.always-compact .top-bar-compact-title {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .top-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: background var(--dur-effect) var(--effect-standard),
+                color var(--dur-effect) var(--effect-standard),
+                transform var(--dur-spatial) var(--spring-spatial);
+  }
+
+  .icon-btn:hover { background: color-mix(in srgb, var(--md-on-surface) 7%, transparent); }
+  .icon-btn:active { transform: scale(0.9); }
+  .icon-btn:disabled { opacity: 0.34; pointer-events: none; }
+  .icon-btn.primary-tint { color: var(--md-primary); }
+
+  /* Flexible Expanded Header inside scroll flow */
+  .flexible-header {
+    padding: 2px 18px 10px;
+    transition: opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  .flexible-title-medium {
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.2;
+    font-weight: 780;
+    letter-spacing: 0;
+    color: var(--md-on-surface);
+  }
+
+  .flexible-title-large {
+    margin: 2px 0 0;
+    font-size: 32px;
+    line-height: 1.15;
+    font-weight: 820;
+    letter-spacing: -0.01em;
+    color: var(--md-on-surface);
+  }
+
+  .flexible-subtitle {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .unread-inline-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ==========================================================================
+     5. Material 3 Expressive Connected ToggleButton (ButtonGroup)
+     ========================================================================== */
+  .filter-bar-sticky {
+    position: sticky;
+    top: 52px;
+    z-index: 18;
+    padding: 6px 16px 10px;
+    background: var(--md-surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    transition: background var(--dur-effect) var(--effect-standard);
+  }
+
+  .filter-bar-sticky.scrolled-bg {
+    background: var(--md-surface-container);
+  }
+
+  .connected-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .connected-btn {
+    appearance: none;
+    border: none;
+    height: 38px;
+    padding: 0 16px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    /* Unselected connected shape: outer pill, inner 4dp */
+    border-radius: 6px;
+    transition:
+      border-radius var(--dur-spatial) var(--spring-spatial),
+      background var(--dur-effect) var(--effect-standard),
+      color var(--dur-effect) var(--effect-standard),
+      padding var(--dur-spatial) var(--spring-spatial),
+      transform var(--dur-spatial) var(--spring-spatial);
+  }
+
+  .connected-btn:first-child { border-top-left-radius: 20px; border-bottom-left-radius: 20px; }
+  .connected-btn:last-child { border-top-right-radius: 20px; border-bottom-right-radius: 20px; }
+  .connected-btn:active { transform: scale(0.95); }
+
+  /* Selected Expressive morph: becomes full pill! */
+  .connected-btn.selected {
+    border-radius: 20px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font-weight: 700;
+    padding: 0 18px;
+  }
+
+  .connected-btn .count-num {
+    font-size: 12px;
+    opacity: 0.88;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .connected-group.compact .connected-btn {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+  .connected-group.compact .connected-btn.selected {
+    padding: 0 14px;
+  }
+
+  /* Variant B: Editorial Header + Right-Aligned Compact Toggle Row */
+  .editorial-masthead-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 18px 12px;
+  }
+
+  /* Variant C: Floating Thumb-Zone Filter Bar above NavigationBar */
+  .thumb-filter-dock {
+    position: absolute;
+    left: 50%;
+    bottom: 84px;
+    transform: translateX(-50%) translateY(0);
+    z-index: 22;
+    padding: 5px;
+    border-radius: 999px;
+    background: var(--md-surface-container-high);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    transition: transform var(--dur-spatial) var(--spring-spatial-soft),
+                opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  .thumb-filter-dock.scoped-bottom {
+    bottom: 26px;
+  }
+
+  .thumb-filter-dock.hidden-scroll {
+    transform: translateX(-50%) translateY(24px) scale(0.92);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .thumb-filter-dock .connected-btn {
+    height: 36px;
+    background: transparent;
+  }
+  .thumb-filter-dock .connected-btn.selected {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+  }
+
+  /* ==========================================================================
+     6. Pull-to-Refresh Expressive ContainedLoadingIndicator
+     ========================================================================== */
+  .ptr-indicator-wrap {
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-56px) scale(0.6);
+    z-index: 28;
+    opacity: 0;
+    pointer-events: none;
+    transition: transform var(--dur-spatial) var(--spring-spatial),
+                opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  .ptr-indicator-wrap.pulling,
+  .ptr-indicator-wrap.syncing {
+    opacity: 1;
+  }
+
+  .ptr-indicator-wrap.syncing {
+    transform: translateX(-50%) translateY(8px) scale(1);
+  }
+
+  .contained-loader {
+    height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .expressive-shape-spinner {
+    width: 24px;
+    height: 24px;
+    animation: expressiveSpin 1.6s linear infinite;
+  }
+
+  .expressive-shape-spinner path {
+    fill: var(--md-primary);
+    transform-origin: center;
+    animation: expressivePulse 1.6s ease-in-out infinite;
+  }
+
+  [data-reduce-motion="true"] .expressive-shape-spinner,
+  [data-reduce-motion="true"] .expressive-shape-spinner path {
+    animation: none;
+  }
+
+  @keyframes expressiveSpin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+
+  @keyframes expressivePulse {
+    0%, 100% { transform: scale(0.92); }
+    50% { transform: scale(1.06); }
+  }
+
+  /* ==========================================================================
+     7. Article List & 3 Radically Different Variant Layouts
+     ========================================================================== */
+  .feed-list-container {
+    padding-bottom: 108px;
+  }
+
+  [data-variant="C"] .feed-list-container {
+    padding-bottom: 146px;
+  }
+
+  /* Swipe Row Wrapper */
+  .swipe-shell {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .swipe-bg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 22px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .swipe-bg.show-right {
+    opacity: 1;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .swipe-bg.show-left {
+    opacity: 1;
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+  }
+
+  .swipe-action-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    transform: scale(0.85);
+    transition: transform var(--dur-spatial) var(--spring-spatial);
+  }
+
+  .swipe-bg.armed .swipe-action-pill {
+    transform: scale(1.08);
+  }
+
+  .article-card {
+    position: relative;
+    z-index: 2;
+    cursor: pointer;
+    touch-action: pan-y;
+    transition:
+      transform var(--dur-spatial) var(--spring-spatial-soft),
+      background var(--dur-effect) var(--effect-standard),
+      opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  .article-card.dragging {
+    transition: none;
+  }
+
+  .swipe-shell.removing {
+    transition: max-height 240ms var(--effect-standard), opacity 180ms ease, margin 240ms ease;
+    max-height: 0 !important;
+    opacity: 0;
+    margin-bottom: 0 !important;
+  }
+
+  /* --- VARIANT A: Tonal Floating Cards (织物浮岛卡片) --- */
+  [data-variant="A"] .feed-list-container {
+    padding: 4px 12px 104px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  [data-variant="A"] .swipe-shell {
+    border-radius: 16px;
+  }
+
+  [data-variant="A"] .article-card {
+    background: var(--md-surface-container-low);
+    border-radius: 16px;
+    padding: 13px 14px;
+  }
+
+  [data-variant="A"] .article-card.is-read {
+    background: var(--md-surface-container-lowest);
+  }
+
+  /* --- VARIANT B: Editorial Date-Bucketed SegmentedListItem Stacks (编辑分段纸面) --- */
+  [data-variant="B"] .scroll-canvas {
+    background: var(--md-surface-container-low);
+  }
+  [data-variant="B"] .top-bar-wrap:not(.scrolled) {
+    background: var(--md-surface-container-low);
+  }
+  [data-variant="B"] .feed-list-container {
+    padding: 0 12px 112px;
+  }
+
+  .bucket-header {
+    padding: 12px 8px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--md-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .bucket-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 2px; /* ListItemDefaults.SegmentedGap */
+  }
+
+  [data-variant="B"] .swipe-shell {
+    border-radius: 4px;
+  }
+  [data-variant="B"] .swipe-shell:first-child {
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+  }
+  [data-variant="B"] .swipe-shell:last-child {
+    border-bottom-left-radius: 20px;
+    border-bottom-right-radius: 20px;
+  }
+
+  [data-variant="B"] .article-card {
+    background: var(--md-surface-container-lowest);
+    padding: 13px 15px 13px 17px;
+  }
+
+  [data-variant="B"] .article-card.is-read {
+    background: color-mix(in srgb, var(--md-surface-container-lowest) 72%, var(--md-surface-container-low));
+  }
+
+  .unread-left-bar {
+    position: absolute;
+    left: 6px;
+    top: 14px;
+    bottom: 14px;
+    width: 3px;
+    border-radius: 999px;
+    background: var(--md-primary);
+    transition: opacity var(--dur-effect) var(--effect-standard), transform var(--dur-spatial) var(--spring-spatial);
+  }
+
+  .article-card.is-read .unread-left-bar {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+
+  /* --- VARIANT C: Borderless Print Journal + Thumb-First (单手极简沉底) --- */
+  [data-variant="C"] .feed-list-container {
+    padding: 2px 0 144px;
+  }
+
+  [data-variant="C"] .swipe-shell {
+    border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+  }
+  [data-variant="C"] .swipe-shell:last-child {
+    border-bottom: none;
+  }
+
+  [data-variant="C"] .article-card {
+    background: var(--md-surface);
+    padding: 14px 18px;
+  }
+
+  [data-variant="C"] .article-card.is-read .art-title,
+  [data-variant="C"] .article-card.is-read .art-summary {
+    opacity: 0.62;
+  }
+
+  /* Shared Internal Card Typography & Media */
+  .meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--md-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-variant="B"] .meta-row {
+    margin-bottom: 0;
+    margin-top: 8px;
+  }
+
+  .meta-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .unread-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--md-primary);
+    flex-shrink: 0;
+    transition: opacity var(--dur-effect) var(--effect-standard), transform var(--dur-spatial) var(--spring-spatial);
+  }
+
+  .article-card.is-read .unread-dot {
+    opacity: 0;
+    transform: scale(0);
+    width: 0;
+    margin-right: -6px;
+  }
+
+  .favicon-badge {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .favicon-badge.lg {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px; /* small 8dp */
+    font-size: 14px;
+  }
+
+  .feed-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+
+  .detached-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--md-surface-container-highest);
+    color: var(--md-on-surface-variant);
+    font-size: 10.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  .meta-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .star-mark {
+    color: var(--md-tertiary);
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .card-body-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .card-text-col {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Dual-dimension Read Status distinction (Issue #7) */
+  .art-title {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 1.38;
+    font-weight: 680; /* titleMediumEmphasized */
+    color: var(--md-on-surface);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    transition: color var(--dur-effect) var(--effect-standard);
+  }
+
+  .article-card.is-read .art-title {
+    font-weight: 450; /* titleMedium */
+    color: var(--md-on-surface-variant);
+  }
+
+  .art-summary {
+    margin: 5px 0 0;
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--md-on-surface-variant);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .art-thumb {
+    flex-shrink: 0;
+    overflow: hidden;
+    background: var(--md-surface-container-high);
+    transition: filter var(--dur-effect) var(--effect-standard);
+  }
+
+  .article-card.is-read .art-thumb {
+    filter: var(--thumb-read-filter);
+  }
+
+  [data-variant="A"] .art-thumb {
+    width: 82px;
+    height: 82px;
+    border-radius: 14px;
+  }
+
+  [data-variant="B"] .art-thumb {
+    width: 76px;
+    height: 58px;
+    border-radius: 12px;
+    margin-top: 2px;
+  }
+
+  [data-variant="C"] .art-thumb {
+    width: 88px;
+    height: 66px;
+    border-radius: 14px;
+    margin-top: 2px;
+  }
+
+  .art-thumb svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .session-kept-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    margin-left: 4px;
+  }
+
+  /* ==========================================================================
+     8. Subscriptions Directory (SegmentedListItem + Folder Collapse + Failing)
+     ========================================================================== */
+  .subs-wrap {
+    padding: 4px 14px 124px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .folder-quick-rail {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 0 6px;
+    scrollbar-width: none;
+  }
+  .folder-quick-rail::-webkit-scrollbar { display: none; }
+
+  .rail-pill {
+    flex-shrink: 0;
+    border: none;
+    padding: 7px 13px;
+    border-radius: 999px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rail-pill .dot-cnt {
+    color: var(--md-primary);
+    font-weight: 700;
+  }
+
+  .seg-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px; /* SegmentedGap */
+  }
+
+  .seg-section-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 6px 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--md-on-surface-variant);
+  }
+
+  .seg-item {
+    background: var(--md-surface-container-low);
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background var(--dur-effect) var(--effect-standard);
+  }
+
+  [data-variant="B"] .seg-item {
+    background: var(--md-surface-container-lowest);
+  }
+
+  .seg-item:first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+  .seg-item:last-child { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+  .seg-item:only-child { border-radius: 20px; }
+  .seg-item:hover { background: var(--md-surface-container); }
+
+  .seg-item.folder-header-item {
+    background: var(--md-surface-container);
+    padding: 11px 10px 11px 14px;
+  }
+
+  .seg-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .seg-title {
+    font-size: 14.5px;
+    font-weight: 620;
+    color: var(--md-on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .seg-sub {
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .seg-sub.error-text {
+    color: var(--md-error);
+    font-weight: 500;
+  }
+
+  .unread-count-pill {
+    min-width: 24px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .unread-count-pill.zero {
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-weight: 500;
+  }
+
+  .failing-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+    font-size: 10.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .failing-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--md-error);
+    flex-shrink: 0;
+  }
+
+  .chevron-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform var(--dur-spatial) var(--spring-spatial);
+  }
+  .chevron-btn.collapsed { transform: rotate(-90deg); }
+
+  /* Add Subscription FAB */
+  .fab-add {
+    position: absolute;
+    right: 18px;
+    bottom: 92px;
+    z-index: 23;
+    height: 54px;
+    min-width: 54px;
+    padding: 0 18px;
+    border-radius: 18px;
+    border: none;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: transform var(--dur-spatial) var(--spring-spatial),
+                box-shadow var(--dur-effect) var(--effect-standard);
+  }
+  .fab-add:active { transform: scale(0.93); }
+
+  /* ==========================================================================
+     9. Bottom Navigation Bar — 3 Distinct Expressive Silhouettes!
+     ========================================================================== */
+  .bottom-nav-host {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 24;
+    pointer-events: none;
+  }
+
+  /* Variant A: Docked M3 Expressive NavigationBar */
+  [data-variant="A"] .nav-bar {
+    pointer-events: auto;
+    background: var(--md-surface-container);
+    padding: 8px 12px 16px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 30%, transparent);
+  }
+
+  /* Variant B: Floating Capsule Expressive NavigationBar */
+  [data-variant="B"] .bottom-nav-host {
+    padding: 0 22px 18px;
+  }
+  [data-variant="B"] .nav-bar {
+    pointer-events: auto;
+    background: var(--md-surface-container-highest);
+    border-radius: 999px;
+    padding: 7px 10px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Variant C: Compact M3 ShortNavigationBar (horizontal icon+label pills) */
+  [data-variant="C"] .nav-bar {
+    pointer-events: auto;
+    background: var(--md-surface-container-low);
+    padding: 8px 14px 18px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);
+  }
+
+  .nav-item {
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 0;
+    cursor: pointer;
+    position: relative;
+  }
+
+  [data-variant="C"] .nav-item {
+    flex-direction: row;
+    height: 40px;
+    border-radius: 999px;
+    gap: 6px;
+    transition: background var(--dur-effect) var(--effect-standard), color var(--dur-effect) var(--effect-standard);
+  }
+
+  [data-variant="C"] .nav-item.active {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+  }
+
+  .nav-pill {
+    width: 60px;
+    height: 30px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    transition: background var(--dur-effect) var(--effect-standard),
+                transform var(--dur-spatial) var(--spring-spatial);
+  }
+
+  [data-variant="B"] .nav-pill {
+    width: 56px;
+    height: 30px;
+  }
+
+  [data-variant="C"] .nav-pill {
+    width: auto;
+    height: auto;
+    background: transparent !important;
+  }
+
+  .nav-item.active .nav-pill {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+  }
+
+  .nav-item:active .nav-pill {
+    transform: scale(0.92);
+  }
+
+  .nav-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    transition: font-weight var(--dur-effect) var(--effect-standard);
+  }
+
+  .nav-item.active .nav-label {
+    font-weight: 700;
+    color: var(--md-on-surface);
+  }
+
+  [data-variant="C"] .nav-item.active .nav-label {
+    color: var(--md-on-secondary-container);
+  }
+
+  .nav-badge {
+    position: absolute;
+    top: 1px;
+    right: 8px;
+    min-width: 17px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  [data-variant="C"] .nav-badge {
+    position: static;
+    margin-left: 1px;
+  }
+
+  .gesture-pill {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--md-on-surface) 28%, transparent);
+    z-index: 30;
+    pointer-events: none;
+  }
+
+  /* ==========================================================================
+     10. Empty States (MaterialShapes Organic Polygon Container — Issue #15)
+     ========================================================================== */
+  .empty-state {
+    padding: 58px 28px 120px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .organic-shape-box {
+    width: 88px;
+    height: 88px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 18px;
+    color: var(--md-on-primary-container);
+  }
+
+  .organic-shape-box svg.shape-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: var(--md-primary-container);
+  }
+
+  .organic-shape-box.tertiary svg.shape-bg {
+    fill: var(--md-tertiary-container);
+  }
+  .organic-shape-box.tertiary {
+    color: var(--md-on-tertiary-container);
+  }
+
+  .organic-shape-box .shape-icon {
+    position: relative;
+    z-index: 2;
+  }
+
+  .empty-title {
+    margin: 0 0 6px;
+    font-size: 18px;
+    font-weight: 720;
+    color: var(--md-on-surface);
+  }
+
+  .empty-sub {
+    margin: 0 0 20px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--md-on-surface-variant);
+    max-width: 270px;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+  }
+
+  .m3-btn {
+    border: none;
+    height: 40px;
+    padding: 0 20px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 650;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: transform var(--dur-spatial) var(--spring-spatial), opacity 150ms ease;
+  }
+  .m3-btn:active { transform: scale(0.95); }
+  .m3-btn.filled { background: var(--md-primary); color: var(--md-on-primary); }
+  .m3-btn.tonal { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .m3-btn.text { background: transparent; color: var(--md-primary); padding: 0 12px; }
+
+  /* ==========================================================================
+     11. Overlays: Snackbar, Dialog, ModalBottomSheet, Context Menu, Mini Reader
+     ========================================================================== */
+  .snackbar {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 92px;
+    z-index: 35;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: var(--md-inverse-surface);
+    color: var(--md-inverse-on-surface);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+    transform: translateY(20px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform var(--dur-spatial) var(--spring-spatial),
+                opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  [data-variant="C"] .snackbar { bottom: 136px; }
+  .snackbar.open { transform: translateY(0); opacity: 1; pointer-events: auto; }
+
+  .snackbar-action {
+    border: none;
+    background: transparent;
+    color: var(--md-inverse-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 2px 4px;
+    flex-shrink: 0;
+  }
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--md-scrim);
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-effect) var(--effect-standard);
+  }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .scrim.sheet-mode { align-items: flex-end; }
+
+  .m3-dialog {
+    width: calc(100% - 44px);
+    max-width: 328px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border-radius: 28px; /* extraLarge */
+    padding: 22px 22px 18px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.25);
+    transform: scale(0.92);
+    transition: transform var(--dur-spatial) var(--spring-spatial);
+  }
+  .scrim.open .m3-dialog { transform: scale(1); }
+
+  .dialog-title {
+    margin: 0 0 10px;
+    font-size: 19px;
+    font-weight: 700;
+  }
+
+  .dialog-body {
+    margin: 0 0 20px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--md-on-surface-variant);
+  }
+
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .m3-sheet {
+    width: 100%;
+    background: var(--md-surface-container-low);
+    color: var(--md-on-surface);
+    border-radius: 28px 28px 0 0; /* extraLarge top */
+    padding: 10px 20px 28px;
+    box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.22);
+    transform: translateY(100%);
+    transition: transform var(--dur-spatial) var(--spring-spatial-soft);
+    max-height: 82%;
+    overflow-y: auto;
+  }
+  .scrim.open .m3-sheet { transform: translateY(0); }
+
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--md-outline-variant);
+    margin: 0 auto 14px;
+  }
+
+  .m3-input {
+    width: 100%;
+    height: 46px;
+    border-radius: 14px;
+    border: 1.5px solid var(--md-outline-variant);
+    background: var(--md-surface-container-lowest);
+    color: var(--md-on-surface);
+    padding: 0 14px;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+  }
+  .m3-input:focus { border-color: var(--md-primary); }
+
+  .paste-chip {
+    margin-top: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    font-size: 12px;
+    border: none;
+    cursor: pointer;
+  }
+
+  .menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 6px;
+  }
+
+  .menu-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface);
+    padding: 12px 10px;
+    border-radius: 12px;
+    font-family: inherit;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .menu-row:hover { background: var(--md-surface-container); }
+
+  .error-banner {
+    margin-top: 10px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  /* Mini Reader Overlay (verifies Issue #8 "read stays in place" & "mark unread preserved") */
+  .reader-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 38;
+    background: var(--md-surface);
+    display: flex;
+    flex-direction: column;
+    transform: translateX(100%);
+    transition: transform var(--dur-spatial) var(--spring-spatial-soft);
+  }
+  .reader-overlay.open { transform: translateX(0); }
+
+  .reader-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 20px 96px;
+  }
+
+  .reader-floating-toolbar {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    height: 54px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  }
+
+  /* ==========================================================================
+     12. Floating Bottom Variant Switcher (prototype/UI.md Requirement)
+     ========================================================================== */
+  .proto-switcher {
+    position: fixed;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    z-index: 999;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 999px;
+    background: #101216;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+    color: #F8FAFC;
+  }
+
+  .proto-arrow {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: #FFFFFF;
+    font-size: 16px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 140ms ease, transform 140ms ease;
+  }
+  .proto-arrow:hover { background: rgba(255, 255, 255, 0.18); }
+  .proto-arrow:active { transform: scale(0.92); }
+
+  .proto-variant-pill {
+    border: none;
+    background: transparent;
+    color: #9CA6B4;
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 150ms ease;
+  }
+  .proto-variant-pill:hover { color: #FFFFFF; }
+  .proto-variant-pill.active {
+    background: #F4F0E9;
+    color: #141413;
+  }
+
+  .kbd-tip {
+    font-size: 11px;
+    color: #7D8796;
+    padding: 0 8px 0 4px;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 640px) {
+    .kbd-tip { display: none; }
+    .proto-variant-pill span.long-name { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="workbench">
+  <!-- LEFT PANEL: Variant Breakdown & Theme / Scenario Controls -->
+  <aside class="side-panel left">
+    <div class="proto-badge">PROTOTYPE #13 · THROWAWAY</div>
+    <h1 class="panel-title" id="variantTitle">方案 A · 织物浮岛卡片</h1>
+    <p class="panel-desc" id="variantDesc"></p>
+
+    <ul class="variant-spec-list" id="variantSpecs"></ul>
+
+    <div class="control-group">
+      <div class="control-label">
+        <span>主题与色板测试（Issue #7）</span>
+      </div>
+      <div class="chip-grid" id="themeControls">
+        <button class="wb-btn active" data-set-theme="light">浅色纸白</button>
+        <button class="wb-btn" data-set-theme="dark">温润深色</button>
+        <button class="wb-btn" data-set-theme="amoled">AMOLED 纯黑</button>
+        <button class="wb-btn" data-set-theme="dynamic">Dynamic Color</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-label"><span>交互与边界模拟</span></div>
+      <div class="chip-grid">
+        <button class="wb-btn" id="btnSimSync">触发下拉 Sync</button>
+        <button class="wb-btn" id="btnSimPartialSync">模拟部分失败 Sync</button>
+        <button class="wb-btn" id="btnToggleZero">切换零订阅空态</button>
+        <button class="wb-btn" id="btnToggleReduceMotion">减弱动效：关</button>
+        <button class="wb-btn" id="btnResetData">重置示例数据</button>
+      </div>
+    </div>
+
+    <div class="hint-box">
+      <b>上手体验提示：</b><br/>
+      • <b>右滑</b>文章卡片 → 切换已读/未读（未读页直接移出 + 撤销）<br/>
+      • <b>左滑</b>文章卡片 → 切换收藏（暖琥珀星标）<br/>
+      • <b>点击</b>文章 → 进阅读页标已读，返回「未读」仍留在原位<br/>
+      • <b>长按 / 右键</b>卡片 → 上下文菜单；<b>下拉列表</b> → Expressive Sync<br/>
+      • 底部 <b>← / →</b>（或键盘方向键）在 A / B / C 三个结构方案间切换
+    </div>
+  </aside>
+
+  <!-- CENTER: Realistic Portrait Android Phone Frame -->
+  <main class="phone-stage">
+    <div class="phone-shell">
+      <div class="phone-screen" id="phoneScreen" data-variant="A" data-theme="light" data-reduce-motion="false">
+        <!-- Status Bar -->
+        <div class="status-bar">
+          <span>09:41</span>
+          <div class="camera-dot"></div>
+          <div class="status-icons">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21L15.6 16.2C14.6 15.45 13.35 15 12 15C10.65 15 9.4 15.45 8.4 16.2L12 21ZM12 3C7.95 3 4.21 4.34 1.2 6.6L3 9C5.5 7.12 8.62 6 12 6C15.38 6 18.5 7.12 21 9L22.8 6.6C19.79 4.34 16.05 3 12 3ZM12 9C9.3 9 6.81 9.89 4.8 11.4L6.6 13.8C8.1 12.67 9.97 12 12 12C14.03 12 15.9 12.67 17.4 13.8L19.2 11.4C17.19 9.89 14.7 9 12 9Z"/></svg>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4z"/></svg>
+          </div>
+        </div>
+
+        <!-- Pull-to-refresh Expressive ContainedLoadingIndicator -->
+        <div class="ptr-indicator-wrap" id="ptrIndicator">
+          <div class="contained-loader">
+            <svg class="expressive-shape-spinner" id="ptrSpinnerSvg" viewBox="0 0 24 24">
+              <path id="ptrMorphPath" d="M12 2.2c1.8 0 2.7 1.8 4.2 2.5 1.5.7 3.5.3 4.4 1.7.9 1.4.2 3.3.6 4.9.4 1.6 1.8 2.9 1.2 4.5-.6 1.6-2.5 2-3.6 3.2-1.1 1.2-1.2 3.2-2.8 3.7-1.6.5-3.2-.7-4.8-.7s-3.2 1.2-4.8.7c-1.6-.5-1.7-2.5-2.8-3.7-1.1-1.2-3-1.6-3.6-3.2-.6-1.6.8-2.9 1.2-4.5.4-1.6-.3-3.5.6-4.9.9-1.4 2.9-1 4.4-1.7C9.3 4 10.2 2.2 12 2.2z"/>
+            </svg>
+            <span id="ptrText" style="display:none;">同步中…</span>
+          </div>
+        </div>
+
+        <!-- Dynamic App Viewport -->
+        <div class="app-viewport" id="appViewport"></div>
+
+        <!-- Variant C Floating Thumb-Zone Filter Bar -->
+        <div class="thumb-filter-dock" id="thumbFilterDock" style="display:none;"></div>
+
+        <!-- Subscriptions Add Feed FAB -->
+        <button class="fab-add" id="fabAddFeed" style="display:none;" aria-label="添加订阅">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>添加订阅</span>
+        </button>
+
+        <!-- Bottom Navigation Bar (3 Destinations) -->
+        <div class="bottom-nav-host" id="bottomNavHost">
+          <nav class="nav-bar" id="bottomNavBar" aria-label="主导航"></nav>
+        </div>
+
+        <!-- Snackbar -->
+        <div class="snackbar" id="snackbar">
+          <span id="snackbarMsg"></span>
+          <button class="snackbar-action" id="snackbarAction" style="display:none;"></button>
+        </div>
+
+        <!-- Mini Reader Preview Overlay -->
+        <div class="reader-overlay" id="readerOverlay"></div>
+
+        <!-- Modal Scrim (Dialog / Sheet / Context Menu) -->
+        <div class="scrim" id="modalScrim"></div>
+
+        <!-- Android Gesture Bar -->
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- RIGHT PANEL: Live State Inspector (prototype/SKILL.md Rule #5) -->
+  <aside class="side-panel right">
+    <div class="control-label">
+      <span>实时状态面板（State Inspector）</span>
+      <span id="stateBadge" style="color:#A3C9EB;">LIVE</span>
+    </div>
+    <pre class="state-pre" id="stateJson"></pre>
+
+    <div class="control-group">
+      <div class="control-label"><span>最近交互日志</span></div>
+      <div class="event-log" id="eventLog"></div>
+    </div>
+  </aside>
+</div>
+
+<!-- Floating Bottom Variant Switcher (prototype/UI.md) -->
+<div class="proto-switcher" role="region" aria-label="原型方案切换器">
+  <button class="proto-arrow" id="prevVariant" title="上一方案 (←)" aria-label="上一方案">←</button>
+  <button class="proto-variant-pill active" data-variant-btn="A">A<span class="long-name"> · 织物浮岛卡片</span></button>
+  <button class="proto-variant-pill" data-variant-btn="B">B<span class="long-name"> · 编辑分段纸面</span></button>
+  <button class="proto-variant-pill" data-variant-btn="C">C<span class="long-name"> · 单手极简沉底</span></button>
+  <button class="proto-arrow" id="nextVariant" title="下一方案 (→)" aria-label="下一方案">→</button>
+  <span class="kbd-tip">← / → 切换</span>
+</div>
+
+<script>
+(function () {
+  /* ==========================================================================
+     1. Variant Metadata & Structural Diff Specs
+     ========================================================================== */
+  const VARIANTS = {
+    A: {
+      key: 'A',
+      name: '织物浮岛卡片',
+      desc: '经典 Material 3 Expressive 温润卡片流：独立圆角面色块替代分割线，顶部中型弹性标题栏配吸顶胶囊筛选，信息层次稳重耐看。',
+      specs: [
+        '<strong>顶栏与筛选：</strong>MediumFlexibleTopAppBar + 吸顶 Connected ToggleButton（带内联未读数）。',
+        '<strong>卡片容器：</strong>独立 16dp 浮岛卡片（surfaceContainerLow / 已读退至 Lowest），8dp 间距零分割线。',
+        '<strong>图文与未读：</strong>元信息置顶 + 82×82 方图（无图自动铺满）；未读采用 6dp 靛青圆点 + Emphasized 双维字阶。',
+        '<strong>底部导航：</strong>贴底 Expressive 3 目的地导航栏，订阅页为分组一体卡片叠层。'
+      ]
+    },
+    B: {
+      key: 'B',
+      name: '编辑分段纸面',
+      desc: '极具 2026 M3 Expressive 辨识度的编辑报风格：大字号报头、按时间段分桶的 SegmentedListItem 编组、标题优先排版与悬浮胶囊底栏。',
+      specs: [
+        '<strong>顶栏与筛选：</strong>LargeFlexibleTopAppBar 大报头，筛选胶囊内嵌至报头右侧，首屏更聚焦正文标题。',
+        '<strong>卡片容器：</strong>按「今天 / 昨天 / 更早」分桶的 SegmentedListItem 编组（外角 20dp / 内角 4dp / 2dp 缝隙）。',
+        '<strong>图文与未读：</strong>标题置顶、来源沉底的编辑层级 + 左侧 3dp 靛青竖条未读锚点 + 76×58 4:3 横图。',
+        '<strong>底部导航：</strong>悬浮胶囊式 NavigationBar（surfaceContainerHighest 阴影浮岛），视觉辨识度最高。'
+      ]
+    },
+    C: {
+      key: 'C',
+      name: '单手极简沉底',
+      desc: '面向大屏单手握持与长文专注扫描的克制流：顶部极致轻量化，将「未读 / 全部」筛选下沉至拇指热区悬浮胶囊（下滑自动收起）。',
+      specs: [
+        '<strong>顶栏与筛选：</strong>精简紧凑顶栏释放首屏空间；Connected ToggleButton 下沉至底栏上方悬浮，下滑自动隐藏、上滑呼出。',
+        '<strong>卡片容器：</strong>全幅纸面无框列表 + 极淡 55% outlineVariant 分隔线，最大化留白与阅读呼吸感。',
+        '<strong>图文与未读：</strong>去圆点去色条，依靠干净的明度衰减 + Emphasized 字重区分已读，88×66 大方横图。',
+        '<strong>底部导航：</strong>紧凑水平胶囊底栏（ShortNavigationBar 风格）；订阅页顶部增加分组快切横滑条。'
+      ]
+    }
+  };
+
+  /* ==========================================================================
+     2. Inline SVG Editorial Illustrations (100% offline, realistic covers)
+     ========================================================================== */
+  const THUMBS = {
+    loom: `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg">
+      <rect width="160" height="120" fill="#DDE6EF"/>
+      <path d="M0 78 Q45 50 92 74 T160 66 L160 120 L0 120 Z" fill="#3A5A78" opacity="0.88"/>
+      <path d="M0 95 Q60 72 118 92 T160 88 L160 120 L0 120 Z" fill="#233D55"/>
+      <circle cx="118" cy="34" r="18" fill="#E4B689"/>
+      <rect x="20" y="24" width="54" height="6" rx="3" fill="#3A5A78" opacity="0.35"/>
+      <rect x="20" y="36" width="38" height="6" rx="3" fill="#3A5A78" opacity="0.22"/>
+    </svg>`,
+    sqlite: `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg">
+      <rect width="160" height="120" fill="#E8E2D6"/>
+      <rect x="24" y="22" width="112" height="20" rx="10" fill="#3A5A78"/>
+      <rect x="24" y="50" width="112" height="20" rx="10" fill="#5D7B96"/>
+      <rect x="24" y="78" width="112" height="20" rx="10" fill="#9A6B3E"/>
+      <circle cx="40" cy="32" r="4" fill="#FBF9F5"/>
+      <circle cx="40" cy="60" r="4" fill="#FBF9F5"/>
+      <circle cx="40" cy="88" r="4" fill="#FBF9F5"/>
+    </svg>`,
+    m3: `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg">
+      <rect width="160" height="120" fill="#F2E4D4"/>
+      <path d="M80 18 C98 18 106 34 120 42 C134 50 144 62 136 78 C128 94 110 92 98 102 C86 112 74 112 62 102 C50 92 32 94 24 78 C16 62 26 50 40 42 C54 34 62 18 80 18 Z" fill="#9A6B3E" opacity="0.86"/>
+      <circle cx="80" cy="64" r="20" fill="#FBF9F5"/>
+      <circle cx="80" cy="64" r="9" fill="#3A5A78"/>
+    </svg>`,
+    paper: `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg">
+      <rect width="160" height="120" fill="#D9E5DF"/>
+      <rect x="28" y="18" width="104" height="84" rx="12" fill="#FBF9F5"/>
+      <rect x="42" y="34" width="60" height="8" rx="4" fill="#2F5947"/>
+      <rect x="42" y="50" width="76" height="5" rx="2.5" fill="#93ABA0"/>
+      <rect x="42" y="61" width="68" height="5" rx="2.5" fill="#93ABA0"/>
+      <rect x="42" y="72" width="46" height="5" rx="2.5" fill="#C49A6C"/>
+    </svg>`,
+    city: `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg">
+      <rect width="160" height="120" fill="#24303C"/>
+      <rect x="18" y="52" width="26" height="68" rx="4" fill="#3E5871"/>
+      <rect x="52" y="30" width="32" height="90" rx="4" fill="#5A7894"/>
+      <rect x="92" y="44" width="28" height="76" rx="4" fill="#3A5A78"/>
+      <rect x="126" y="64" width="20" height="56" rx="4" fill="#9A6B3E"/>
+      <circle cx="122" cy="26" r="10" fill="#F3D4AE"/>
+    </svg>`
+  };
+
+  /* ==========================================================================
+     3. Material Symbols Rounded Inline SVG Icons (Weight 400, 24dp)
+     ========================================================================== */
+  const ICONS = {
+    feed: (filled) => filled
+      ? `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h11l5 5v11q0 .825-.587 1.413T19 21H5Zm2-4h10v-2H7v2Zm0-4h10v-2H7v2Zm0-4h7V7H7v2Z"/></svg>`
+      : `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h11l5 5v11q0 .825-.587 1.413T19 21H5Zm0-2h14V9h-4V5H5v14Zm2-2h10v-2H7v2Zm0-4h10v-2H7v2Zm0-4h5V7H7v2Z"/></svg>`,
+    star: (filled, size = 22) => filled
+      ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="m12 17.27 4.15 2.51q.76.46 1.45-.12t.49-1.46l-1.1-4.72 3.67-3.18q.67-.58.37-1.41t-1.18-.9l-4.83-.41-1.89-4.46q-.34-.81-1.13-.81t-1.13.81L8.98 7.58l-4.83.41q-.88.07-1.18.9t.37 1.41l3.67 3.18-1.1 4.72q-.2.88.49 1.46t1.45.12L12 17.27Z"/></svg>`
+      : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="m8.85 16.825 3.15-1.9 3.15 1.925-.825-3.6 2.775-2.4-3.65-.325-1.45-3.4-1.45 3.375-3.65.325 2.775 2.425-.825 3.575ZM12 17.27l-4.15 2.51q-.76.46-1.45-.12t-.49-1.46l1.1-4.72-3.67-3.18q-.67-.58-.37-1.41t1.18-.9l4.83-.41 1.89-4.46q.34-.81 1.13-.81t1.13.81l1.89 4.46 4.83.41q.88.07 1.18.9t-.37 1.41l-3.67 3.18 1.1 4.72q.2.88-.49 1.46t-1.45.12L12 17.27Z"/></svg>`,
+    subs: (filled) => filled
+      ? `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 20q-.825 0-1.412-.587T2 18V6q0-.825.588-1.412T4 4h6l2 2h8q.825 0 1.413.588T22 8v10q0 .825-.587 1.413T20 20H4Z"/></svg>`
+      : `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 20q-.825 0-1.412-.587T2 18V6q0-.825.588-1.412T4 4h6l2 2h8q.825 0 1.413.588T22 8v10q0 .825-.587 1.413T20 20H4Zm0-2h16V8h-8.825l-2-2H4v12Z"/></svg>`,
+    search: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M19.6 21 13.3 14.7q-.75.6-1.725.95T9.5 16q-2.725 0-4.612-1.888T3 9.5q0-2.725 1.888-4.612T9.5 3q2.725 0 4.613 1.888T16 9.5q0 1.1-.35 2.075T14.7 13.3l6.3 6.3-1.4 1.4ZM9.5 14q1.875 0 3.188-1.312T14 9.5q0-1.875-1.312-3.187T9.5 5Q7.625 5 6.313 6.313T5 9.5q0 1.875 1.313 3.188T9.5 14Z"/></svg>`,
+    doneAll: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="m6.65 18.025-4.95-4.95 1.4-1.425 3.55 3.55 1.425 1.425-1.425 1.4Zm5.65 0L7.35 13.075l1.4-1.425 3.55 3.55 8.5-8.5 1.4 1.425-9.9 9.9Zm0-5.65-1.4-1.425 4.25-4.25 1.425 1.425-4.275 4.25Z"/></svg>`,
+    back: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="m7.825 13 5.6 5.6L12 20l-8-8 8-8 1.425 1.4-5.6 5.6H20v2H7.825Z"/></svg>`,
+    settings: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="m9.25 22-.4-3.2q-.325-.125-.612-.3t-.563-.375L4.7 19.375l-2.75-4.75 2.575-1.95Q4.5 12.5 4.5 12.338v-.675q0-.163.025-.338L1.95 9.375l2.75-4.75 2.975 1.25q.275-.2.575-.375t.6-.3l.4-3.2h5.5l.4 3.2q.325.125.613.3t.562.375l2.975-1.25 2.75 4.75-2.575 1.95q.025.175.025.338v.674q0 .163-.05.338l2.575 1.95-2.75 4.75-2.95-1.25q-.275.2-.575.375t-.6.3l-.4 3.2h-5.5Zm2.8-6.5q1.45 0 2.475-1.025T15.55 12q0-1.45-1.025-2.475T12.05 8.5q-1.475 0-2.488 1.025T8.55 12q0 1.45 1.013 2.475T12.05 15.5Z"/></svg>`,
+    more: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20q-.825 0-1.412-.587T10 18q0-.825.588-1.412T12 16q.825 0 1.413.588T14 18q0 .825-.587 1.413T12 20Zm0-6q-.825 0-1.412-.587T10 12q0-.825.588-1.412T12 10q.825 0 1.413.588T14 12q0 .825-.587 1.413T12 14Zm0-6q-.825 0-1.412-.587T10 6q0-.825.588-1.412T12 4q.825 0 1.413.588T14 6q0 .825-.587 1.413T12 8Z"/></svg>`,
+    newFolder: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M14 16h2v-2h2v-2h-2v-2h-2v2h-2v2h2v2ZM4 20q-.825 0-1.412-.587T2 18V6q0-.825.588-1.412T4 4h6l2 2h8q.825 0 1.413.588T22 8v10q0 .825-.587 1.413T20 20H4Zm0-2h16V8h-8.825l-2-2H4v12Z"/></svg>`,
+    chevron: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 15.4 6 9.4l1.4-1.4 4.6 4.6 4.6-4.6L18 9.4l-6 6Z"/></svg>`,
+    check: `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="m9.55 18-5.7-5.7 1.425-1.425L9.55 15.15l9.175-9.175L20.15 7.4 9.55 18Z"/></svg>`,
+    markUnread: `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17q2.075 0 3.538-1.462T17 12q0-2.075-1.462-3.537T12 7Q9.925 7 8.463 8.463T7 12q0 2.075 1.463 3.538T12 17Z"/></svg>`,
+    openExt: `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h7v2H5v14h14v-7h2v7q0 .825-.587 1.413T19 21H5Zm4.7-5.3-1.4-1.4L17.6 5H14V3h7v7h-2V6.4l-9.3 9.3Z"/></svg>`,
+    share: `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M18 22q-1.25 0-2.125-.875T15 19q0-.175.025-.363t.075-.337l-7.05-4.1q-.425.375-.95.588T6 15q-1.25 0-2.125-.875T3 12q0-1.25.875-2.125T6 9q.575 0 1.1.213t.95.587l7.05-4.1q-.05-.15-.075-.337T15 5q0-1.25.875-2.125T18 2q1.25 0 2.125.875T21 5q0 1.25-.875 2.125T18 8q-.575 0-1.1-.212t-.95-.588L8.9 11.3q.05.15.075.338T9 12q0 .175-.025.363T8.9 12.7l7.05 4.1q.425-.375.95-.587T18 16q1.25 0 2.125.875T21 19q0 1.25-.875 2.125T18 22Z"/></svg>`,
+    warn: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17q.425 0 .713-.288T13 16q0-.425-.288-.712T12 15q-.425 0-.712.288T11 16q0 .425.288.713T12 17Zm-1-4h2V7h-2v6Zm1 9q-2.075 0-3.9-.788t-3.175-2.137q-1.35-1.35-2.137-3.175T2 12q0-2.075.788-3.9t2.137-3.175q1.35-1.35 3.175-2.137T12 2q2.075 0 3.9.788t3.175 2.137q1.35 1.35 2.138 3.175T22 12q0 2.075-.788 3.9t-2.137 3.175q-1.35 1.35-3.175 2.138T12 22Z"/></svg>`,
+    rss: `<svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M6.18 15.64a2.18 2.18 0 0 1 2.18 2.18C8.36 19 7.38 20 6.18 20C5 20 4 19 4 17.82a2.18 2.18 0 0 1 2.18-2.18M4 4.44A15.56 15.56 0 0 1 19.56 20h-2.83A12.73 12.73 0 0 0 4 7.27V4.44m0 5.66a9.9 9.9 0 0 1 9.9 9.9h-2.83A7.07 7.07 0 0 0 4 12.93V10.1Z"/></svg>`,
+    checkCircle: `<svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="m10.6 16.6 7.05-7.05-1.4-1.4-5.65 5.65-2.85-2.85-1.4 1.4 4.25 4.25ZM12 22q-2.075 0-3.9-.788t-3.175-2.137q-1.35-1.35-2.137-3.175T2 12q0-2.075.788-3.9t2.137-3.175q1.35-1.35 3.175-2.137T12 2q2.075 0 3.9.788t3.175 2.137q1.35 1.35 2.138 3.175T22 12q0 2.075-.788 3.9t-2.137 3.175q-1.35 1.35-3.175 2.138T12 22Z"/></svg>`
+  };
+
+  /* ==========================================================================
+     4. Realistic Sample Domain Data (GLOSSARY.md Compliant)
+     ========================================================================== */
+  function createInitialData() {
+    const folders = [
+      { id: 'f-tech', name: '技术深读', collapsed: false },
+      { id: 'f-design', name: '设计与产品', collapsed: false }
+    ];
+
+    const feeds = [
+      {
+        id: 'feed-1', folderId: 'f-tech',
+        displayTitle: 'Android Developers Blog', remoteTitle: 'Android Developers Blog',
+        canonicalUrl: 'https://android-developers.googleblog.com/feeds/posts/default',
+        badgeBg: '#D4E6DC', badgeFg: '#163D2B', letter: 'A',
+        status: 'Healthy', consecutiveFailures: 0, lastError: null
+      },
+      {
+        id: 'feed-2', folderId: 'f-tech',
+        displayTitle: '阮一峰的网络日志', remoteTitle: '阮一峰的网络日志',
+        canonicalUrl: 'https://www.ruanyifeng.com/blog/atom.xml',
+        badgeBg: '#DCE4F5', badgeFg: '#1D335B', letter: '阮',
+        status: 'Healthy', consecutiveFailures: 0, lastError: null
+      },
+      {
+        id: 'feed-3', folderId: 'f-design',
+        displayTitle: 'Material Design', remoteTitle: 'Material Design Blog',
+        canonicalUrl: 'https://m3.material.io/blog/rss.xml',
+        badgeBg: '#F4DFCC', badgeFg: '#532F0E', letter: 'M',
+        status: 'Healthy', consecutiveFailures: 0, lastError: null
+      },
+      {
+        id: 'feed-4', folderId: 'f-design',
+        displayTitle: '少数派周报', remoteTitle: '少数派周报',
+        canonicalUrl: 'https://sspai.com/feed',
+        badgeBg: '#F6D9D7', badgeFg: '#6A1C17', letter: '少',
+        status: 'Failing', consecutiveFailures: 3,
+        lastError: '订阅源服务器异常（HTTP 503），已连续失败 3 次，后台将在 4 小时后重试'
+      },
+      {
+        id: 'feed-5', folderId: null, // Unfiled
+        displayTitle: '筑梦手记 · 独立博客', remoteTitle: '筑梦手记',
+        canonicalUrl: 'https://notes.loomcraft.example/rss.xml',
+        badgeBg: '#E4DEF3', badgeFg: '#322554', letter: '筑',
+        status: 'Healthy', consecutiveFailures: 0, lastError: null
+      }
+    ];
+
+    const articles = [
+      {
+        id: 'a1', feedId: 'feed-1',
+        title: 'Material 3 Expressive 正式进入 Compose 1.5：弹簧物理、分段列表与形变按钮设计实践',
+        summary: '深入拆解 MotionScheme.expressive() 的空间弹簧与效应临界阻尼分流原则，以及如何用 surfaceContainer 层级替代生硬分割线。',
+        effectiveDateLabel: '18 分钟前', bucket: '今天',
+        fetchedAt: 1000, read: false, starred: false, starredAt: null,
+        thumb: 'm3', detached: false
+      },
+      {
+        id: 'a2', feedId: 'feed-2',
+        title: '科技爱好者周刊（第 342 期）：纯本地优先软件的回归与 SQLite 的第二次黄金时代',
+        summary: '为什么越来越多的个人工具放弃云账号同步，重新拥抱单设备 SQLite + FTS5 离线优先体验？本期整理了五个代表性开源案例。',
+        effectiveDateLabel: '1 小时前', bucket: '今天',
+        fetchedAt: 980, read: false, starred: true, starredAt: 500,
+        thumb: 'sqlite', detached: false
+      },
+      {
+        id: 'a3', feedId: 'feed-5',
+        title: '把 RSS 阅读器重新当成清晨的纸质早报来读',
+        summary: '没有算法推荐、没有红点焦虑，也没有无限下滑的短视频流。一篇短文聊聊我整理订阅源分组的三个克制原则。',
+        effectiveDateLabel: '3 小时前', bucket: '今天',
+        fetchedAt: 950, read: false, starred: false, starredAt: null,
+        thumb: null, detached: false // No cover image test!
+      },
+      {
+        id: 'a4', feedId: 'feed-3',
+        title: '在中文混排场景下打磨 Expressive 排版：字重强调与 1.7x 行距的阅读节奏',
+        summary: '探讨系统无衬线字体搭配等宽数字（tnum）在高频扫读列表中的可读性提升，避免负字距挤压汉字。',
+        effectiveDateLabel: '5 小时前', bucket: '今天',
+        fetchedAt: 920, read: false, starred: false, starredAt: null,
+        thumb: 'paper', detached: false
+      },
+      {
+        id: 'a5', feedId: 'feed-1',
+        title: 'Navigation 3 架构演进：由应用直接持有返回栈带来的状态清晰度',
+        summary: '告别隐式黑盒 NavController，直接以 SnapshotStateList 管理导航路由与 ViewModel 生命周期。',
+        effectiveDateLabel: '昨天 21:14', bucket: '昨天',
+        fetchedAt: 860, read: true, starred: false, starredAt: null,
+        thumb: null, detached: false // Read + No image
+      },
+      {
+        id: 'a6', feedId: 'feed-5',
+        title: '周末漫步记录：冬日雨后的老城书店与旧刊杂志',
+        summary: '简短笔记，记录几本在旧书摊淘到的 90 年代平面设计年鉴。',
+        effectiveDateLabel: '昨天 16:40', bucket: '昨天',
+        fetchedAt: 820, read: false, starred: false, starredAt: null,
+        thumb: 'city', detached: false // Short summary + image
+      },
+      {
+        id: 'a7', feedId: 'feed-2',
+        title: '手写一个宽容的 RSS / Atom / JSON Feed 解析器会踩哪些坑？',
+        summary: '从 BOM 字符、错配编码、裸 HTML 实体到相对路径 xml:base 与 301 永久重定向迁移，完整复盘实战容错清单。',
+        effectiveDateLabel: '昨天 10:05', bucket: '昨天',
+        fetchedAt: 790, read: false, starred: true, starredAt: 420,
+        thumb: 'loom', detached: false
+      },
+      {
+        id: 'a8', feedId: 'feed-4',
+        title: '告别通知轰炸：如何为你的个人阅读流建立每周「零未读」仪式',
+        summary: '用明确的作用域截点批量标记已读，而不是永远追赶读不完的 999+ 红点。',
+        effectiveDateLabel: '2 天前', bucket: '更早',
+        fetchedAt: 710, read: true, starred: false, starredAt: null,
+        thumb: null, detached: false
+      },
+      {
+        id: 'a9', feedId: null,
+        title: '长文归档：为什么独立博客的文本密度依然无可替代',
+        summary: '该订阅源已退订，但本文因为处于 Starred 状态而作为 Detached Article 完整保留在你的收藏夹中。',
+        effectiveDateLabel: '12 月 19 日', bucket: '更早',
+        fetchedAt: 600, read: true, starred: true, starredAt: 610,
+        thumb: 'paper', detached: true,
+        detachedFeedTitle: '独立观察周刊',
+        detachedFeedUrl: 'https://indie-weekly.example/feed.xml'
+      }
+    ];
+
+    return { folders, feeds, articles };
+  }
+
+  /* ==========================================================================
+     5. Prototype Application State
+     ========================================================================== */
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialVariant = ['A', 'B', 'C'].includes((urlParams.get('variant') || '').toUpperCase())
+    ? urlParams.get('variant').toUpperCase()
+    : 'A';
+
+  let data = createInitialData();
+  const state = {
+    variant: initialVariant,
+    theme: 'light',
+    reduceMotion: false,
+    zeroSubMode: false,
+    activeTab: 'feed', // 'feed' | 'starred' | 'subscriptions'
+    scope: null, // null | { type: 'folder', id } | { type: 'feed', id }
+    filter: 'unread', // 'unread' | 'all'
+    sessionReadKeptIds: new Set(), // Issue #8: clicked-to-read stays in Unread during session
+    syncing: false,
+    scrolled: false,
+    thumbFilterHidden: false,
+    lastScrollTop: 0,
+    logs: []
+  };
+
+  let snackbarTimer = null;
+  let undoHandler = null;
+
+  function logEvent(msg) {
+    const now = new Date();
+    const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+    state.logs.unshift({ ts, msg });
+    if (state.logs.length > 14) state.logs.pop();
+    renderInspector();
+  }
+
+  /* ==========================================================================
+     6. Domain Helpers
+     ========================================================================== */
+  function getFeed(feedId) {
+    return data.feeds.find(f => f.id === feedId);
+  }
+
+  function getFolder(folderId) {
+    return data.folders.find(f => f.id === folderId);
+  }
+
+  function getActiveArticlesInScope(scope) {
+    if (state.zeroSubMode) return [];
+    const active = data.articles.filter(a => !a.detached);
+    if (!scope) return active;
+    if (scope.type === 'folder') {
+      const feedIds = new Set(data.feeds.filter(f => f.folderId === scope.id).map(f => f.id));
+      return active.filter(a => feedIds.has(a.feedId));
+    }
+    if (scope.type === 'feed') {
+      return active.filter(a => a.feedId === scope.id);
+    }
+    return active;
+  }
+
+  function getUnreadCount(scope = null) {
+    return getActiveArticlesInScope(scope).filter(a => !a.read).length;
+  }
+
+  function getVisibleTimelineArticles() {
+    const scoped = getActiveArticlesInScope(state.scope);
+    if (state.filter === 'all') return scoped;
+    return scoped.filter(a => !a.read || state.sessionReadKeptIds.has(a.id));
+  }
+
+  function getStarredArticles() {
+    return data.articles
+      .filter(a => a.starred)
+      .sort((a, b) => (b.starredAt || 0) - (a.starredAt || 0));
+  }
+
+  /* ==========================================================================
+     7. Variant & Theme Switching (URL-Synced)
+     ========================================================================== */
+  const phoneScreen = document.getElementById('phoneScreen');
+
+  function setVariant(v, pushLog = true) {
+    if (!VARIANTS[v]) return;
+    state.variant = v;
+    phoneScreen.setAttribute('data-variant', v);
+    const url = new URL(window.location.href);
+    url.searchParams.set('variant', v);
+    try { history.replaceState(null, '', url.toString()); } catch (e) {}
+
+    document.querySelectorAll('[data-variant-btn]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.variantBtn === v);
+    });
+
+    const meta = VARIANTS[v];
+    document.getElementById('variantTitle').textContent = `方案 ${meta.key} · ${meta.name}`;
+    document.getElementById('variantDesc').textContent = meta.desc;
+    document.getElementById('variantSpecs').innerHTML = meta.specs.map(s => `<li>${s}</li>`).join('');
+
+    state.scrolled = false;
+    state.thumbFilterHidden = false;
+    renderApp();
+    if (pushLog) logEvent(`切换至方案 ${v}（${meta.name}）`);
+  }
+
+  function cycleVariant(dir) {
+    const order = ['A', 'B', 'C'];
+    const idx = order.indexOf(state.variant);
+    const next = order[(idx + dir + order.length) % order.length];
+    setVariant(next);
+  }
+
+  /* ==========================================================================
+     8. Snackbar Helper
+     ========================================================================== */
+  function showSnackbar(message, actionLabel = null, onAction = null) {
+    const el = document.getElementById('snackbar');
+    const msgEl = document.getElementById('snackbarMsg');
+    const actEl = document.getElementById('snackbarAction');
+    msgEl.textContent = message;
+    undoHandler = onAction;
+    if (actionLabel && onAction) {
+      actEl.textContent = actionLabel;
+      actEl.style.display = 'inline-block';
+    } else {
+      actEl.style.display = 'none';
+    }
+    el.classList.add('open');
+    clearTimeout(snackbarTimer);
+    snackbarTimer = setTimeout(() => {
+      el.classList.remove('open');
+    }, 3600);
+  }
+
+  document.getElementById('snackbarAction').addEventListener('click', () => {
+    document.getElementById('snackbar').classList.remove('open');
+    clearTimeout(snackbarTimer);
+    if (undoHandler) undoHandler();
+  });
+
+  /* ==========================================================================
+     9. Pull-to-Refresh Expressive Sync Animation
+     ========================================================================== */
+  const MORPH_SHAPES = [
+    // Soft Burst
+    'M12 2.2c1.8 0 2.7 1.8 4.2 2.5 1.5.7 3.5.3 4.4 1.7.9 1.4.2 3.3.6 4.9.4 1.6 1.8 2.9 1.2 4.5-.6 1.6-2.5 2-3.6 3.2-1.1 1.2-1.2 3.2-2.8 3.7-1.6.5-3.2-.7-4.8-.7s-3.2 1.2-4.8.7c-1.6-.5-1.7-2.5-2.8-3.7-1.1-1.2-3-1.6-3.6-3.2-.6-1.6.8-2.9 1.2-4.5.4-1.6-.3-3.5.6-4.9.9-1.4 2.9-1 4.4-1.7C9.3 4 10.2 2.2 12 2.2z',
+    // Clover / Squircle
+    'M12 3c4.2 0 9 1.8 9 9s-4.8 9-9 9-9-1.8-9-9 4.8-9 9-9z',
+    // Pill Diamond
+    'M12 2.5c2.2 0 4.2 2.2 6.2 4.2s4.2 4 4.2 5.3-2.2 3.3-4.2 5.3-4 4.2-6.2 4.2-4.2-2.2-6.2-4.2-4.2-4-4.2-5.3 2.2-3.3 4.2-5.3S9.8 2.5 12 2.5z'
+  ];
+  let morphTimer = null;
+
+  function triggerSync(partialFail = false) {
+    if (state.syncing) return;
+    state.syncing = true;
+    const ptr = document.getElementById('ptrIndicator');
+    const txt = document.getElementById('ptrText');
+    const pathEl = document.getElementById('ptrMorphPath');
+
+    ptr.classList.add('syncing');
+    txt.style.display = state.reduceMotion ? 'inline' : 'none';
+
+    let step = 0;
+    if (!state.reduceMotion) {
+      morphTimer = setInterval(() => {
+        step = (step + 1) % MORPH_SHAPES.length;
+        pathEl.setAttribute('d', MORPH_SHAPES[step]);
+      }, 420);
+    }
+
+    const scopeLabel = !state.scope
+      ? '全量'
+      : state.scope.type === 'folder'
+        ? `分组「${getFolder(state.scope.id)?.name}」`
+        : `订阅源「${getFeed(state.scope.id)?.displayTitle}」`;
+    logEvent(`触发 ${scopeLabel} 手动 Sync${partialFail ? '（模拟部分源失败）' : ''}`);
+
+    setTimeout(() => {
+      clearInterval(morphTimer);
+      state.syncing = false;
+      ptr.classList.remove('syncing');
+      // Clearing sessionReadKeptIds on manual Sync (Issue #8 rule!)
+      if (state.sessionReadKeptIds.size > 0) {
+        state.sessionReadKeptIds.clear();
+      }
+      renderApp();
+      if (partialFail) {
+        showSnackbar('同步完成，有 1 个订阅源失败', '查看', () => {
+          state.activeTab = 'subscriptions';
+          state.scope = null;
+          const designFolder = getFolder('f-design');
+          if (designFolder) designFolder.collapsed = false;
+          renderApp();
+          logEvent('点击 Snackbar「查看」定位至 Failing 订阅源');
+        });
+      } else {
+        // Issue #15: full success is silent!
+        logEvent(`${scopeLabel} Sync 全部成功（依 Issue #15 静默收起，不弹冗余提示）`);
+      }
+    }, 1250);
+  }
+
+  /* ==========================================================================
+     10. Article Mutations & Interactive Actions
+     ========================================================================== */
+  function toggleRead(articleId, fromSwipe = false) {
+    const art = data.articles.find(a => a.id === articleId);
+    if (!art) return;
+    const prevRead = art.read;
+    art.read = !prevRead;
+
+    if (fromSwipe && state.activeTab === 'feed' && state.filter === 'unread' && art.read) {
+      // Issue #8: swipe right in Unread removes immediately + Undo Snackbar
+      state.sessionReadKeptIds.delete(art.id);
+      const shell = document.querySelector(`.swipe-shell[data-art-id="${articleId}"]`);
+      if (shell) {
+        shell.style.maxHeight = shell.offsetHeight + 'px';
+        requestAnimationFrame(() => shell.classList.add('removing'));
+        setTimeout(() => renderApp(), 230);
+      } else {
+        renderApp();
+      }
+      logEvent(`右滑标已读并移出「未读」列表：《${art.title.slice(0, 14)}…》`);
+      showSnackbar('已标为已读', '撤销', () => {
+        art.read = false;
+        renderApp();
+        logEvent(`撤销标已读：《${art.title.slice(0, 14)}…》`);
+      });
+    } else {
+      if (!art.read) state.sessionReadKeptIds.delete(art.id);
+      renderApp();
+      logEvent(`${fromSwipe ? '右滑' : '菜单'}切换 Read Status → ${art.read ? 'Read' : 'Unread'}：《${art.title.slice(0, 14)}…》`);
+    }
+  }
+
+  function toggleStar(articleId, fromSwipe = false) {
+    const art = data.articles.find(a => a.id === articleId);
+    if (!art) return;
+    art.starred = !art.starred;
+    art.starredAt = art.starred ? Date.now() : null;
+    logEvent(`${fromSwipe ? '左滑' : '操作'}切换 Starred → ${art.starred ? '已收藏' : '取消收藏'}：《${art.title.slice(0, 14)}…》`);
+    if (art.detached && !art.starred) {
+      // Issue #2: Unstarring a Detached Article removes it
+      data.articles = data.articles.filter(a => a.id !== articleId);
+      showSnackbar('已取消收藏并清理脱钩文章');
+    } else if (fromSwipe) {
+      showSnackbar(art.starred ? '已加入收藏' : '已取消收藏');
+    }
+    renderApp();
+  }
+
+  /* ==========================================================================
+     11. Mini Reader Overlay (Tests Issue #8 Stay-In-Place Rule)
+     ========================================================================== */
+  function openArticleReader(articleId) {
+    const art = data.articles.find(a => a.id === articleId);
+    if (!art) return;
+    const wasUnread = !art.read;
+    if (wasUnread) {
+      art.read = true;
+      if (state.activeTab === 'feed' && state.filter === 'unread') {
+        state.sessionReadKeptIds.add(art.id); // Stays in place until refresh / filter switch!
+      }
+      logEvent(`进入阅读页自动标为 Read（返回未读列表将留在原位）：《${art.title.slice(0, 14)}…》`);
+    } else {
+      logEvent(`打开已读文章：《${art.title.slice(0, 14)}…》`);
+    }
+    renderApp();
+    renderReaderOverlay(art);
+    document.getElementById('readerOverlay').classList.add('open');
+  }
+
+  function renderReaderOverlay(art) {
+    const feed = art.detached ? null : getFeed(art.feedId);
+    const sourceName = art.detached ? `${art.detachedFeedTitle} · 已退订` : (feed?.displayTitle || '');
+    const overlay = document.getElementById('readerOverlay');
+    overlay.innerHTML = `
+      <div class="top-bar-row" style="border-bottom:1px solid color-mix(in srgb,var(--md-outline-variant) 40%,transparent);">
+        <div class="top-bar-left">
+          <button class="icon-btn" id="closeReaderBtn" aria-label="返回">${ICONS.back}</button>
+          <span style="font-size:13.5px;font-weight:600;color:var(--md-on-surface-variant);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sourceName}</span>
+        </div>
+        <button class="icon-btn" id="readerShareBtn" aria-label="分享">${ICONS.share}</button>
+      </div>
+      <div class="reader-body">
+        <div style="font-size:11.5px;color:var(--md-on-surface-variant);margin-bottom:8px;">${art.effectiveDateLabel} · 阅读页占位预览（详细排版见工单 #14）</div>
+        <h2 style="margin:0 0 14px;font-size:22px;line-height:1.32;font-weight:760;">${art.title}</h2>
+        ${art.thumb ? `<div style="border-radius:16px;overflow:hidden;margin-bottom:16px;height:150px;">${THUMBS[art.thumb]}</div>` : ''}
+        <p style="font-size:16px;line-height:1.72;color:var(--md-on-surface);margin:0 0 14px;">${art.summary}</p>
+        <p style="font-size:15.5px;line-height:1.72;color:var(--md-on-surface-variant);margin:0 0 14px;">此处用于验证工单 #8 的核心阅读状态流转：进入阅读页即刻标记为 Read；若直接返回「信息流 → 未读」，该文章会在本次会话中留在原位并切换为已读样式，避免列表跳动。若你在下方浮动工具栏手动将其切回 Unread，退出后将保留未读状态。</p>
+      </div>
+      <div class="reader-floating-toolbar" role="toolbar" aria-label="阅读器悬浮工具栏">
+        <button class="icon-btn" id="readerToggleRead" title="切换已读/未读" style="color:var(--md-on-primary-container);">
+          ${art.read ? ICONS.check : ICONS.markUnread}
+        </button>
+        <button class="icon-btn" id="readerToggleStar" title="收藏" style="color:${art.starred ? 'var(--md-tertiary)' : 'var(--md-on-primary-container)'};">
+          ${ICONS.star(art.starred, 21)}
+        </button>
+        <button class="icon-btn" id="readerOpenExt" title="打开原文" style="color:var(--md-on-primary-container);">
+          ${ICONS.openExt}
+        </button>
+      </div>
+    `;
+    document.getElementById('closeReaderBtn').onclick = () => {
+      overlay.classList.remove('open');
+      renderApp();
+    };
+    document.getElementById('readerShareBtn').onclick = () => showSnackbar('已唤起系统分享链接');
+    document.getElementById('readerOpenExt').onclick = () => showSnackbar('已在 Chrome Custom Tabs 打开原文');
+    document.getElementById('readerToggleRead').onclick = () => {
+      art.read = !art.read;
+      if (!art.read) state.sessionReadKeptIds.delete(art.id);
+      logEvent(`阅读页内手动切换 Read Status → ${art.read ? 'Read' : 'Unread'}`);
+      renderReaderOverlay(art);
+      renderApp();
+    };
+    document.getElementById('readerToggleStar').onclick = () => {
+      toggleStar(art.id, false);
+      renderReaderOverlay(art);
+    };
+  }
+
+  /* ==========================================================================
+     12. Modals: Mark All as Read, Context Menu, Add Feed Sheet, Failing Feed Sheet
+     ========================================================================== */
+  const scrim = document.getElementById('modalScrim');
+
+  function closeModal() {
+    scrim.classList.remove('open', 'sheet-mode');
+    scrim.innerHTML = '';
+  }
+
+  scrim.addEventListener('click', (e) => {
+    if (e.target === scrim) closeModal();
+  });
+
+  function openMarkAllReadDialog() {
+    const count = getUnreadCount(state.scope);
+    if (count === 0) return;
+    const scopeText = !state.scope
+      ? '全部订阅源'
+      : state.scope.type === 'folder'
+        ? `分组「${getFolder(state.scope.id)?.name}」`
+        : `订阅源「${getFeed(state.scope.id)?.displayTitle}」`;
+
+    scrim.classList.remove('sheet-mode');
+    scrim.innerHTML = `
+      <div class="m3-dialog" role="dialog" aria-modal="true">
+        <h3 class="dialog-title">全部标为已读？</h3>
+        <p class="dialog-body">将把 <b>${scopeText}</b> 下当前已拉取的 <b>${count} 篇未读文章</b> 标记为已读。不会影响你的收藏状态。</p>
+        <div class="dialog-actions">
+          <button class="m3-btn text" id="dlgCancel">取消</button>
+          <button class="m3-btn filled" id="dlgConfirm">标为已读</button>
+        </div>
+      </div>
+    `;
+    scrim.classList.add('open');
+    document.getElementById('dlgCancel').onclick = closeModal;
+    document.getElementById('dlgConfirm').onclick = () => {
+      const scoped = getActiveArticlesInScope(state.scope);
+      scoped.forEach(a => { a.read = true; });
+      state.sessionReadKeptIds.clear();
+      closeModal();
+      renderApp();
+      logEvent(`确认 Mark All as Read：${scopeText}（${count} 篇）`);
+      showSnackbar(`已将 ${count} 篇文章标为已读`);
+    };
+  }
+
+  function openContextMenu(articleId) {
+    const art = data.articles.find(a => a.id === articleId);
+    if (!art) return;
+    scrim.classList.add('sheet-mode');
+    scrim.innerHTML = `
+      <div class="m3-sheet" role="menu">
+        <div class="sheet-handle"></div>
+        <div style="font-size:13px;font-weight:700;color:var(--md-on-surface-variant);margin-bottom:8px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;">${art.title}</div>
+        <div class="menu-list">
+          <button class="menu-row" id="ctxRead">${art.read ? ICONS.markUnread : ICONS.check}<span>${art.read ? '标为未读' : '标为已读'}</span></button>
+          <button class="menu-row" id="ctxStar"><span style="color:var(--md-tertiary);display:inline-flex;">${ICONS.star(art.starred, 20)}</span><span>${art.starred ? '取消收藏' : '收藏文章'}</span></button>
+          <button class="menu-row" id="ctxOpen">${ICONS.openExt}<span>打开原文（Custom Tabs）</span></button>
+          <button class="menu-row" id="ctxShare">${ICONS.share}<span>分享文章链接</span></button>
+        </div>
+      </div>
+    `;
+    scrim.classList.add('open');
+    document.getElementById('ctxRead').onclick = () => { closeModal(); toggleRead(articleId, false); };
+    document.getElementById('ctxStar').onclick = () => { closeModal(); toggleStar(articleId, false); };
+    document.getElementById('ctxOpen').onclick = () => { closeModal(); showSnackbar('已在 Chrome Custom Tabs 打开原文'); };
+    document.getElementById('ctxShare').onclick = () => { closeModal(); showSnackbar('已复制并分享文章链接'); };
+  }
+
+  function openAddFeedSheet() {
+    scrim.classList.add('sheet-mode');
+    scrim.innerHTML = `
+      <div class="m3-sheet" role="dialog" aria-modal="true">
+        <div class="sheet-handle"></div>
+        <h3 style="margin:0 0 6px;font-size:18px;font-weight:720;">添加订阅</h3>
+        <p style="margin:0 0 14px;font-size:12.5px;color:var(--md-on-surface-variant);">输入网站主页或 RSS / Atom / JSON Feed 地址，自动发现可订阅源。</p>
+        <input class="m3-input" id="feedUrlInput" placeholder="https://example.com" />
+        <button class="paste-chip" id="pasteClipBtn">📋 粘贴剪贴板：https://overreacted.io</button>
+        <div id="discoveryResult" style="margin-top:14px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+          <button class="m3-btn text" id="sheetCancel">取消</button>
+          <button class="m3-btn filled" id="sheetDiscover">发现订阅源</button>
+        </div>
+      </div>
+    `;
+    scrim.classList.add('open');
+    const input = document.getElementById('feedUrlInput');
+    const resBox = document.getElementById('discoveryResult');
+    const discoverBtn = document.getElementById('sheetDiscover');
+
+    document.getElementById('sheetCancel').onclick = closeModal;
+    document.getElementById('pasteClipBtn').onclick = () => {
+      input.value = 'https://overreacted.io';
+      input.focus();
+    };
+
+    discoverBtn.onclick = () => {
+      const val = input.value.trim();
+      if (!val) {
+        resBox.innerHTML = `<div class="error-banner">请输入有效的网站或订阅源网址</div>`;
+        return;
+      }
+      if (val.includes('ruanyifeng.com')) {
+        resBox.innerHTML = `<div class="error-banner" style="background:var(--md-secondary-container);color:var(--md-on-secondary-container);">已订阅「阮一峰的网络日志」，无需重复添加。</div>`;
+        return;
+      }
+      discoverBtn.disabled = true;
+      resBox.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:14px;background:var(--md-surface-container);">
+          <div class="contained-loader" style="height:34px;min-width:34px;padding:0;box-shadow:none;">
+            <svg class="expressive-shape-spinner" viewBox="0 0 24 24"><path d="${MORPH_SHAPES[0]}"/></svg>
+          </div>
+          <span style="font-size:13px;">正在执行 Feed Discovery 探测候选源…</span>
+        </div>
+      `;
+      setTimeout(() => {
+        resBox.innerHTML = `
+          <div style="padding:12px 14px;border-radius:16px;background:var(--md-surface-container);border:1px solid var(--md-outline-variant);">
+            <div style="font-size:14px;font-weight:700;">Overreacted — Dan Abramov</div>
+            <div style="font-size:11.5px;color:var(--md-on-surface-variant);margin:2px 0 10px;">https://overreacted.io/rss.xml</div>
+            <div style="font-size:12px;color:var(--md-on-surface-variant);margin-bottom:6px;">归属分组：</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="unread-inline-pill">技术深读 ✓</span>
+              <span class="detached-tag">设计与产品</span>
+              <span class="detached-tag">未分组</span>
+            </div>
+          </div>
+        `;
+        discoverBtn.disabled = false;
+        discoverBtn.textContent = '确认订阅';
+        discoverBtn.onclick = () => {
+          state.zeroSubMode = false;
+          if (!data.feeds.some(f => f.id === 'feed-new')) {
+            data.feeds.push({
+              id: 'feed-new', folderId: 'f-tech',
+              displayTitle: 'Overreacted', remoteTitle: 'Overreacted',
+              canonicalUrl: 'https://overreacted.io/rss.xml',
+              badgeBg: '#D8E3F6', badgeFg: '#1C365E', letter: 'O',
+              status: 'Healthy', consecutiveFailures: 0, lastError: null
+            });
+            data.articles.unshift({
+              id: 'a-new', feedId: 'feed-new',
+              title: 'Before You memo(): 重新审视组件状态边界与渲染树',
+              summary: '通过新订阅 Feed Discovery 拉取的首篇示例文章，验证添加后即刻回流主信息流。',
+              effectiveDateLabel: '刚刚', bucket: '今天',
+              fetchedAt: 1050, read: false, starred: false, starredAt: null,
+              thumb: null, detached: false
+            });
+          }
+          closeModal();
+          renderApp();
+          logEvent('通过 Feed Discovery 新增订阅「Overreacted」至「技术深读」');
+          showSnackbar('已订阅「Overreacted」');
+        };
+      }, 850);
+    };
+  }
+
+  function openFeedDetailSheet(feed) {
+    scrim.classList.add('sheet-mode');
+    scrim.innerHTML = `
+      <div class="m3-sheet" role="dialog" aria-modal="true">
+        <div class="sheet-handle"></div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+          <div class="favicon-badge lg" style="background:${feed.badgeBg};color:${feed.badgeFg};">${feed.letter}</div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:16px;font-weight:700;">${feed.displayTitle}</div>
+            <div style="font-size:11.5px;color:var(--md-on-surface-variant);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${feed.canonicalUrl}</div>
+          </div>
+        </div>
+        ${feed.status === 'Failing' ? `
+          <div class="error-banner">
+            <b>同步异常（连续失败 ${feed.consecutiveFailures} 次）</b><br/>
+            ${feed.lastError}
+          </div>
+        ` : ''}
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+          <button class="m3-btn text" id="feedSheetClose">关闭</button>
+          ${feed.status === 'Failing' ? `<button class="m3-btn filled" id="feedRetrySync">立即重试 Sync</button>` : ''}
+        </div>
+      </div>
+    `;
+    scrim.classList.add('open');
+    document.getElementById('feedSheetClose').onclick = closeModal;
+    const retryBtn = document.getElementById('feedRetrySync');
+    if (retryBtn) {
+      retryBtn.onclick = () => {
+        feed.status = 'Healthy';
+        feed.consecutiveFailures = 0;
+        feed.lastError = null;
+        closeModal();
+        renderApp();
+        logEvent(`重试 Sync 成功，${feed.displayTitle} 恢复 Healthy`);
+        showSnackbar(`「${feed.displayTitle}」同步已恢复正常`);
+      };
+    }
+  }
+
+  /* ==========================================================================
+     13. Rendering Components
+     ========================================================================== */
+  function renderConnectedToggle(compact = false) {
+    const unreadCnt = getUnreadCount(state.scope);
+    const totalCnt = getActiveArticlesInScope(state.scope).length;
+    return `
+      <div class="connected-group ${compact ? 'compact' : ''}" role="group" aria-label="文章筛选">
+        <button class="connected-btn ${state.filter === 'unread' ? 'selected' : ''}" data-set-filter="unread">
+          <span>未读</span>
+          <span class="count-num">${unreadCnt}</span>
+        </button>
+        <button class="connected-btn ${state.filter === 'all' ? 'selected' : ''}" data-set-filter="all">
+          <span>全部</span>
+          ${compact ? '' : `<span class="count-num">${totalCnt}</span>`}
+        </button>
+      </div>
+    `;
+  }
+
+  function renderArticleCardHtml(art, { hideFeedMeta = false } = {}) {
+    const feed = art.detached ? null : getFeed(art.feedId);
+    const feedTitle = art.detached ? art.detachedFeedTitle : (feed?.displayTitle || '');
+    const badgeBg = art.detached ? 'var(--md-surface-container-highest)' : (feed?.badgeBg || '#DCE4F5');
+    const badgeFg = art.detached ? 'var(--md-on-surface-variant)' : (feed?.badgeFg || '#1D335B');
+    const letter = art.detached ? '退' : (feed?.letter || 'F');
+    const keptInSession = state.activeTab === 'feed' && state.filter === 'unread' && art.read && state.sessionReadKeptIds.has(art.id);
+
+    const metaRow = `
+      <div class="meta-row">
+        <div class="meta-left">
+          ${state.variant === 'A' ? `<span class="unread-dot"></span>` : ''}
+          ${!hideFeedMeta ? `
+            <span class="favicon-badge" style="background:${badgeBg};color:${badgeFg};">${letter}</span>
+            <span class="feed-name">${feedTitle}</span>
+            ${art.detached ? `<span class="detached-tag">已退订</span>` : ''}
+            <span>·</span>
+          ` : ''}
+          <span>${art.effectiveDateLabel}</span>
+          ${keptInSession ? `<span class="session-kept-pill">本次已读</span>` : ''}
+        </div>
+        <div class="meta-right">
+          ${art.starred ? `<span class="star-mark" aria-label="已收藏">${ICONS.star(true, 15)}</span>` : ''}
+        </div>
+      </div>
+    `;
+
+    const bodyRow = `
+      <div class="card-body-row">
+        <div class="card-text-col">
+          <h3 class="art-title">${art.title}</h3>
+          ${art.summary ? `<p class="art-summary">${art.summary}</p>` : ''}
+        </div>
+        ${art.thumb ? `<div class="art-thumb">${THUMBS[art.thumb]}</div>` : ''}
+      </div>
+    `;
+
+    return `
+      <div class="swipe-shell" data-art-id="${art.id}">
+        <div class="swipe-bg" data-swipe-bg="${art.id}">
+          <span class="swipe-action-pill left-hint">${art.read ? ICONS.markUnread : ICONS.check}<span>${art.read ? '标为未读' : '标为已读'}</span></span>
+          <span class="swipe-action-pill right-hint">${ICONS.star(!art.starred, 18)}<span>${art.starred ? '取消收藏' : '收藏'}</span></span>
+        </div>
+        <article class="article-card ${art.read ? 'is-read' : ''}" data-card-id="${art.id}">
+          ${state.variant === 'B' ? `<div class="unread-left-bar"></div>` : ''}
+          ${state.variant === 'B' ? bodyRow + metaRow : metaRow + bodyRow}
+        </article>
+      </div>
+    `;
+  }
+
+  function renderEmptyState({ title, sub, icon, tertiary = false, actionsHtml = '' }) {
+    return `
+      <div class="empty-state">
+        <div class="organic-shape-box ${tertiary ? 'tertiary' : ''}">
+          <svg class="shape-bg" viewBox="0 0 100 100">
+            <path d="M50 6 C61 6 67 16 77 20 C87 24 96 32 94 43 C92 54 96 65 88 75 C80 85 68 86 58 92 C48 98 37 94 27 88 C17 82 9 74 8 62 C7 50 4 38 12 28 C20 18 32 16 40 10 C44 7 47 6 50 6 Z"/>
+          </svg>
+          <span class="shape-icon">${icon}</span>
+        </div>
+        <h3 class="empty-title">${title}</h3>
+        <p class="empty-sub">${sub}</p>
+        ${actionsHtml ? `<div class="btn-row">${actionsHtml}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderTimelineView() {
+    const isScoped = Boolean(state.scope);
+    const hideFeedMeta = state.scope?.type === 'feed';
+    const pageTitle = !isScoped
+      ? '信息流'
+      : state.scope.type === 'folder'
+        ? getFolder(state.scope.id)?.name || '分组'
+        : getFeed(state.scope.id)?.displayTitle || '订阅源';
+    const unreadCnt = getUnreadCount(state.scope);
+    const allScoped = getActiveArticlesInScope(state.scope);
+    const visible = getVisibleTimelineArticles();
+
+    const showFilter = !state.zeroSubMode && allScoped.length > 0;
+    const showMarkAll = !state.zeroSubMode && unreadCnt > 0;
+
+    // Top bar
+    let headerHtml = `
+      <div class="top-bar-wrap ${state.scrolled ? 'scrolled' : ''} ${isScoped ? 'always-compact' : ''}" id="topBarWrap">
+        <div class="top-bar-row">
+          <div class="top-bar-left">
+            ${isScoped ? `<button class="icon-btn" id="btnScopeBack" aria-label="返回">${ICONS.back}</button>` : ''}
+            <span class="top-bar-compact-title">${pageTitle}</span>
+            ${state.variant === 'C' && !state.zeroSubMode && unreadCnt > 0 ? `<span class="unread-inline-pill">${unreadCnt} 未读</span>` : ''}
+          </div>
+          <div class="top-bar-actions">
+            <button class="icon-btn" id="btnSearch" title="搜索">${ICONS.search}</button>
+            ${showMarkAll ? `<button class="icon-btn primary-tint" id="btnMarkAll" title="全部标为已读">${ICONS.doneAll}</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Variant-specific Flexible Header & Filter Placement
+    let subHeaderHtml = '';
+    if (!isScoped && state.variant === 'A') {
+      subHeaderHtml = `
+        <div class="flexible-header">
+          <h2 class="flexible-title-medium">${pageTitle}</h2>
+          ${!state.zeroSubMode ? `<div class="flexible-subtitle"><span>${unreadCnt} 篇未读</span><span>·</span><span>刚刚同步</span></div>` : ''}
+        </div>
+        ${showFilter ? `<div class="filter-bar-sticky ${state.scrolled ? 'scrolled-bg' : ''}">${renderConnectedToggle(false)}</div>` : ''}
+      `;
+    } else if (!isScoped && state.variant === 'B') {
+      subHeaderHtml = `
+        <div class="editorial-masthead-row">
+          <div>
+            <h2 class="flexible-title-large">${pageTitle}</h2>
+            ${!state.zeroSubMode ? `<div class="flexible-subtitle">${unreadCnt} 篇待读 · 本地离线就绪</div>` : ''}
+          </div>
+          ${showFilter ? renderConnectedToggle(true) : ''}
+        </div>
+      `;
+    } else if (isScoped && state.variant !== 'C' && showFilter) {
+      subHeaderHtml = `<div class="filter-bar-sticky">${renderConnectedToggle(state.variant === 'B')}</div>`;
+    }
+
+    // Main List Body
+    let bodyHtml = '';
+    if (state.zeroSubMode) {
+      bodyHtml = renderEmptyState({
+        title: '还没有订阅任何内容',
+        sub: '纯本地离线阅读，添加你的第一个订阅源或导入 OPML',
+        icon: ICONS.rss,
+        actionsHtml: `
+          <button class="m3-btn filled" id="emptyAddFeed">添加订阅</button>
+          <button class="m3-btn tonal" id="emptyImportOpml">导入 OPML</button>
+        `
+      });
+    } else if (visible.length === 0) {
+      bodyHtml = renderEmptyState({
+        title: '全部读完了',
+        sub: '当前没有未读文章，下拉可触发手动同步',
+        icon: ICONS.checkCircle,
+        actionsHtml: `<button class="m3-btn tonal" id="emptyShowAll">查看全部文章</button>`
+      });
+    } else if (state.variant === 'B') {
+      // Variant B: Date-bucketed SegmentedListItem stacks!
+      const buckets = ['今天', '昨天', '更早'];
+      bodyHtml = `<div class="feed-list-container">` + buckets.map(b => {
+        const items = visible.filter(a => a.bucket === b);
+        if (items.length === 0) return '';
+        return `
+          <div class="bucket-header">
+            <span>${b}</span>
+            <span style="opacity:0.65;font-variant-numeric:tabular-nums;">${items.length} 篇</span>
+          </div>
+          <div class="bucket-stack">
+            ${items.map(a => renderArticleCardHtml(a, { hideFeedMeta })).join('')}
+          </div>
+        `;
+      }).join('') + `</div>`;
+    } else {
+      bodyHtml = `
+        <div class="feed-list-container">
+          ${visible.map(a => renderArticleCardHtml(a, { hideFeedMeta })).join('')}
+        </div>
+      `;
+    }
+
+    // Variant C floating thumb-zone filter bar visibility
+    const thumbDock = document.getElementById('thumbFilterDock');
+    if (state.variant === 'C' && showFilter) {
+      thumbDock.style.display = 'flex';
+      thumbDock.innerHTML = renderConnectedToggle(false);
+      thumbDock.classList.toggle('hidden-scroll', state.thumbFilterHidden);
+      thumbDock.classList.toggle('scoped-bottom', isScoped);
+    } else {
+      thumbDock.style.display = 'none';
+    }
+
+    return `
+      <div class="scroll-canvas" id="scrollCanvas">
+        ${headerHtml}
+        ${subHeaderHtml}
+        ${bodyHtml}
+      </div>
+    `;
+  }
+
+  function renderStarredView() {
+    document.getElementById('thumbFilterDock').style.display = 'none';
+    const starred = getStarredArticles();
+
+    const headerHtml = `
+      <div class="top-bar-wrap ${state.scrolled ? 'scrolled' : ''}" id="topBarWrap">
+        <div class="top-bar-row">
+          <div class="top-bar-left"><span class="top-bar-compact-title">收藏</span></div>
+          <div class="top-bar-actions">
+            <button class="icon-btn" id="btnSearch" title="在收藏中搜索">${ICONS.search}</button>
+          </div>
+        </div>
+      </div>
+      ${state.variant !== 'C' ? `
+        <div class="flexible-header">
+          <h2 class="${state.variant === 'B' ? 'flexible-title-large' : 'flexible-title-medium'}">收藏</h2>
+          <div class="flexible-subtitle">按收藏时间倒序 · 共 ${starred.length} 篇（含退订保留文章）</div>
+        </div>
+      ` : ''}
+    `;
+
+    let bodyHtml = '';
+    if (starred.length === 0) {
+      bodyHtml = renderEmptyState({
+        title: '还没有收藏的文章',
+        sub: '左滑文章卡片或在阅读页点亮星标即可收藏，退订后也会为你保留',
+        icon: ICONS.star(true, 32),
+        tertiary: true
+      });
+    } else if (state.variant === 'B') {
+      bodyHtml = `<div class="feed-list-container"><div class="bucket-stack" style="margin-top:6px;">${starred.map(a => renderArticleCardHtml(a)).join('')}</div></div>`;
+    } else {
+      bodyHtml = `<div class="feed-list-container">${starred.map(a => renderArticleCardHtml(a)).join('')}</div>`;
+    }
+
+    return `<div class="scroll-canvas" id="scrollCanvas">${headerHtml}${bodyHtml}</div>`;
+  }
+
+  function renderSubscriptionsView() {
+    document.getElementById('thumbFilterDock').style.display = 'none';
+    const fab = document.getElementById('fabAddFeed');
+    fab.style.display = state.zeroSubMode ? 'none' : 'inline-flex';
+
+    const headerHtml = `
+      <div class="top-bar-wrap ${state.scrolled ? 'scrolled' : ''}" id="topBarWrap">
+        <div class="top-bar-row">
+          <div class="top-bar-left"><span class="top-bar-compact-title">订阅</span></div>
+          <div class="top-bar-actions">
+            <button class="icon-btn" id="btnNewFolder" title="新建分组">${ICONS.newFolder}</button>
+            <button class="icon-btn" id="btnSettings" title="设置">${ICONS.settings}</button>
+            <button class="icon-btn" id="btnOpmlMore" title="OPML 导入导出">${ICONS.more}</button>
+          </div>
+        </div>
+      </div>
+      ${state.variant !== 'C' ? `
+        <div class="flexible-header">
+          <h2 class="${state.variant === 'B' ? 'flexible-title-large' : 'flexible-title-medium'}">订阅</h2>
+          ${!state.zeroSubMode ? `<div class="flexible-subtitle">${data.feeds.length} 个订阅源 · ${data.folders.length} 个分组</div>` : ''}
+        </div>
+      ` : ''}
+    `;
+
+    if (state.zeroSubMode) {
+      return `
+        <div class="scroll-canvas" id="scrollCanvas">
+          ${headerHtml}
+          ${renderEmptyState({
+            title: '还没有订阅任何内容',
+            sub: '纯本地离线阅读，添加你的第一个订阅源或导入 OPML',
+            icon: ICONS.rss,
+            actionsHtml: `
+              <button class="m3-btn filled" id="emptyAddFeed">添加订阅</button>
+              <button class="m3-btn tonal" id="emptyImportOpml">导入 OPML</button>
+            `
+          })}
+        </div>
+      `;
+    }
+
+    // Variant C adds quick-jump folder rail
+    const quickRailHtml = state.variant === 'C' ? `
+      <div class="folder-quick-rail">
+        ${data.folders.map(f => {
+          const cnt = getUnreadCount({ type: 'folder', id: f.id });
+          return `<button class="rail-pill" data-open-folder="${f.id}"><span>${f.name}</span><span class="dot-cnt">${cnt}</span></button>`;
+        }).join('')}
+        <button class="rail-pill" data-open-feed="feed-5"><span>未分组</span><span class="dot-cnt">${getUnreadCount({ type: 'feed', id: 'feed-5' })}</span></button>
+      </div>
+    ` : '';
+
+    const renderFeedRow = (feed) => {
+      const cnt = getUnreadCount({ type: 'feed', id: feed.id });
+      const isFailing = feed.status === 'Failing';
+      return `
+        <div class="seg-item" data-open-feed="${feed.id}">
+          <div class="favicon-badge lg" style="background:${feed.badgeBg};color:${feed.badgeFg};">${feed.letter}</div>
+          <div class="seg-main">
+            <div class="seg-title">
+              <span>${feed.displayTitle}</span>
+              ${isFailing ? `<span class="failing-badge" data-inspect-feed="${feed.id}">${ICONS.warn} 失败 ${feed.consecutiveFailures}</span>` : ''}
+            </div>
+            <div class="seg-sub ${isFailing ? 'error-text' : ''}">
+              ${isFailing ? feed.lastError : feed.canonicalUrl.replace(/^https?:\/\//, '')}
+            </div>
+          </div>
+          <span class="unread-count-pill ${cnt === 0 ? 'zero' : ''}">${cnt}</span>
+        </div>
+      `;
+    };
+
+    const foldersHtml = data.folders.map(folder => {
+      const folderFeeds = data.feeds.filter(f => f.folderId === folder.id);
+      const folderUnread = getUnreadCount({ type: 'folder', id: folder.id });
+      const hasFailing = folderFeeds.some(f => f.status === 'Failing');
+
+      if (state.variant === 'B') {
+        // Editorial header outside + crisp segmented rows
+        return `
+          <div>
+            <div class="seg-section-label">
+              <span style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;" data-open-folder="${folder.id}">
+                <span>${folder.name}</span>
+                ${folder.collapsed && hasFailing ? `<span class="failing-dot" title="分组内有异常源"></span>` : ''}
+                <span style="color:var(--md-primary);font-variant-numeric:tabular-nums;">${folderUnread}</span>
+              </span>
+              <button class="chevron-btn ${folder.collapsed ? 'collapsed' : ''}" data-toggle-folder="${folder.id}" aria-label="折叠分组">${ICONS.chevron}</button>
+            </div>
+            ${!folder.collapsed ? `<div class="seg-group">${folderFeeds.map(renderFeedRow).join('')}</div>` : ''}
+          </div>
+        `;
+      }
+
+      // Variant A & C: Folder header integrated as top segment
+      return `
+        <div class="seg-group">
+          <div class="seg-item folder-header-item" data-open-folder="${folder.id}">
+            <div class="seg-main">
+              <div class="seg-title">
+                <span>${folder.name}</span>
+                ${folder.collapsed && hasFailing ? `<span class="failing-dot" title="分组内有异常源"></span>` : ''}
+              </div>
+              <div class="seg-sub">${folderFeeds.length} 个订阅源</div>
+            </div>
+            <span class="unread-count-pill ${folderUnread === 0 ? 'zero' : ''}">${folderUnread}</span>
+            <button class="chevron-btn ${folder.collapsed ? 'collapsed' : ''}" data-toggle-folder="${folder.id}" aria-label="折叠分组">${ICONS.chevron}</button>
+          </div>
+          ${!folder.collapsed ? folderFeeds.map(renderFeedRow).join('') : ''}
+        </div>
+      `;
+    }).join('');
+
+    const unfiledFeeds = data.feeds.filter(f => !f.folderId);
+    const unfiledHtml = unfiledFeeds.length ? `
+      <div>
+        <div class="seg-section-label"><span>未分组（Unfiled）</span></div>
+        <div class="seg-group">${unfiledFeeds.map(renderFeedRow).join('')}</div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="scroll-canvas" id="scrollCanvas">
+        ${headerHtml}
+        <div class="subs-wrap">
+          ${quickRailHtml}
+          ${foldersHtml}
+          ${unfiledHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderBottomNav() {
+    const host = document.getElementById('bottomNavHost');
+    // Hide bottom bar when drilled into Folder/Feed scope (standard Android push navigation)
+    host.style.display = state.scope ? 'none' : 'block';
+
+    const unreadTotal = getUnreadCount(null);
+    const tabs = [
+      { id: 'feed', label: '信息流', icon: ICONS.feed, badge: unreadTotal > 0 ? unreadTotal : null },
+      { id: 'starred', label: '收藏', icon: (f) => ICONS.star(f, 22), badge: null },
+      { id: 'subscriptions', label: '订阅', icon: ICONS.subs, badge: null }
+    ];
+
+    const navBar = document.getElementById('bottomNavBar');
+    navBar.innerHTML = tabs.map(t => {
+      const active = state.activeTab === t.id;
+      return `
+        <button class="nav-item ${active ? 'active' : ''}" data-tab="${t.id}">
+          <div class="nav-pill">
+            ${t.icon(active)}
+            ${t.badge && state.variant !== 'C' ? `<span class="nav-badge">${t.badge}</span>` : ''}
+          </div>
+          <span class="nav-label">${t.label}</span>
+          ${t.badge && state.variant === 'C' ? `<span class="nav-badge">${t.badge}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    navBar.querySelectorAll('[data-tab]').forEach(btn => {
+      btn.onclick = () => {
+        const nextTab = btn.dataset.tab;
+        if (state.activeTab !== nextTab) {
+          state.activeTab = nextTab;
+          state.scope = null;
+          state.scrolled = false;
+          state.thumbFilterHidden = false;
+          state.sessionReadKeptIds.clear();
+          renderApp();
+          logEvent(`底栏切换至「${btn.querySelector('.nav-label').textContent}」`);
+        }
+      };
+    });
+  }
+
+  /* ==========================================================================
+     14. Gesture & Interaction Binding (Swipe Read/Star, Long-Press, Pull-to-Refresh)
+     ========================================================================== */
+  function bindViewportInteractions() {
+    const scrollCanvas = document.getElementById('scrollCanvas');
+    const topBarWrap = document.getElementById('topBarWrap');
+    const thumbDock = document.getElementById('thumbFilterDock');
+
+    // Scroll behavior (top bar elevation + Variant C thumb filter auto-hide)
+    if (scrollCanvas) {
+      scrollCanvas.addEventListener('scroll', () => {
+        const st = scrollCanvas.scrollTop;
+        const nowScrolled = st > 28;
+        if (nowScrolled !== state.scrolled) {
+          state.scrolled = nowScrolled;
+          if (topBarWrap) topBarWrap.classList.toggle('scrolled', nowScrolled);
+          const stickyFilter = scrollCanvas.querySelector('.filter-bar-sticky');
+          if (stickyFilter) stickyFilter.classList.toggle('scrolled-bg', nowScrolled);
+        }
+        if (state.variant === 'C' && state.activeTab === 'feed') {
+          if (st - state.lastScrollTop > 12 && st > 40) {
+            state.thumbFilterHidden = true;
+            thumbDock.classList.add('hidden-scroll');
+          } else if (state.lastScrollTop - st > 8 || st < 20) {
+            state.thumbFilterHidden = false;
+            thumbDock.classList.remove('hidden-scroll');
+          }
+        }
+        state.lastScrollTop = st;
+      });
+
+      // Pull-to-refresh pointer gesture from scrollTop === 0
+      let ptrStartY = null, ptrStartX = null;
+      const ptrWrap = document.getElementById('ptrIndicator');
+      scrollCanvas.addEventListener('pointerdown', (e) => {
+        if (scrollCanvas.scrollTop <= 0 && !state.syncing && !state.zeroSubMode && state.activeTab !== 'starred') {
+          ptrStartY = e.clientY;
+          ptrStartX = e.clientX;
+        }
+      });
+      scrollCanvas.addEventListener('pointermove', (e) => {
+        if (ptrStartY === null) return;
+        const dy = e.clientY - ptrStartY;
+        const dxAbs = Math.abs(e.clientX - ptrStartX);
+        if (dxAbs > 14 && dxAbs > Math.abs(dy)) {
+          ptrStartY = null;
+          ptrWrap.classList.remove('pulling');
+          ptrWrap.style.transform = '';
+          return;
+        }
+        if (dy > 16 && dy > dxAbs * 1.35 && scrollCanvas.scrollTop <= 0) {
+          const clamped = Math.min(dy * 0.52, 74);
+          ptrWrap.classList.add('pulling');
+          ptrWrap.style.transform = `translateX(-50%) translateY(${clamped - 52}px) scale(${0.65 + (clamped / 74) * 0.35})`;
+        }
+      });
+      const finishPtr = (e) => {
+        if (ptrStartY === null) return;
+        const dy = e.clientY - ptrStartY;
+        const dxAbs = Math.abs(e.clientX - ptrStartX);
+        ptrStartY = null;
+        ptrStartX = null;
+        ptrWrap.classList.remove('pulling');
+        ptrWrap.style.transform = '';
+        if (dy > 96 && dy > dxAbs * 1.35 && scrollCanvas.scrollTop <= 0) {
+          triggerSync(false);
+        }
+      };
+      scrollCanvas.addEventListener('pointerup', finishPtr);
+      scrollCanvas.addEventListener('pointercancel', finishPtr);
+    }
+
+    // Filter toggle buttons (both in-page and Variant C floating dock)
+    document.querySelectorAll('[data-set-filter]').forEach(btn => {
+      btn.onclick = () => {
+        const nextFilter = btn.dataset.setFilter;
+        if (state.filter !== nextFilter) {
+          state.filter = nextFilter;
+          state.sessionReadKeptIds.clear();
+          renderApp();
+          logEvent(`筛选切换 → 「${nextFilter === 'unread' ? '未读' : '全部'}」`);
+        }
+      };
+    });
+
+    // Top bar actions
+    const btnBack = document.getElementById('btnScopeBack');
+    if (btnBack) btnBack.onclick = () => {
+      state.scope = null;
+      state.activeTab = 'subscriptions';
+      state.sessionReadKeptIds.clear();
+      renderApp();
+      logEvent('从作用域文章列表返回「订阅」目录');
+    };
+
+    const btnMarkAll = document.getElementById('btnMarkAll');
+    if (btnMarkAll) btnMarkAll.onclick = openMarkAllReadDialog;
+
+    const btnSearch = document.getElementById('btnSearch');
+    if (btnSearch) btnSearch.onclick = () => showSnackbar('点击进入独立实时搜索页（FTS5 检索，见工单 #8 / #12）');
+
+    const btnNewFolder = document.getElementById('btnNewFolder');
+    if (btnNewFolder) btnNewFolder.onclick = () => showSnackbar('新建单层 Folder（支持自然排序置顶）');
+
+    const btnSettings = document.getElementById('btnSettings');
+    if (btnSettings) btnSettings.onclick = () => showSnackbar('进入 4 组 SegmentedListItem 设置页');
+
+    const btnOpmlMore = document.getElementById('btnOpmlMore');
+    if (btnOpmlMore) btnOpmlMore.onclick = () => showSnackbar('快捷入口：导入 OPML / 导出 OPML');
+
+    const emptyShowAll = document.getElementById('emptyShowAll');
+    if (emptyShowAll) emptyShowAll.onclick = () => {
+      state.filter = 'all';
+      renderApp();
+      logEvent('空态一键切换至「查看全部文章」');
+    };
+
+    const emptyAddFeed = document.getElementById('emptyAddFeed');
+    if (emptyAddFeed) emptyAddFeed.onclick = openAddFeedSheet;
+
+    const emptyImportOpml = document.getElementById('emptyImportOpml');
+    if (emptyImportOpml) emptyImportOpml.onclick = () => {
+      state.zeroSubMode = false;
+      renderApp();
+      showSnackbar('已通过 OPML 导入 5 个订阅源，后台同步中…');
+      logEvent('零订阅空态模拟 OPML 导入完成');
+    };
+
+    // Subscriptions folder / feed clicks
+    document.querySelectorAll('[data-toggle-folder]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const folder = getFolder(btn.dataset.toggleFolder);
+        if (folder) {
+          folder.collapsed = !folder.collapsed;
+          renderApp();
+          logEvent(`${folder.collapsed ? '收起' : '展开'}分组「${folder.name}」`);
+        }
+      };
+    });
+
+    document.querySelectorAll('[data-open-folder]').forEach(el => {
+      el.onclick = () => {
+        const id = el.dataset.openFolder;
+        state.activeTab = 'feed';
+        state.scope = { type: 'folder', id };
+        state.sessionReadKeptIds.clear();
+        renderApp();
+        logEvent(`进入分组作用域：「${getFolder(id)?.name}」`);
+      };
+    });
+
+    document.querySelectorAll('[data-inspect-feed]').forEach(el => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const feed = getFeed(el.dataset.inspectFeed);
+        if (feed) openFeedDetailSheet(feed);
+      };
+    });
+
+    document.querySelectorAll('[data-open-feed]').forEach(el => {
+      el.onclick = () => {
+        const id = el.dataset.openFeed;
+        state.activeTab = 'feed';
+        state.scope = { type: 'feed', id };
+        state.sessionReadKeptIds.clear();
+        renderApp();
+        logEvent(`进入单 Feed 作用域：「${getFeed(id)?.displayTitle}」（省略重复 Favicon 与源名）`);
+      };
+    });
+
+    // Article Card: Swipe Right (Read/Unread), Swipe Left (Star), Tap (Reader), Long-Press/Right-Click (Context Menu)
+    document.querySelectorAll('.article-card').forEach(card => {
+      const artId = card.dataset.cardId;
+      const bg = document.querySelector(`[data-swipe-bg="${artId}"]`);
+      let startX = 0, startY = 0, dx = 0, swiping = false, longPressTimer = null, didLongPress = false;
+      const THRESHOLD = 74;
+
+      card.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openContextMenu(artId);
+      });
+
+      card.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) return;
+        startX = e.clientX;
+        startY = e.clientY;
+        dx = 0;
+        swiping = false;
+        didLongPress = false;
+        card.setPointerCapture(e.pointerId);
+        longPressTimer = setTimeout(() => {
+          didLongPress = true;
+          openContextMenu(artId);
+        }, 460);
+      });
+
+      card.addEventListener('pointermove', (e) => {
+        if (!card.hasPointerCapture(e.pointerId)) return;
+        const moveX = e.clientX - startX;
+        const moveY = e.clientY - startY;
+        if (!swiping) {
+          if (Math.abs(moveY) > 12) {
+            clearTimeout(longPressTimer);
+            card.releasePointerCapture(e.pointerId);
+            return;
+          }
+          if (Math.abs(moveX) > 10) {
+            clearTimeout(longPressTimer);
+            swiping = true;
+            card.classList.add('dragging');
+          }
+        }
+        if (swiping) {
+          dx = Math.max(-135, Math.min(135, moveX));
+          card.style.transform = `translateX(${dx}px)`;
+          bg.classList.toggle('show-right', dx > 8);
+          bg.classList.toggle('show-left', dx < -8);
+          bg.classList.toggle('armed', Math.abs(dx) >= THRESHOLD);
+        }
+      });
+
+      const endPointer = (e) => {
+        clearTimeout(longPressTimer);
+        if (card.hasPointerCapture(e.pointerId)) {
+          card.releasePointerCapture(e.pointerId);
+        }
+        card.classList.remove('dragging');
+        if (swiping) {
+          const finalDx = dx;
+          card.style.transform = '';
+          bg.classList.remove('show-right', 'show-left', 'armed');
+          if (finalDx >= THRESHOLD) {
+            toggleRead(artId, true);
+          } else if (finalDx <= -THRESHOLD) {
+            toggleStar(artId, true);
+          }
+        } else if (!didLongPress && Math.abs(e.clientX - startX) < 8 && Math.abs(e.clientY - startY) < 8) {
+          openArticleReader(artId);
+        }
+      };
+
+      card.addEventListener('pointerup', endPointer);
+      card.addEventListener('pointercancel', endPointer);
+    });
+  }
+
+  /* ==========================================================================
+     15. Main Render & State Inspector
+     ========================================================================== */
+  function renderInspector() {
+    const snapshot = {
+      variant: `${state.variant} (${VARIANTS[state.variant].name})`,
+      theme: state.theme,
+      reduceMotion: state.reduceMotion,
+      activeTab: state.activeTab,
+      scope: state.scope ? `${state.scope.type}:${state.scope.id}` : 'global',
+      filter: state.filter,
+      unreadCount: getUnreadCount(state.scope),
+      starredCount: getStarredArticles().length,
+      sessionReadKeptIds: Array.from(state.sessionReadKeptIds),
+      zeroSubMode: state.zeroSubMode
+    };
+    document.getElementById('stateJson').textContent = JSON.stringify(snapshot, null, 2);
+    document.getElementById('eventLog').innerHTML = state.logs.length
+      ? state.logs.map(l => `<div class="event-item"><time>${l.ts}</time>${l.msg}</div>`).join('')
+      : `<div class="event-item">等待交互…试试滑动卡片、切换方案或下拉同步</div>`;
+  }
+
+  function renderApp() {
+    const viewport = document.getElementById('appViewport');
+    const fab = document.getElementById('fabAddFeed');
+    fab.style.display = 'none';
+
+    if (state.activeTab === 'feed') {
+      viewport.innerHTML = renderTimelineView();
+    } else if (state.activeTab === 'starred') {
+      viewport.innerHTML = renderStarredView();
+    } else {
+      viewport.innerHTML = renderSubscriptionsView();
+    }
+
+    renderBottomNav();
+    bindViewportInteractions();
+    renderInspector();
+  }
+
+  /* ==========================================================================
+     16. Workbench Controls & Keyboard Shortcuts
+     ========================================================================== */
+  document.getElementById('fabAddFeed').addEventListener('click', openAddFeedSheet);
+  document.getElementById('prevVariant').addEventListener('click', () => cycleVariant(-1));
+  document.getElementById('nextVariant').addEventListener('click', () => cycleVariant(1));
+  document.querySelectorAll('[data-variant-btn]').forEach(btn => {
+    btn.addEventListener('click', () => setVariant(btn.dataset.variantBtn));
+  });
+
+  document.querySelectorAll('[data-set-theme]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.theme = btn.dataset.setTheme;
+      phoneScreen.setAttribute('data-theme', state.theme);
+      document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('active', b === btn));
+      logEvent(`切换主题色板 → ${btn.textContent}`);
+    });
+  });
+
+  document.getElementById('btnSimSync').addEventListener('click', () => triggerSync(false));
+  document.getElementById('btnSimPartialSync').addEventListener('click', () => triggerSync(true));
+
+  document.getElementById('btnToggleZero').addEventListener('click', (e) => {
+    state.zeroSubMode = !state.zeroSubMode;
+    state.scope = null;
+    e.target.classList.toggle('active', state.zeroSubMode);
+    renderApp();
+    logEvent(`${state.zeroSubMode ? '开启' : '关闭'}零订阅引导空态（Issue #15）`);
+  });
+
+  document.getElementById('btnToggleReduceMotion').addEventListener('click', (e) => {
+    state.reduceMotion = !state.reduceMotion;
+    phoneScreen.setAttribute('data-reduce-motion', String(state.reduceMotion));
+    e.target.classList.toggle('active', state.reduceMotion);
+    e.target.textContent = `减弱动效：${state.reduceMotion ? '开' : '关'}`;
+    renderInspector();
+    logEvent(`减弱动效（Reduce Motion）→ ${state.reduceMotion ? '开启（静态降级）' : '关闭'}`);
+  });
+
+  document.getElementById('btnResetData').addEventListener('click', () => {
+    data = createInitialData();
+    state.zeroSubMode = false;
+    state.scope = null;
+    state.activeTab = 'feed';
+    state.filter = 'unread';
+    state.sessionReadKeptIds.clear();
+    document.getElementById('btnToggleZero').classList.remove('active');
+    renderApp();
+    logEvent('已重置全部示例订阅源与文章状态');
+  });
+
+  // Keyboard ← / → variant switching (prototype/UI.md)
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      cycleVariant(-1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      cycleVariant(1);
+    }
+  });
+
+  // Boot
+  setVariant(state.variant, false);
+  logEvent('原型已就绪：可切换方案 A / B / C 并直接体验手势与主题');
+})();
+</script>
+</body>
+</html>
