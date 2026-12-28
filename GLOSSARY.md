@@ -76,6 +76,10 @@ _Avoid_: Bookmarked, Favorited, Saved, Liked
 收藏时间。The local timestamp when an **Article** was most recently marked **Starred** (cleared when unstarred), serving as the default reverse-chronological ordering timestamp for starred **Articles**.
 _Avoid_: Saved At, Bookmarked At
 
+**Reading Progress**:
+阅读进度。A persisted reading position within an **Article**'s **Body** that allows resuming where reading left off; it is tracked independently of **Read Status** and **Starred**, and clears when returning to the top, reaching the end of the **Article**, or when **Sync** updates its **Body**.
+_Avoid_: Scroll Offset, Bookmark Position, Read Percentage
+
 **Mark All as Read**:
 全部标为已读。A scoped bulk state change—across all **Feeds**, a single **Folder**, or a single **Feed**—that marks **Unread** **Articles** with **Fetched At** on or before a fixed cutoff as **Read** without altering **Starred**.
 _Avoid_: Clear Unread, Dismiss All
