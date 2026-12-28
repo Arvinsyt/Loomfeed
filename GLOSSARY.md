@@ -68,6 +68,10 @@ _Avoid_: Sort Date, Display Time
 阅读状态。Whether an **Article** is **Unread**（未读）or **Read**（已读）, tracked independently of **Starred**.
 _Avoid_: Seen, Viewed, Opened
 
+**Read At**:
+已读时间。The local timestamp when an **Article** was most recently marked **Read** (cleared when marked **Unread**), serving as the retention cleanup baseline for read, unstarred **Articles**.
+_Avoid_: Viewed At, Opened At, Last Read Time
+
 **Starred**:
 已收藏。A user-applied preservation mark on an **Article** that protects it from automatic retention cleanup and lets it survive unsubscribing as a **Detached Article**, independent of **Read Status**.
 _Avoid_: Bookmarked, Favorited, Saved, Liked
