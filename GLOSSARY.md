@@ -72,6 +72,10 @@ _Avoid_: Seen, Viewed, Opened
 已收藏。A user-applied preservation mark on an **Article** that protects it from automatic retention cleanup and lets it survive unsubscribing as a **Detached Article**, independent of **Read Status**.
 _Avoid_: Bookmarked, Favorited, Saved, Liked
 
+**Starred At**:
+收藏时间。The local timestamp when an **Article** was most recently marked **Starred** (cleared when unstarred), serving as the default reverse-chronological ordering timestamp for starred **Articles**.
+_Avoid_: Saved At, Bookmarked At
+
 **Mark All as Read**:
 全部标为已读。A scoped bulk state change—across all **Feeds**, a single **Folder**, or a single **Feed**—that marks **Unread** **Articles** with **Fetched At** on or before a fixed cutoff as **Read** without altering **Starred**.
 _Avoid_: Clear Unread, Dismiss All
