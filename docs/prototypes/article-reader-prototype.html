@@ -1,0 +1,3835 @@
+<!DOCTYPE html>
+<!--
+  THROWAWAY UI PROTOTYPE — NOT PRODUCTION CODE
+  Ticket: #14 原型验证：文章阅读页排版、操作栏与沉浸交互
+  Plan: Three radically different Material 3 Expressive variants of Loomfeed's Article Reader
+        (header & body typography hierarchy, immersive scroll/toolbar behavior, and live-preview
+        typography panel), switchable via ?variant=A|B|C and the floating bottom switcher bar (← / →).
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Loomfeed 原型验证 #14 — 文章阅读页排版、操作栏与沉浸交互 (Material 3 Expressive)</title>
+<style>
+  /* ==========================================================================
+     1. Material 3 Expressive Theme Tokens (Aligned with Issues #7 & #13)
+     ========================================================================== */
+  :root,
+  [data-theme="light"] {
+    --md-surface: #FBF9F5;
+    --md-surface-container-lowest: #FFFFFF;
+    --md-surface-container-low: #F4F0E9;
+    --md-surface-container: #EDE8DF;
+    --md-surface-container-high: #E7E1D6;
+    --md-surface-container-highest: #E0D9CD;
+
+    --md-primary: #3A5A78;
+    --md-on-primary: #FFFFFF;
+    --md-primary-container: #D3E4F8;
+    --md-on-primary-container: #112E48;
+
+    --md-secondary: #53606E;
+    --md-secondary-container: #D7E3F0;
+    --md-on-secondary-container: #162432;
+
+    --md-tertiary: #9A6B3E;
+    --md-on-tertiary: #FFFFFF;
+    --md-tertiary-container: #F7DFC7;
+    --md-on-tertiary-container: #3B220B;
+
+    --md-error: #B3261E;
+    --md-on-error: #FFFFFF;
+    --md-error-container: #F9DEDC;
+    --md-on-error-container: #410E0B;
+
+    --md-on-surface: #1C1B19;
+    --md-on-surface-variant: #57534C;
+    --md-outline: #837E75;
+    --md-outline-variant: #D6D0C5;
+    --md-inverse-surface: #31302D;
+    --md-inverse-on-surface: #F5F1EA;
+    --md-inverse-primary: #A6CBEF;
+    --md-scrim: rgba(28, 27, 25, 0.36);
+    --md-scrim-light: rgba(28, 27, 25, 0.11);
+    --md-topbar-blur: rgba(251, 249, 245, 0.86);
+    --toolbar-shadow: 0 8px 24px rgba(28, 27, 25, 0.14), 0 2px 6px rgba(28, 27, 25, 0.08);
+    --phone-shadow: 0 28px 70px rgba(24, 22, 18, 0.16), 0 4px 16px rgba(24, 22, 18, 0.08);
+  }
+
+  [data-theme="dark"] {
+    --md-surface: #141413;
+    --md-surface-container-lowest: #0E0E0D;
+    --md-surface-container-low: #1C1C1A;
+    --md-surface-container: #22211F;
+    --md-surface-container-high: #2C2B28;
+    --md-surface-container-highest: #373531;
+
+    --md-primary: #A3C9EB;
+    --md-on-primary: #06314E;
+    --md-primary-container: #214360;
+    --md-on-primary-container: #D3E4F8;
+
+    --md-secondary: #BAC7D6;
+    --md-secondary-container: #2D3946;
+    --md-on-secondary-container: #D7E3F0;
+
+    --md-tertiary: #E5B689;
+    --md-on-tertiary: #45270A;
+    --md-tertiary-container: #633F1D;
+    --md-on-tertiary-container: #FDE4CB;
+
+    --md-error: #F2B8B5;
+    --md-on-error: #601410;
+    --md-error-container: #6B1E1A;
+    --md-on-error-container: #F9DEDC;
+
+    --md-on-surface: #EAE6DF;
+    --md-on-surface-variant: #B5AFA4;
+    --md-outline: #8D877D;
+    --md-outline-variant: #44403A;
+    --md-inverse-surface: #EAE6DF;
+    --md-inverse-on-surface: #1C1B19;
+    --md-inverse-primary: #3A5A78;
+    --md-scrim: rgba(0, 0, 0, 0.56);
+    --md-scrim-light: rgba(0, 0, 0, 0.24);
+    --md-topbar-blur: rgba(20, 20, 19, 0.86);
+    --toolbar-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.32);
+    --phone-shadow: 0 28px 70px rgba(0, 0, 0, 0.55), 0 4px 18px rgba(0, 0, 0, 0.4);
+  }
+
+  [data-theme="amoled"] {
+    --md-surface: #000000;
+    --md-surface-container-lowest: #000000;
+    --md-surface-container-low: #111110;
+    --md-surface-container: #181816;
+    --md-surface-container-high: #22221F;
+    --md-surface-container-highest: #2C2B28;
+
+    --md-primary: #A3C9EB;
+    --md-on-primary: #06314E;
+    --md-primary-container: #1D3B55;
+    --md-on-primary-container: #D3E4F8;
+
+    --md-secondary: #BAC7D6;
+    --md-secondary-container: #27323E;
+    --md-on-secondary-container: #D7E3F0;
+
+    --md-tertiary: #E5B689;
+    --md-on-tertiary: #45270A;
+    --md-tertiary-container: #5A391A;
+    --md-on-tertiary-container: #FDE4CB;
+
+    --md-error: #F2B8B5;
+    --md-on-error: #601410;
+    --md-error-container: #631A16;
+    --md-on-error-container: #F9DEDC;
+
+    --md-on-surface: #ECEAE4;
+    --md-on-surface-variant: #A8A39A;
+    --md-outline: #7D7870;
+    --md-outline-variant: #34322E;
+    --md-inverse-surface: #ECEAE4;
+    --md-inverse-on-surface: #141413;
+    --md-inverse-primary: #3A5A78;
+    --md-scrim: rgba(0, 0, 0, 0.72);
+    --md-scrim-light: rgba(0, 0, 0, 0.34);
+    --md-topbar-blur: rgba(0, 0, 0, 0.88);
+    --toolbar-shadow: 0 10px 30px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --phone-shadow: 0 28px 70px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  [data-theme="dynamic"] {
+    --md-surface: #F6F9F4;
+    --md-surface-container-lowest: #FFFFFF;
+    --md-surface-container-low: #EFF4EC;
+    --md-surface-container: #E7EEE4;
+    --md-surface-container-high: #E0E8DC;
+    --md-surface-container-highest: #D8E2D4;
+
+    --md-primary: #36644F;
+    --md-on-primary: #FFFFFF;
+    --md-primary-container: #C6EBD7;
+    --md-on-primary-container: #0D3525;
+
+    --md-secondary: #516358;
+    --md-secondary-container: #D4E7DA;
+    --md-on-secondary-container: #13251B;
+
+    --md-tertiary: #845263;
+    --md-on-tertiary: #FFFFFF;
+    --md-tertiary-container: #FFD9E4;
+    --md-on-tertiary-container: #381120;
+
+    --md-error: #BA1A1A;
+    --md-on-error: #FFFFFF;
+    --md-error-container: #FFDAD6;
+    --md-on-error-container: #410002;
+
+    --md-on-surface: #181D1A;
+    --md-on-surface-variant: #4A544E;
+    --md-outline: #747E78;
+    --md-outline-variant: #C6D1C9;
+    --md-inverse-surface: #2C322E;
+    --md-inverse-on-surface: #EEF3EC;
+    --md-inverse-primary: #9FD4B8;
+    --md-scrim: rgba(24, 29, 26, 0.36);
+    --md-scrim-light: rgba(24, 29, 26, 0.11);
+    --md-topbar-blur: rgba(246, 249, 244, 0.86);
+    --toolbar-shadow: 0 8px 24px rgba(22, 42, 30, 0.14), 0 2px 6px rgba(22, 42, 30, 0.08);
+    --phone-shadow: 0 28px 70px rgba(22, 42, 30, 0.14), 0 4px 16px rgba(22, 42, 30, 0.07);
+  }
+
+  /* Motion Scheme: Material 3 Expressive */
+  :root {
+    --spring-spatial: cubic-bezier(0.34, 1.44, 0.64, 1);
+    --spring-spatial-soft: cubic-bezier(0.28, 1.22, 0.56, 1);
+    --effect-standard: cubic-bezier(0.2, 0, 0, 1);
+    --dur-spatial: 360ms;
+    --dur-effect: 190ms;
+    --font-sans: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "Roboto", sans-serif;
+    --font-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", Georgia, "Times New Roman", serif;
+    --font-mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+    /* Dynamic reader typography variables */
+    --reader-font-size: 16px;
+    --reader-font-scale: 1;
+    --reader-line-height: 1.7;
+    --reader-font-family: var(--font-sans);
+    --reader-scale-ratio: 1;
+  }
+
+  [data-reduce-motion="true"] {
+    --spring-spatial: linear;
+    --spring-spatial-soft: linear;
+    --effect-standard: linear;
+    --dur-spatial: 1ms;
+    --dur-effect: 1ms;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    background: #14161A;
+    color: #EAECEF;
+    overflow-x: hidden;
+  }
+
+  /* ==========================================================================
+     2. Prototype Workbench Shell (Outside Android Phone Frame)
+     ========================================================================== */
+  .workbench {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: minmax(290px, 340px) auto minmax(290px, 350px);
+    gap: 28px;
+    align-items: start;
+    justify-content: center;
+    padding: 20px 28px 96px;
+    background:
+      radial-gradient(circle at 20% 15%, rgba(58, 90, 120, 0.22), transparent 44%),
+      radial-gradient(circle at 82% 80%, rgba(154, 107, 62, 0.16), transparent 40%),
+      #14161A;
+  }
+
+  @media (max-width: 1180px) {
+    .workbench {
+      grid-template-columns: 1fr;
+      justify-items: center;
+      padding: 18px 16px 100px;
+    }
+    .side-panel {
+      width: 100%;
+      max-width: 440px;
+    }
+    .side-panel.left { order: 2; }
+    .phone-stage { order: 1; }
+    .side-panel.right { order: 3; }
+  }
+
+  .side-panel {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 20px;
+    padding: 18px;
+    backdrop-filter: blur(14px);
+    margin-top: 8px;
+  }
+
+  .proto-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(219, 39, 119, 0.18);
+    border: 1px solid rgba(244, 114, 182, 0.35);
+    color: #F9A8D4;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+
+  .panel-title {
+    margin: 10px 0 4px;
+    font-size: 17px;
+    font-weight: 700;
+    color: #F8FAFC;
+  }
+
+  .panel-sub {
+    margin: 0 0 14px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #9CA3AF;
+  }
+
+  .ctrl-group {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .ctrl-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94A3B8;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .variant-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .v-card {
+    text-align: left;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 14px;
+    padding: 10px 12px;
+    color: #E2E8F0;
+    cursor: pointer;
+    transition: all 160ms ease;
+    font-family: inherit;
+  }
+
+  .v-card:hover {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+
+  .v-card.active {
+    background: rgba(58, 90, 120, 0.28);
+    border-color: #93C5FD;
+    box-shadow: 0 0 0 1px rgba(147, 197, 253, 0.35);
+  }
+
+  .v-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 3px;
+  }
+
+  .v-card-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #CBD5E1;
+  }
+
+  .v-card.active .v-card-tag {
+    background: #3A5A78;
+    color: #FFFFFF;
+  }
+
+  .v-card-desc {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: #9CA3AF;
+  }
+
+  .pill-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+
+  .pill-grid.cols-3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .wb-btn {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: #CBD5E1;
+    border-radius: 10px;
+    padding: 7px 9px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 140ms ease;
+    text-align: center;
+  }
+
+  .wb-btn:hover {
+    background: rgba(255, 255, 255, 0.09);
+  }
+
+  .wb-btn.active {
+    background: #3A5A78;
+    border-color: #93C5FD;
+    color: #FFFFFF;
+    font-weight: 600;
+  }
+
+  .wb-btn.full {
+    width: 100%;
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 0;
+    font-size: 12.5px;
+    color: #CBD5E1;
+  }
+
+  .switch {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    transition: background 180ms ease;
+  }
+
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #E2E8F0;
+    transition: transform 180ms var(--spring-spatial-soft);
+  }
+
+  .switch.on {
+    background: #60A5FA;
+  }
+
+  .switch.on::after {
+    transform: translateX(16px);
+    background: #0F172A;
+  }
+
+  /* State Inspector (Right Panel) */
+  .state-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .state-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 12px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .state-k {
+    color: #94A3B8;
+    white-space: nowrap;
+  }
+
+  .state-v {
+    color: #F1F5F9;
+    font-weight: 600;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+  }
+
+  .state-v.accent {
+    color: #93C5FD;
+  }
+
+  .state-v.warm {
+    color: #FCD34D;
+  }
+
+  .compare-box {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 14px;
+    background: rgba(58, 90, 120, 0.14);
+    border: 1px solid rgba(147, 197, 253, 0.22);
+    font-size: 12px;
+    line-height: 1.55;
+    color: #CBD5E1;
+  }
+
+  .compare-box strong {
+    color: #F8FAFC;
+  }
+
+  .compare-list {
+    margin: 6px 0 0;
+    padding-left: 16px;
+  }
+
+  .compare-list li {
+    margin-bottom: 5px;
+  }
+
+  .hint-box {
+    margin-top: 10px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: #94A3B8;
+    background: rgba(255, 255, 255, 0.03);
+    padding: 9px 11px;
+    border-radius: 12px;
+    border: 1px dashed rgba(255, 255, 255, 0.12);
+  }
+
+  /* ==========================================================================
+     3. Android Phone Stage (390 × 844 Portrait Frame)
+     ========================================================================== */
+  .phone-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: sticky;
+    top: 16px;
+  }
+
+  .phone-bezel {
+    width: 392px;
+    height: 820px;
+    border-radius: 44px;
+    padding: 10px;
+    background: linear-gradient(145deg, #2B2E34, #14161A);
+    box-shadow: var(--phone-shadow);
+    position: relative;
+  }
+
+  .phone-screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 34px;
+    background: var(--md-surface);
+    color: var(--md-on-surface);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background var(--dur-effect) var(--effect-standard),
+                color var(--dur-effect) var(--effect-standard);
+  }
+
+  /* Android Status Bar */
+  .status-bar {
+    height: 36px;
+    padding: 10px 22px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-on-surface);
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 40;
+    pointer-events: none;
+    transition: background var(--dur-effect) var(--effect-standard);
+  }
+
+  .status-bar.scrolled-tint {
+    background: var(--md-topbar-blur);
+    backdrop-filter: blur(10px);
+  }
+
+  .status-camera {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #0A0B0D;
+    box-shadow: inset 0 0 0 2px #1F2227;
+  }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  /* Android Gesture Navigation Pill */
+  .gesture-pill-bar {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 60;
+    pointer-events: none;
+  }
+
+  .gesture-pill {
+    width: 108px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--md-on-surface);
+    opacity: 0.28;
+  }
+
+  /* ==========================================================================
+     4. Reader TopAppBar (Variant-specific Collapse Behavior)
+     ========================================================================== */
+  .reader-topbar {
+    position: absolute;
+    top: 36px;
+    left: 0;
+    right: 0;
+    height: 56px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    z-index: 35;
+    background: transparent;
+    transition:
+      transform var(--dur-spatial) var(--spring-spatial-soft),
+      height var(--dur-spatial) var(--spring-spatial-soft),
+      background var(--dur-effect) var(--effect-standard),
+      opacity var(--dur-effect) var(--effect-standard),
+      border-color var(--dur-effect) var(--effect-standard);
+    border-bottom: 1px solid transparent;
+  }
+
+  .reader-topbar.elevated {
+    background: var(--md-topbar-blur);
+    backdrop-filter: blur(12px);
+    border-bottom-color: var(--md-outline-variant);
+  }
+
+  /* Variant A & B: collapse upward out of view */
+  .phone-screen[data-variant="A"] .reader-topbar.collapsed,
+  .phone-screen[data-variant="B"] .reader-topbar.collapsed {
+    transform: translateY(-96px);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Variant C: shrink into slim pinned translucent mini-bar */
+  .phone-screen[data-variant="C"] .reader-topbar.collapsed {
+    height: 40px;
+    background: var(--md-topbar-blur);
+    backdrop-filter: blur(12px);
+    border-bottom-color: var(--md-outline-variant);
+  }
+
+  .phone-screen[data-variant="C"] .reader-topbar.collapsed .topbar-feed-sub {
+    display: none;
+  }
+
+  .phone-screen[data-variant="C"] .reader-topbar.collapsed .topbar-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--md-on-surface-variant);
+  }
+
+  .phone-screen[data-variant="C"] .reader-topbar.collapsed .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 140ms ease, transform 140ms var(--spring-spatial);
+  }
+
+  .icon-btn:hover {
+    background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+  }
+
+  .icon-btn:active {
+    transform: scale(0.92);
+  }
+
+  .topbar-center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 4px;
+  }
+
+  .topbar-feed-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: none;
+    background: transparent;
+    padding: 4px 6px;
+    margin-left: -6px;
+    border-radius: 10px;
+    color: var(--md-on-surface);
+    cursor: pointer;
+    text-align: left;
+    max-width: 100%;
+    font-family: var(--font-sans);
+  }
+
+  .topbar-feed-btn:hover:not(.disabled) {
+    background: color-mix(in srgb, var(--md-on-surface) 7%, transparent);
+  }
+
+  .topbar-feed-btn.disabled {
+    cursor: default;
+  }
+
+  .topbar-title {
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--md-on-surface);
+    transition: font-size 200ms ease, color 200ms ease;
+  }
+
+  .topbar-feed-sub {
+    font-size: 11px;
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .detached-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    flex-shrink: 0;
+  }
+
+  /* ==========================================================================
+     5. Article Scroll Container & Variant-Specific Typography Layouts
+     ========================================================================== */
+  .article-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scroll-behavior: auto;
+    padding-top: 96px;
+    padding-bottom: 120px;
+    position: relative;
+    scrollbar-width: none;
+  }
+
+  .article-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Favicon badge */
+  .favicon-badge {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+    font-family: var(--font-sans);
+  }
+
+  /* ---- HEADER VARIANT A: Pure Paper Editorial Left-Aligned ---- */
+  .header-a {
+    padding: 8px 20px 20px;
+  }
+
+  .header-a .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 14px;
+    font-size: 12.5px;
+    color: var(--md-on-surface-variant);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .header-a .feed-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px 3px 4px;
+    border-radius: 999px;
+    background: var(--md-surface-container-low);
+    color: var(--md-on-surface);
+    font-weight: 600;
+    font-size: 12px;
+    border: none;
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+
+  .header-a .feed-pill.disabled {
+    cursor: default;
+  }
+
+  .header-a .article-h1 {
+    margin: 0 0 14px;
+    font-family: var(--reader-font-family);
+    font-size: calc(25px * var(--reader-scale-ratio) * var(--reader-font-scale));
+    line-height: 1.32;
+    font-weight: 760;
+    letter-spacing: -0.01em;
+    color: var(--md-on-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .header-a .byline-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: calc(13px * var(--reader-font-scale));
+    color: var(--md-on-surface-variant);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .header-a .loom-rule {
+    width: 36px;
+    height: 2.5px;
+    border-radius: 999px;
+    background: var(--md-primary);
+    opacity: 0.55;
+    margin-top: 20px;
+  }
+
+  /* ---- HEADER VARIANT B: Expressive 24dp SurfaceContainerLow Hero Card ---- */
+  .header-b-wrap {
+    padding: 2px 12px 18px;
+  }
+
+  .header-b {
+    background: var(--md-surface-container-low);
+    border-radius: 24px;
+    padding: 18px 18px 16px;
+    transition: background var(--dur-effect) var(--effect-standard);
+  }
+
+  .header-b .meta-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .header-b .feed-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: none;
+    background: transparent;
+    padding: 0;
+    color: var(--md-primary);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    min-width: 0;
+  }
+
+  .header-b .feed-link.disabled {
+    color: var(--md-on-surface-variant);
+    cursor: default;
+  }
+
+  .header-b .article-h1 {
+    margin: 0 0 14px;
+    font-family: var(--reader-font-family);
+    font-size: calc(23px * var(--reader-scale-ratio) * var(--reader-font-scale));
+    line-height: 1.34;
+    font-weight: 760;
+    color: var(--md-on-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .header-b .meta-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--md-outline-variant);
+    font-size: 12px;
+    color: var(--md-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .status-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+  }
+
+  .status-tag.unread {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .status-tag.starred {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+  }
+
+  /* ---- HEADER VARIANT C: Centered Editorial Magazine ---- */
+  .header-c {
+    padding: 14px 24px 24px;
+    text-align: center;
+  }
+
+  .header-c .feed-chip-center {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--md-outline-variant);
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 16px;
+    font-family: var(--font-sans);
+  }
+
+  .header-c .feed-chip-center.disabled {
+    cursor: default;
+  }
+
+  .header-c .article-h1 {
+    margin: 0 0 16px;
+    font-family: var(--reader-font-family);
+    font-size: calc(26px * var(--reader-scale-ratio) * var(--reader-font-scale));
+    line-height: 1.3;
+    font-weight: 780;
+    color: var(--md-on-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .header-c .byline-center {
+    font-size: calc(12.5px * var(--reader-font-scale));
+    color: var(--md-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+  }
+
+  .header-c .ornament {
+    margin: 22px auto 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--md-tertiary);
+    opacity: 0.72;
+    font-size: 10px;
+  }
+
+  .header-c .ornament::before,
+  .header-c .ornament::after {
+    content: "";
+    width: 32px;
+    height: 1px;
+    background: var(--md-outline-variant);
+  }
+
+  /* ==========================================================================
+     6. Article Body Blocks (Shared Semantic Rules + Variant Rhythm Differences)
+     ========================================================================== */
+  .article-body {
+    font-family: var(--reader-font-family);
+    font-size: calc(var(--reader-font-size) * var(--reader-font-scale));
+    line-height: var(--reader-line-height);
+    letter-spacing: 0;
+    color: var(--md-on-surface);
+    overflow-wrap: anywhere;
+  }
+
+  /* Variant A: 20dp comfortable margins */
+  .phone-screen[data-variant="A"] .body-block {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  /* Variant B: 18dp text margins, 12dp breakout media/code */
+  .phone-screen[data-variant="B"] .body-block {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  .phone-screen[data-variant="B"] .body-block.breakout {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  /* Variant C: 24dp optimal measure narrow column, 0dp bleed-to-edge photos */
+  .phone-screen[data-variant="C"] .body-block {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .phone-screen[data-variant="C"] .body-block.figure-block {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .phone-screen[data-variant="C"] .body-block.figure-block .img-frame {
+    border-radius: 0;
+  }
+  .phone-screen[data-variant="C"] .body-block.figure-block figcaption {
+    padding: 0 24px;
+    text-align: center;
+  }
+
+  .body-block {
+    margin-bottom: 1.12em;
+  }
+
+  .body-block p {
+    margin: 0 0 1.05em;
+  }
+  .body-block p:last-child {
+    margin-bottom: 0;
+  }
+
+  .body-h2 {
+    margin: 1.55em 0 0.55em;
+    font-family: var(--reader-font-family);
+    font-size: calc(20px * var(--reader-scale-ratio) * var(--reader-font-scale));
+    line-height: 1.35;
+    font-weight: 740;
+    color: var(--md-on-surface);
+  }
+
+  .body-h3 {
+    margin: 1.25em 0 0.45em;
+    font-family: var(--reader-font-family);
+    font-size: calc(17.5px * var(--reader-scale-ratio) * var(--reader-font-scale));
+    line-height: 1.4;
+    font-weight: 700;
+    color: var(--md-on-surface);
+  }
+
+  /* Inline semantics (#10) */
+  .article-body a.ext-link {
+    color: var(--md-primary);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .article-body mark {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+
+  .article-body code.inline-code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    padding: 1.5px 5px;
+    border-radius: 6px;
+  }
+
+  .footnote-ref {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-sans);
+    font-size: 0.7em;
+    font-weight: 700;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    margin: 0 2px;
+    border-radius: 999px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    vertical-align: super;
+    border: none;
+    cursor: pointer;
+    line-height: 1;
+  }
+
+  /* Blockquote (Variant A/B surface card vs Variant C minimal warm hairline) */
+  .body-quote {
+    margin: 0;
+    padding: 13px 15px 13px 16px;
+    border-radius: 14px;
+    background: var(--md-surface-container-low);
+    border-left: 3.5px solid var(--md-primary);
+    color: var(--md-on-surface-variant);
+    font-size: 0.96em;
+  }
+
+  .phone-screen[data-variant="C"] .body-quote {
+    background: transparent;
+    border-radius: 0;
+    padding: 4px 0 4px 16px;
+    border-left: 3px solid var(--md-tertiary);
+    font-style: italic;
+  }
+
+  .body-quote .nested-quote {
+    margin-top: 10px;
+    padding-left: 12px;
+    border-left: 2px solid var(--md-outline-variant);
+    font-size: 0.94em;
+  }
+
+  /* Code block (#10: surfaceContainerHighest + horizontal scroll + language + copy) */
+  .code-card {
+    background: var(--md-surface-container-highest);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px 8px 14px;
+    border-bottom: 1px solid var(--md-outline-variant);
+    font-family: var(--font-sans);
+  }
+
+  .code-lang {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--md-on-surface-variant);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    background: var(--md-surface-container-low);
+    color: var(--md-on-surface);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    min-height: 28px;
+  }
+
+  .copy-btn.copied {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .code-pre {
+    margin: 0;
+    padding: 13px 14px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: calc(var(--reader-font-size) * 0.875 * var(--reader-font-scale));
+    line-height: 1.55;
+    color: var(--md-on-surface);
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+
+  /* Figures & Captions */
+  .article-figure {
+    margin: 0;
+  }
+
+  .img-frame {
+    width: 100%;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--md-surface-container-low);
+    cursor: zoom-in;
+    position: relative;
+    display: block;
+    border: none;
+    padding: 0;
+    text-align: left;
+  }
+
+  .img-frame svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .img-zoom-hint {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(20, 20, 19, 0.62);
+    color: #F8FAFC;
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    backdrop-filter: blur(6px);
+  }
+
+  .article-figure figcaption {
+    margin-top: 8px;
+    font-family: var(--font-sans);
+    font-size: calc(12.5px * var(--reader-scale-ratio) * var(--reader-font-scale));
+    line-height: 1.5;
+    color: var(--md-on-surface-variant);
+  }
+
+  /* Lists */
+  .body-list {
+    margin: 0;
+    padding-left: 1.35em;
+  }
+
+  .body-list li {
+    margin-bottom: 0.45em;
+  }
+
+  /* Collapsible <details> */
+  .body-details {
+    background: var(--md-surface-container-low);
+    border-radius: 14px;
+    padding: 11px 14px;
+    font-family: var(--font-sans);
+  }
+
+  .body-details summary {
+    font-weight: 600;
+    font-size: calc(14px * var(--reader-scale-ratio) * var(--reader-font-scale));
+    cursor: pointer;
+    color: var(--md-on-surface);
+  }
+
+  .body-details .details-content {
+    margin-top: 9px;
+    font-family: var(--reader-font-family);
+    font-size: calc(var(--reader-font-size) * 0.94 * var(--reader-font-scale));
+    color: var(--md-on-surface-variant);
+  }
+
+  /* Complex Table Summary Card (ADR-0003) */
+  .table-card {
+    background: var(--md-surface-container-low);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border: 1px solid var(--md-outline-variant);
+    font-family: var(--font-sans);
+  }
+
+  .table-card-info {
+    min-width: 0;
+  }
+
+  .table-card-title {
+    font-size: calc(14px * var(--reader-font-scale));
+    font-weight: 700;
+    color: var(--md-on-surface);
+    margin-bottom: 3px;
+  }
+
+  .table-card-sub {
+    font-size: calc(12px * var(--reader-font-scale));
+    color: var(--md-on-surface-variant);
+  }
+
+  .tonal-pill-btn {
+    border: none;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    min-height: 36px;
+    font-family: var(--font-sans);
+  }
+
+  .body-hr {
+    border: none;
+    height: 1px;
+    width: 45%;
+    margin: 26px auto;
+    background: var(--md-outline-variant);
+  }
+
+  /* Empty / Summary-Only Notice */
+  .summary-empty-card {
+    margin: 10px 0 18px;
+    padding: 24px 18px;
+    border-radius: 20px;
+    background: var(--md-surface-container-low);
+    text-align: center;
+    font-family: var(--font-sans);
+  }
+
+  .summary-empty-icon {
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 12px;
+    border-radius: 16px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .summary-empty-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--md-on-surface);
+    margin-bottom: 6px;
+  }
+
+  .summary-empty-sub {
+    font-size: 13px;
+    color: var(--md-on-surface-variant);
+    line-height: 1.5;
+  }
+
+  /* ==========================================================================
+     7. End-of-Article Zone: Open Original Fallback + Prev / Next Cards
+     ========================================================================== */
+  .end-zone {
+    margin-top: 28px;
+    padding: 20px 20px 10px;
+    border-top: 1px solid var(--md-outline-variant);
+    font-family: var(--font-sans);
+  }
+
+  .phone-screen[data-variant="B"] .end-zone {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .phone-screen[data-variant="C"] .end-zone {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .open-original-btn {
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 16px;
+    border-radius: 16px;
+    border: none;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    font-size: calc(14px * var(--reader-font-scale));
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    transition: transform 140ms var(--spring-spatial), background 140ms ease;
+    margin-bottom: 16px;
+    text-align: center;
+    line-height: 1.35;
+  }
+
+  .open-original-btn:active {
+    transform: scale(0.98);
+  }
+
+  .phone-screen[data-variant="B"] .open-original-btn {
+    border-radius: 999px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  /* Prev/Next Variant A: Symmetric 2-Column Floating Islands */
+  .nav-grid-a {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .nav-card {
+    text-align: left;
+    border: none;
+    background: var(--md-surface-container-low);
+    color: var(--md-on-surface);
+    border-radius: 16px;
+    padding: 13px 14px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 76px;
+    font-family: var(--font-sans);
+    transition: background 140ms ease, transform 140ms var(--spring-spatial);
+  }
+
+  .nav-card:hover {
+    background: var(--md-surface-container);
+  }
+
+  .nav-card:active {
+    transform: scale(0.97);
+  }
+
+  .nav-card.right {
+    text-align: right;
+    align-items: flex-end;
+  }
+
+  .nav-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--md-primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .nav-title {
+    font-size: calc(13px * var(--reader-font-scale));
+    font-weight: 600;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* Prev/Next Variant B: Weighted Stack (Primary Next Card + Secondary Prev Strip) */
+  .nav-stack-b {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .nav-card-next-b {
+    text-align: left;
+    border: none;
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
+    border-radius: 20px;
+    padding: 15px 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: var(--font-sans);
+  }
+
+  .nav-card-prev-b {
+    text-align: left;
+    border: 1px solid var(--md-outline-variant);
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    border-radius: 14px;
+    padding: 11px 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-family: var(--font-sans);
+  }
+
+  /* Prev/Next Variant C: Editorial Split Hairline Row */
+  .nav-split-c {
+    display: flex;
+    align-items: stretch;
+    border-top: 1px solid var(--md-outline-variant);
+    border-bottom: 1px solid var(--md-outline-variant);
+  }
+
+  .nav-split-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface);
+    padding: 14px 8px;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: var(--font-sans);
+  }
+
+  .nav-split-btn.right {
+    text-align: right;
+    align-items: flex-end;
+    border-left: 1px solid var(--md-outline-variant);
+  }
+
+  /* ==========================================================================
+     8. Bottom Floating Toolbars (Structurally Distinct Across A / B / C)
+     ========================================================================== */
+  .floating-bar-host {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 24px;
+    z-index: 42;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    pointer-events: none;
+    padding: 0 16px;
+  }
+
+  /* Shared HorizontalFloatingToolbar Pill */
+  .floating-toolbar {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    border-radius: 999px;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    box-shadow: var(--toolbar-shadow);
+    transition:
+      transform var(--dur-spatial) var(--spring-spatial),
+      opacity var(--dur-effect) var(--effect-standard),
+      background var(--dur-effect) var(--effect-standard);
+  }
+
+  .ft-btn {
+    width: 48px;
+    height: 44px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition:
+      background var(--dur-effect) var(--effect-standard),
+      color var(--dur-effect) var(--effect-standard),
+      border-radius var(--dur-spatial) var(--spring-spatial),
+      transform 140ms var(--spring-spatial);
+  }
+
+  .ft-btn:active {
+    transform: scale(0.9);
+  }
+
+  .ft-btn.active-primary {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    border-radius: 14px;
+  }
+
+  .ft-btn.active-tertiary {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+    border-radius: 14px;
+  }
+
+  .ft-btn.active-sheet {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    border-radius: 14px;
+  }
+
+  .ft-btn .aa-label {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  /* Variant A: Standard Tonal FloatingToolbar (slides down completely on hide) */
+  .phone-screen[data-variant="A"] .floating-bar-host.hidden .floating-toolbar {
+    transform: translateY(96px) scale(0.92);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Variant B: Expressive Vibrant Toolbar + Companion FAB */
+  .toolbar-b-cluster {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    transition:
+      transform var(--dur-spatial) var(--spring-spatial),
+      opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  .phone-screen[data-variant="B"] .floating-bar-host.hidden .toolbar-b-cluster {
+    transform: translateY(96px) scale(0.92);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .floating-toolbar.vibrant {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .floating-toolbar.vibrant .ft-btn {
+    color: var(--md-on-primary-container);
+  }
+
+  .floating-toolbar.vibrant .ft-btn.active-primary {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+  }
+
+  .floating-toolbar.vibrant .ft-btn.active-tertiary {
+    background: var(--md-tertiary);
+    color: var(--md-on-tertiary);
+  }
+
+  .floating-toolbar.vibrant .ft-btn.active-sheet {
+    background: var(--md-on-primary-container);
+    color: var(--md-primary-container);
+  }
+
+  .companion-fab {
+    width: 54px;
+    height: 54px;
+    border-radius: 18px;
+    border: none;
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    box-shadow: var(--toolbar-shadow);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 150ms var(--spring-spatial), border-radius 220ms var(--spring-spatial);
+  }
+
+  .companion-fab:active {
+    transform: scale(0.92);
+    border-radius: 27px;
+  }
+
+  /* Variant C: Morphing Pill ↔ Right-Side Mini Orb (Never completely vanishes!) */
+  .phone-screen[data-variant="C"] .floating-bar-host {
+    justify-content: flex-end;
+    padding: 0 18px;
+  }
+
+  .toolbar-c-shell {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border-radius: 999px;
+    box-shadow: var(--toolbar-shadow);
+    padding: 6px 8px;
+    gap: 4px;
+    transition:
+      padding var(--dur-spatial) var(--spring-spatial),
+      background var(--dur-effect) var(--effect-standard),
+      transform var(--dur-spatial) var(--spring-spatial);
+  }
+
+  .toolbar-c-shell.orb {
+    padding: 4px;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    gap: 0;
+  }
+
+  .toolbar-c-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 240px;
+    overflow: hidden;
+    opacity: 1;
+    transition:
+      max-width var(--dur-spatial) var(--spring-spatial-soft),
+      opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  .toolbar-c-shell.orb .toolbar-c-actions {
+    max-width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .orb-toggle-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: inherit;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .toolbar-c-shell.orb .orb-toggle-btn {
+    display: inline-flex;
+  }
+
+  /* ==========================================================================
+     9. Live Typography Panels (Variant A Sheet / Variant B Popover / Variant C Presets)
+     ========================================================================== */
+  .sheet-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 48;
+    background: var(--md-scrim-light);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-effect) var(--effect-standard);
+  }
+
+  .sheet-scrim.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Variant B has zero-scrim click-away layer so body stays 100% true color */
+  .phone-screen[data-variant="B"] .sheet-scrim.typo-scrim {
+    background: transparent;
+  }
+
+  /* Variant A & C: Bottom Sheet */
+  .typo-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 52;
+    background: var(--md-surface-container-low);
+    color: var(--md-on-surface);
+    border-radius: 28px 28px 0 0;
+    padding: 10px 18px 28px;
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.22);
+    transform: translateY(105%);
+    transition: transform var(--dur-spatial) var(--spring-spatial-soft);
+    font-family: var(--font-sans);
+  }
+
+  .typo-sheet.open {
+    transform: translateY(0);
+  }
+
+  /* Variant B: Compact Floating Popover Card anchored above FloatingToolbar */
+  .typo-popover {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 90px;
+    z-index: 52;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border-radius: 24px;
+    padding: 14px 14px 16px;
+    box-shadow: var(--toolbar-shadow);
+    border: 1px solid var(--md-outline-variant);
+    transform: translateY(20px) scale(0.95);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform var(--dur-spatial) var(--spring-spatial),
+      opacity var(--dur-effect) var(--effect-standard);
+    font-family: var(--font-sans);
+  }
+
+  .typo-popover.open {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--md-outline-variant);
+    margin: 0 auto 12px;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .sheet-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--md-on-surface);
+  }
+
+  .metric-pill {
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--md-surface-container-highest);
+    color: var(--md-on-surface-variant);
+  }
+
+  .typo-row {
+    margin-bottom: 11px;
+  }
+
+  .typo-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .typo-row-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--md-on-surface-variant);
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* Connected ToggleButton Group (M3 Expressive ButtonGroup) */
+  .connected-group {
+    display: flex;
+    gap: 2px;
+  }
+
+  .cg-btn {
+    flex: 1;
+    min-height: 36px;
+    border: none;
+    background: var(--md-surface-container-highest);
+    color: var(--md-on-surface);
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    border-radius: 5px;
+    transition:
+      background var(--dur-effect) var(--effect-standard),
+      color var(--dur-effect) var(--effect-standard),
+      border-radius var(--dur-spatial) var(--spring-spatial),
+      transform 120ms ease;
+  }
+
+  .cg-btn:first-child {
+    border-top-left-radius: 18px;
+    border-bottom-left-radius: 18px;
+  }
+
+  .cg-btn:last-child {
+    border-top-right-radius: 18px;
+    border-bottom-right-radius: 18px;
+  }
+
+  .cg-btn.selected {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font-weight: 700;
+    border-radius: 18px;
+  }
+
+  .cg-btn:active {
+    transform: scale(0.96);
+  }
+
+  /* Theme Swatch Chips inside Reader Panel */
+  .theme-swatches {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .swatch-btn {
+    border: 1.5px solid transparent;
+    border-radius: 12px;
+    padding: 7px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
+    transition: border-color 140ms ease, transform 120ms ease;
+  }
+
+  .swatch-btn.selected {
+    border-color: var(--md-primary);
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  .swatch-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+  }
+
+  /* Variant B Tabs inside Popover */
+  .popover-tabs {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 11px;
+  }
+
+  .popover-tab-group {
+    display: inline-flex;
+    background: var(--md-surface-container);
+    padding: 3px;
+    border-radius: 999px;
+    gap: 2px;
+  }
+
+  .popover-tab {
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+
+  .popover-tab.active {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  /* Variant C Preset Chips */
+  .preset-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .preset-chip {
+    border: 1px solid var(--md-outline-variant);
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
+    border-radius: 14px;
+    padding: 8px 6px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    text-align: center;
+    transition: all 140ms ease;
+  }
+
+  .preset-chip.active {
+    background: var(--md-tertiary-container);
+    border-color: var(--md-tertiary);
+    color: var(--md-on-tertiary-container);
+  }
+
+  .preset-name {
+    font-size: 12px;
+    font-weight: 700;
+    display: block;
+  }
+
+  .preset-meta {
+    font-size: 10px;
+    opacity: 0.78;
+    display: block;
+    margin-top: 2px;
+  }
+
+  /* ==========================================================================
+     10. Footnote Sheet, Sandboxed Table Modal, Pure-Black Image Viewer & Snackbar
+     ========================================================================== */
+  .modal-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 56;
+    background: var(--md-surface-container-low);
+    color: var(--md-on-surface);
+    border-radius: 28px 28px 0 0;
+    padding: 12px 20px 30px;
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.28);
+    transform: translateY(105%);
+    transition: transform var(--dur-spatial) var(--spring-spatial-soft);
+    font-family: var(--font-sans);
+  }
+
+  .modal-sheet.open {
+    transform: translateY(0);
+  }
+
+  /* Sandboxed Table Viewer (#16: Native TopAppBar + Close) */
+  .table-modal {
+    position: absolute;
+    inset: 0;
+    z-index: 62;
+    background: var(--md-surface);
+    color: var(--md-on-surface);
+    display: flex;
+    flex-direction: column;
+    transform: translateY(100%);
+    transition: transform var(--dur-spatial) var(--spring-spatial-soft);
+    font-family: var(--font-sans);
+  }
+
+  .table-modal.open {
+    transform: translateY(0);
+  }
+
+  .table-modal-bar {
+    padding: 40px 10px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--md-surface-container);
+    border-bottom: 1px solid var(--md-outline-variant);
+  }
+
+  .table-modal-scroll {
+    flex: 1;
+    overflow: auto;
+    padding: 16px;
+  }
+
+  .sandbox-table {
+    border-collapse: collapse;
+    width: 580px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sandbox-table th,
+  .sandbox-table td {
+    border: 1px solid var(--md-outline-variant);
+    padding: 9px 11px;
+    text-align: left;
+  }
+
+  .sandbox-table th {
+    background: var(--md-surface-container-high);
+    font-weight: 700;
+  }
+
+  /* Pure-Black Full-Screen Image Viewer (#16) */
+  .image-viewer {
+    position: absolute;
+    inset: 0;
+    z-index: 65;
+    background: #000000;
+    color: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+    font-family: var(--font-sans);
+  }
+
+  .image-viewer.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .iv-top {
+    padding: 40px 12px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.75), transparent);
+    z-index: 2;
+  }
+
+  .iv-canvas {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 12px;
+    cursor: zoom-in;
+  }
+
+  .iv-canvas.zoomed {
+    cursor: zoom-out;
+  }
+
+  .iv-img-wrap {
+    width: 100%;
+    transition: transform 240ms var(--spring-spatial-soft);
+  }
+
+  .iv-canvas.zoomed .iv-img-wrap {
+    transform: scale(1.75);
+  }
+
+  .iv-bottom {
+    padding: 14px 16px 28px;
+    background: linear-gradient(to top, rgba(0,0,0,0.85), transparent);
+  }
+
+  .iv-caption {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.86);
+    margin-bottom: 12px;
+  }
+
+  .iv-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .iv-pill {
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.12);
+    color: #FFFFFF;
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+
+  /* Snackbar inside Phone */
+  .snackbar {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 92px;
+    z-index: 58;
+    background: var(--md-inverse-surface);
+    color: var(--md-inverse-on-surface);
+    padding: 11px 14px;
+    border-radius: 12px;
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    line-height: 1.4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+    transform: translateY(16px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 220ms var(--spring-spatial-soft), opacity 180ms ease;
+  }
+
+  .snackbar.show {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* TalkBack Banner */
+  .talkback-banner {
+    position: absolute;
+    top: 92px;
+    left: 14px;
+    right: 14px;
+    z-index: 38;
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+    padding: 6px 11px;
+    border-radius: 10px;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    display: none;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .phone-screen[data-talkback="true"] .talkback-banner {
+    display: flex;
+  }
+
+  /* ==========================================================================
+     11. Fixed Floating Bottom Prototype Switcher (Per prototype/UI.md)
+     ========================================================================== */
+  .proto-switcher {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 100;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #F8FAFC;
+    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(14px);
+    font-family: var(--font-sans);
+  }
+
+  .sw-arrow {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #F8FAFC;
+    font-size: 15px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 140ms ease;
+  }
+
+  .sw-arrow:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .sw-label {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+
+  .sw-kbd {
+    font-size: 10.5px;
+    color: #94A3B8;
+    padding-left: 6px;
+    border-left: 1px solid rgba(255, 255, 255, 0.14);
+  }
+</style>
+</head>
+<body>
+
+<div class="workbench">
+  <!-- LEFT PANEL: Controls & Scenarios -->
+  <aside class="side-panel left">
+    <span class="proto-badge">PROTOTYPE · TICKET #14</span>
+    <h1 class="panel-title">文章阅读页排版与沉浸交互</h1>
+    <p class="panel-sub">对比 3 种结构迥异的 Material 3 Expressive 阅读页方案，实测长文滚动收起/唤出、悬浮工具栏与无遮挡排版实时调节。</p>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>布局与交互方案</span><span>?variant=A|B|C</span></div>
+      <div class="variant-cards" id="variantCards">
+        <button class="v-card active" data-v="A">
+          <div class="v-card-head">
+            <span>方案 A · 纸感书刊</span>
+            <span class="v-card-tag">浮岛工具栏</span>
+          </div>
+          <div class="v-card-desc">左对齐纯纸头部 · 居中 4 键浮栏（下滑隐藏，上滑/点正文唤出）· 极淡遮罩紧凑底栏调字。</div>
+        </button>
+        <button class="v-card" data-v="B">
+          <div class="v-card-head">
+            <span>方案 B · 题头卡片</span>
+            <span class="v-card-tag">活力浮栏 + FAB</span>
+          </div>
+          <div class="v-card-desc">24dp 题头卡分区 · Vibrant 3 键浮栏 + 原文伴随 FAB（仅滚动联动）· 无遮罩悬浮排版气泡。</div>
+        </button>
+        <button class="v-card" data-v="C">
+          <div class="v-card-head">
+            <span>方案 C · 居中报刊</span>
+            <span class="v-card-tag">微缩浮球</span>
+          </div>
+          <div class="v-card-desc">居中仪式头部 + 24dp 黄金测距 · 顶栏收缩细驻 · 底栏坍缩为右下角单手浮球 · 预设优先底栏。</div>
+        </button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>测试文章场景</span></div>
+      <div class="pill-grid cols-3" id="scenarioBtns">
+        <button class="wb-btn active" data-scenario="long">深度长文</button>
+        <button class="wb-btn" data-scenario="summary">仅摘要源</button>
+        <button class="wb-btn" data-scenario="detached">脱钩收藏</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>主题色板（#7 / #13 基线）</span></div>
+      <div class="pill-grid" id="wbThemeBtns">
+        <button class="wb-btn active" data-theme-val="light">浅色纸白</button>
+        <button class="wb-btn" data-theme-val="dark">温润深色</button>
+        <button class="wb-btn" data-theme-val="amoled">AMOLED 纯黑</button>
+        <button class="wb-btn" data-theme-val="dynamic">Dynamic Color</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>无障碍与极端字号压力测试（#16）</span></div>
+      <div class="pill-grid cols-3" id="fontScaleBtns">
+        <button class="wb-btn active" data-scale="1">1.0x 标准</button>
+        <button class="wb-btn" data-scale="1.25">1.25x 大字</button>
+        <button class="wb-btn" data-scale="1.5">1.5x 极端</button>
+      </div>
+      <div class="toggle-row" style="margin-top:8px;">
+        <span>TalkBack 探索（浮栏防隐藏）</span>
+        <button class="switch" id="talkbackSwitch" aria-label="切换 TalkBack 模式"></button>
+      </div>
+      <div class="toggle-row">
+        <span>减弱动效（Reduce Motion）</span>
+        <button class="switch" id="motionSwitch" aria-label="切换减弱动效"></button>
+      </div>
+      <button class="wb-btn full" id="reopenProgressBtn">↻ 模拟退回列表并重开（验证 Reading Progress）</button>
+    </div>
+  </aside>
+
+  <!-- CENTER STAGE: Android Phone Frame -->
+  <main class="phone-stage">
+    <div class="phone-bezel">
+      <div class="phone-screen" id="phoneScreen" data-variant="A" data-theme="light" data-talkback="false" data-reduce-motion="false">
+        <!-- Status Bar -->
+        <div class="status-bar" id="statusBar">
+          <span>00:54</span>
+          <div class="status-camera"></div>
+          <div class="status-icons">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21L15.6 16.2C14.6 15.45 13.35 15 12 15s-2.6.45-3.6 1.2L12 21zm0-9c2.7 0 5.15.95 7.1 2.5l1.9-2.55C18.55 10.1 15.4 9 12 9S5.45 10.1 3 11.95l1.9 2.55C6.85 12.95 9.3 12 12 12zm0-6c4.2 0 8.05 1.45 11.1 3.85L24 8.6C20.6 5.95 16.5 4.4 12 4.4S3.4 5.95 0 8.6l.9 1.25C3.95 7.45 7.8 6 12 6z"/></svg>
+            <svg width="16" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17 5H3c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-1 12H4V7h12v10zm5-7v4h2v-4h-2z"/></svg>
+          </div>
+        </div>
+
+        <!-- Reader TopAppBar -->
+        <header class="reader-topbar" id="readerTopbar">
+          <button class="icon-btn" id="backBtn" title="返回列表">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+          </button>
+          <div class="topbar-center">
+            <button class="topbar-feed-btn" id="topbarFeedBtn">
+              <span class="topbar-title" id="topbarTitle">织机周刊 · Loom Weekly</span>
+              <span class="detached-chip" id="topbarDetachedChip" style="display:none;">已退订</span>
+            </button>
+            <span class="topbar-feed-sub" id="topbarSub">工程与设计</span>
+          </div>
+          <button class="icon-btn" id="shareBtn" title="分享链接">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          </button>
+        </header>
+
+        <!-- TalkBack Indicator -->
+        <div class="talkback-banner">
+          <span>♿ TalkBack 探索已启用：悬浮工具栏已锁定常驻，禁用自动隐藏</span>
+        </div>
+
+        <!-- Scrollable Article Body (LazyColumn Simulation) -->
+        <div class="article-scroll" id="articleScroll">
+          <div id="articleRenderRoot"></div>
+        </div>
+
+        <!-- Bottom Floating Action Bar (Rendered per Variant A / B / C) -->
+        <div class="floating-bar-host" id="floatingBarHost"></div>
+
+        <!-- Scrim for Sheets / Popover -->
+        <div class="sheet-scrim" id="sheetScrim"></div>
+
+        <!-- Typography Panel Host (Sheet for A & C, Floating Popover for B) -->
+        <div class="typo-sheet" id="typoSheet"></div>
+        <div class="typo-popover" id="typoPopover"></div>
+
+        <!-- Footnote Preview ModalBottomSheet (#10) -->
+        <div class="modal-sheet" id="footnoteSheet">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <span class="sheet-title" id="fnTitle">脚注 [1]</span>
+            <button class="tonal-pill-btn" id="fnCloseBtn" style="min-height:30px;padding:4px 12px;">关闭</button>
+          </div>
+          <div id="fnBody" style="font-size:14px;line-height:1.65;color:var(--md-on-surface-variant);"></div>
+        </div>
+
+        <!-- Sandboxed Complex Table Modal (ADR-0003 & #16 Native TopAppBar) -->
+        <div class="table-modal" id="tableModal">
+          <div class="table-modal-bar">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="icon-btn" id="tableCloseBtn" title="关闭表格预览">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+              <div>
+                <div style="font-size:15px;font-weight:700;">表格预览</div>
+                <div style="font-size:11px;color:var(--md-on-surface-variant);">只读沙箱视图 · 已禁用脚本 · 支持横滑</div>
+              </div>
+            </div>
+            <span class="metric-pill">5 列 × 6 行</span>
+          </div>
+          <div class="table-modal-scroll">
+            <table class="sandbox-table">
+              <thead>
+                <tr>
+                  <th>排版维度</th>
+                  <th>拉丁默认</th>
+                  <th>简中推荐</th>
+                  <th>极端字号策略</th>
+                  <th>备注</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>正文字号</td><td>16sp</td><td>16sp (14–20)</td><td>叠加系统 fontScale</td><td>绝不硬锁缩放</td></tr>
+                <tr><td>行高倍率</td><td>1.45x</td><td>1.7x (1.5–1.9)</td><td>随字号等比保持</td><td>避免汉字行间黏连</td></tr>
+                <tr><td>字距 tracking</td><td>-0.25sp</td><td>0sp</td><td>始终 0sp</td><td>防止中文挤压</td></tr>
+                <tr><td>代码块字体</td><td>14sp Mono</td><td>0.875× 正文</td><td>横向自由滚动</td><td>保持 Monospace</td></tr>
+                <tr><td>表头合并 cell</td><td colspan="2">触发按需只读沙箱 WebView</td><td>原生顶栏显式关闭</td><td>防止 TalkBack 困焦</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Pure-Black Full-Screen Image Viewer (#16) -->
+        <div class="image-viewer" id="imageViewer">
+          <div class="iv-top">
+            <button class="icon-btn" id="ivCloseBtn" style="color:#FFFFFF;">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+            <span style="font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;" id="ivCounter">1 / 2</span>
+            <button class="iv-pill" id="ivZoomBtn">缩放 1x</button>
+          </div>
+          <div class="iv-canvas" id="ivCanvas">
+            <div class="iv-img-wrap" id="ivImgWrap"></div>
+          </div>
+          <div class="iv-bottom">
+            <div class="iv-caption" id="ivCaption"></div>
+            <div class="iv-actions">
+              <div style="display:flex;gap:6px;">
+                <button class="iv-pill" id="ivPrevBtn">‹ 上一张</button>
+                <button class="iv-pill" id="ivNextBtn">下一张 ›</button>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="iv-pill" id="ivSaveBtn">保存</button>
+                <button class="iv-pill" id="ivShareBtn">分享</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- In-Phone Snackbar -->
+        <div class="snackbar" id="snackbar"></div>
+
+        <!-- Android Gesture Bar -->
+        <div class="gesture-pill-bar"><div class="gesture-pill"></div></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- RIGHT PANEL: Live State Inspector & Comparison -->
+  <aside class="side-panel right">
+    <span class="proto-badge" style="background:rgba(59,130,246,0.18);border-color:rgba(147,197,253,0.35);color:#BFDBFE;">LIVE STATE INSPECTOR</span>
+    <h2 class="panel-title" style="font-size:15.5px;">实时状态与交互观测</h2>
+    <div class="state-list">
+      <div class="state-item"><span class="state-k">当前方案</span><span class="state-v accent" id="stVariant">A · 纸感书刊</span></div>
+      <div class="state-item"><span class="state-k">Read Status</span><span class="state-v" id="stRead">Read（进页自动）</span></div>
+      <div class="state-item"><span class="state-k">Starred</span><span class="state-v warm" id="stStar">未收藏</span></div>
+      <div class="state-item"><span class="state-k">排版设置</span><span class="state-v" id="stTypo">16sp · 1.7x · 无衬线</span></div>
+      <div class="state-item"><span class="state-k">沉浸栏状态</span><span class="state-v" id="stChrome">顶栏展开 · 底栏展开</span></div>
+      <div class="state-item"><span class="state-k">最近触发源</span><span class="state-v" id="stTrigger">初始进入</span></div>
+      <div class="state-item"><span class="state-k">Reading Progress</span><span class="state-v" id="stProgress">顶部（已清零）</span></div>
+    </div>
+
+    <div class="compare-box" id="variantHighlight"></div>
+
+    <div class="hint-box">
+      <strong>试试这些交互：</strong><br/>
+      1. 在手机框内<strong>上下滚动</strong>，观察顶栏与悬浮工具栏在 A/B/C 三方案下的收起、微缩与唤出差异。<br/>
+      2. 点击工具栏 <strong>Aa</strong>，对比「极淡遮罩底栏 / 无遮罩悬浮气泡 / 预设底栏」对正文的遮挡程度。<br/>
+      3. 点击正文中的<strong>脚注 [1]</strong>、<strong>插图</strong>、<strong>代码块复制</strong>与<strong>复杂表格卡片</strong>，实测完整阅读器闭环。<br/>
+      4. 使用键盘 <strong>← / →</strong> 快速切换方案。
+    </div>
+  </aside>
+</div>
+
+<!-- Floating Bottom Prototype Switcher -->
+<div class="proto-switcher" role="region" aria-label="原型方案切换器">
+  <button class="sw-arrow" id="swPrev" title="上一个方案 (←)">←</button>
+  <span class="sw-label" id="swLabel">A · 纸感书刊（浮岛工具栏）</span>
+  <button class="sw-arrow" id="swNext" title="下一个方案 (→)">→</button>
+  <span class="sw-kbd">← / →</span>
+</div>
+
+<script>
+(() => {
+  /* ========================================================================
+     Sample Articles & Embedded Offline Editorial SVG Figures
+     ======================================================================== */
+  const SVG_FIG_1 = `
+    <svg viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2D4A66"/>
+          <stop offset="55%" stop-color="#3A5A78"/>
+          <stop offset="100%" stop-color="#8B623B"/>
+        </linearGradient>
+      </defs>
+      <rect width="640" height="360" fill="url(#g1)"/>
+      <g opacity="0.18" stroke="#FBF9F5" stroke-width="1.5">
+        <line x1="0" y1="60" x2="640" y2="60"/><line x1="0" y1="120" x2="640" y2="120"/>
+        <line x1="0" y1="180" x2="640" y2="180"/><line x1="0" y1="240" x2="640" y2="240"/>
+        <line x1="0" y1="300" x2="640" y2="300"/>
+        <line x1="128" y1="0" x2="128" y2="360"/><line x1="256" y1="0" x2="256" y2="360"/>
+        <line x1="384" y1="0" x2="384" y2="360"/><line x1="512" y1="0" x2="512" y2="360"/>
+      </g>
+      <rect x="76" y="64" width="210" height="232" rx="22" fill="#FBF9F5" fill-opacity="0.94"/>
+      <rect x="98" y="92" width="72" height="10" rx="5" fill="#9A6B3E" fill-opacity="0.75"/>
+      <rect x="98" y="114" width="164" height="16" rx="6" fill="#1C1B19" fill-opacity="0.86"/>
+      <rect x="98" y="138" width="132" height="16" rx="6" fill="#1C1B19" fill-opacity="0.86"/>
+      <rect x="98" y="172" width="166" height="8" rx="4" fill="#57534C" fill-opacity="0.48"/>
+      <rect x="98" y="190" width="154" height="8" rx="4" fill="#57534C" fill-opacity="0.48"/>
+      <rect x="98" y="208" width="160" height="8" rx="4" fill="#57534C" fill-opacity="0.48"/>
+      <rect x="98" y="226" width="118" height="8" rx="4" fill="#57534C" fill-opacity="0.48"/>
+      <rect x="116" y="256" width="130" height="24" rx="12" fill="#D3E4F8"/>
+      <circle cx="445" cy="180" r="96" fill="#F7DFC7" fill-opacity="0.24"/>
+      <circle cx="445" cy="180" r="64" fill="#FBF9F5" fill-opacity="0.18"/>
+      <path d="M370 218 C400 135, 455 128, 518 164" fill="none" stroke="#F7DFC7" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="370" cy="218" r="7" fill="#FBF9F5"/>
+      <circle cx="518" cy="164" r="7" fill="#F7DFC7"/>
+      <text x="348" y="266" fill="#FBF9F5" font-size="16" font-weight="600" font-family="sans-serif" opacity="0.9">Optical Rhythm · 1.7x Line Height</text>
+    </svg>`;
+
+  const SVG_FIG_2 = `
+    <svg viewBox="0 0 640 340" xmlns="http://www.w3.org/2000/svg">
+      <rect width="640" height="340" fill="#1C232B"/>
+      <rect x="44" y="42" width="552" height="256" rx="24" fill="#252E38" stroke="#3A5A78" stroke-width="2"/>
+      <rect x="76" y="78" width="150" height="184" rx="16" fill="#141413"/>
+      <rect x="246" y="78" width="150" height="184" rx="16" fill="#1C1C1A"/>
+      <rect x="416" y="78" width="150" height="184" rx="16" fill="#2C2B28"/>
+      <circle cx="151" cy="144" r="28" fill="#A3C9EB"/>
+      <circle cx="321" cy="144" r="28" fill="#E5B689"/>
+      <circle cx="491" cy="144" r="28" fill="#D3E4F8"/>
+      <text x="151" y="212" text-anchor="middle" fill="#EAE6DF" font-size="14" font-family="sans-serif">Surface #141413</text>
+      <text x="321" y="212" text-anchor="middle" fill="#EAE6DF" font-size="14" font-family="sans-serif">Low #1C1C1A</text>
+      <text x="491" y="212" text-anchor="middle" fill="#EAE6DF" font-size="14" font-family="sans-serif">High #2C2B28</text>
+    </svg>`;
+
+  const IMAGES_LONG = [
+    {
+      svg: SVG_FIG_1,
+      caption: '图 1：纸感编辑排版的呼吸留白与 1.7x 行距节奏示意（单击可进入纯黑全屏看图器）'
+    },
+    {
+      svg: SVG_FIG_2,
+      caption: '图 2：深色与 AMOLED 模式下的 Surface Container 阶梯对比（避免纯黑下卡片界线消失）'
+    }
+  ];
+
+  const FOOTNOTES = {
+    1: {
+      title: '脚注 [1] · 中文移动端测距',
+      body: '在 360–412dp 手机竖屏上，16sp 正文配 18–24dp 左右边距时，每行约落入 19–22 个汉字，眼动回扫错误率最低，且兼顾代码/英文混排时的断行自然度。'
+    },
+    2: {
+      title: '脚注 [2] · 混合渲染与离线缓存',
+      body: '参见 ADR-0003：正文主体采用原生 Compose 块渲染直连 Coil 磁盘缓存，仅复杂合并单元格表格按需唤起无脚本沙箱 WebView。'
+    }
+  };
+
+  const ARTICLES = {
+    long: {
+      id: 'long',
+      feedTitle: '织机周刊 · Loom Weekly',
+      feedInitial: '织',
+      feedBadgeBg: '#D3E4F8',
+      feedBadgeFg: '#112E48',
+      folderName: '工程与设计',
+      author: '林叙 · Lin Xu',
+      date: '今天 09:20 · 2026-12-28',
+      domain: 'loomweekly.example',
+      detached: false,
+      title: '为长文而生的触感排版：在 Android 竖屏重构 Material 3 Expressive 阅读体验',
+      prevTitle: 'Room 3 + sqlite-bundled：在低版本 Android 上实现零依赖中文 FTS5 检索',
+      nextTitle: '告别算法信息茧房：为什么本地优先的 RSS 阅读器仍值得从零打磨',
+      blocks: [
+        {
+          type: 'p',
+          html: `<p>当我们在通勤地铁或深夜灯下打开一篇三千字的技术随笔，真正决定阅读是否愉悦的，往往不是华丽的过渡特效，而是<strong>首屏第一眼看到的呼吸感</strong>、中英文混排时的基线对齐，以及单手拇指无需大幅伸展就能完成收藏与调字的顺手程度<button class="footnote-ref" data-fn="1">1</button>。</p>
+          <p>在 Material 3 Expressive 体系下，我们选择以「温润织物 / 纸感编辑风」作为 Loomfeed 的核心气质：UI 壳层克制退让，用 <code class="inline-code">surfaceContainer*</code> 的柔和面色阶梯取代生硬分割线，让文字与留白成为唯一的视觉主角。</p>`
+        },
+        { type: 'h2', text: '一、中英混排的节奏与光学留白' },
+        {
+          type: 'p',
+          html: `<p>拉丁排版常见的紧字距（如 <code class="inline-code">-0.25sp</code>）直接套用到简体中文会造成汉字黏连。因此 Loomfeed 在正文层强制将 <code class="inline-code">letterSpacing</code> 归零，并将默认行高从 M3 标准的 1.5x 提升至 <mark>1.7x（舒适档）</mark>。</p>
+          <p>你现在就可以点击底部工具栏的 <strong>Aa</strong> 按钮，在不离开这段文字的前提下实时切换 5 档字号、3 档行距与无衬线/衬线字体，直观对比三种方案对正文视野的遮挡差异。相关设计基线可参阅 <a class="ext-link" data-url="https://m3.material.io/styles/typography">Material 3 Expressive Typography 指南</a>。</p>`
+        },
+        { type: 'figure', imgIndex: 0 },
+        {
+          type: 'quote',
+          html: `“好的阅读器应当像一张微暖的道林纸：当你开始沉浸阅读时，工具栏悄然隐去；当你想要标记未读、收藏或调大字号时，它又总在拇指最自然落下的地方等你。”
+          <div class="nested-quote">—— 摘自《Editorial Interfaces & Tactile Reading》第 4 章，关于工具退隐与即时可达的平衡。</div>`
+        },
+        { type: 'h2', text: '二、混合块渲染与长代码横滑体验' },
+        {
+          type: 'p',
+          html: `<p>为了在保证零冷启动的同时支持主题与排版零闪烁联动，Loomfeed 放弃整页 WebView，采用 <strong>Jsoup 净化 + 不可变 Block AST + Compose LazyColumn</strong> 原生渲染<button class="footnote-ref" data-fn="2">2</button>。下面是一段带横向滚动与一键复制的 Kotlin 代码块样本：</p>`
+        },
+        {
+          type: 'code',
+          lang: 'kotlin',
+          code: `@Composable
+fun ReaderTypographyEffect(prefs: ReaderPrefs) {
+    val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = prefs.fontSizeSp.sp,
+        lineHeight = (prefs.fontSizeSp * prefs.lineHeightMultiplier).sp,
+        letterSpacing = 0.sp,
+        fontFamily = if (prefs.useSerif) FontFamily.Serif else FontFamily.SansSerif
+    )
+    CompositionLocalProvider(LocalReaderTextStyle provides bodyStyle) {
+        ArticleBlockLazyColumn(blocks = state.blocks)
+    }
+}`
+        },
+        { type: 'h3', text: '清单、折叠注释与复杂表格兜底' },
+        {
+          type: 'list',
+          items: [
+            '<strong>自动标为已读</strong>：进入阅读页即刻标为 <code>Read</code>；若中途在工具栏切回 <code>Unread</code>，退出时保留未读状态且不清除 <code>Reading Progress</code>。',
+            '<strong>单手不冲突手势</strong>：文末采用「上一篇 / 下一篇」导航卡而非全屏左右滑翻篇，避免与系统全面屏返回手势及代码横滑打架。',
+            '<strong>极端长链防崩</strong>：遇到超长 URL 如 https://feeds.loomweekly.example/archive/2026/12/material-3-expressive-typography-and-immersive-reader-baseline-spec 仍能自然软断行，不撑破手机视口。'
+          ]
+        },
+        {
+          type: 'details',
+          summary: '展开查看：为何阅读页不加顶部常驻阅读进度条？',
+          body: '根据工单 #16 决议，Loomfeed 在底层按 (blockIndex, blockOffsetFraction) 静默持久化单篇 Reading Progress，返场自动续读，但在视觉上刻意不绘制顶部进度条，以维持纯纸感沉浸界面，避免制造阅读焦虑。'
+        },
+        {
+          type: 'tableCard',
+          title: '排版 Token 与极端字号对照表',
+          sub: '含跨列合并单元格（5 列 × 6 行）· 点击在只读沙箱查看'
+        },
+        { type: 'figure', imgIndex: 1 },
+        { type: 'hr' },
+        {
+          type: 'p',
+          html: `<p>滚到这里时，你会注意到无论采用哪种沉浸隐藏策略，进入文末区域后底部操作栏都会自动柔和现身——方便你读完顺手点一颗暖琥珀星标，或直接前往下一篇。</p>`
+        }
+      ]
+    },
+
+    summary: {
+      id: 'summary',
+      feedTitle: 'Android Developers Blog',
+      feedInitial: 'A',
+      feedBadgeBg: '#C6EBD7',
+      feedBadgeFg: '#0D3525',
+      folderName: '官方动态',
+      author: 'Android UI Toolkit Team',
+      date: '昨天 21:40 · 2026-12-27',
+      domain: 'android-developers.googleblog.com',
+      detached: false,
+      title: 'Jetpack Compose Material 3 Expressive 1.5 正式版发布说明（仅摘要源）',
+      prevTitle: '为长文而生的触感排版：在 Android 竖屏重构 Material 3 Expressive 阅读体验',
+      nextTitle: '脱钩收藏示例：独立博客停更前的最后一篇排版笔记',
+      blocks: [
+        {
+          type: 'p',
+          html: `<p>Material 3 Expressive 1.5 引入了全新的 <code class="inline-code">HorizontalFloatingToolbar</code>、<code class="inline-code">ButtonGroup</code> 连接式切换按钮与弹性物理动效体系，帮助开发者以更少样板代码构建富表现力的 Android 界面。</p>`
+        },
+        {
+          type: 'summaryNotice',
+          title: '该订阅源仅提供了文章摘要',
+          sub: 'Loomfeed 坚持不做爬虫抓取正文，确保本地隐私与排版一致。可随时通过下方或工具栏按钮在应用内标签页（Custom Tabs）阅读完整原文。'
+        }
+      ]
+    },
+
+    detached: {
+      id: 'detached',
+      feedTitle: '旧纸盒手记 · Paperbox',
+      feedInitial: '旧',
+      feedBadgeBg: '#F7DFC7',
+      feedBadgeFg: '#3B220B',
+      folderName: '收藏夹（原订阅已退订）',
+      author: '周默',
+      date: '2026-10-14 · 已退订保留',
+      domain: 'paperbox.archive.example',
+      detached: true,
+      title: '脱钩收藏示例：独立博客停更前的最后一篇排版笔记',
+      prevTitle: 'Jetpack Compose Material 3 Expressive 1.5 正式版发布说明（仅摘要源）',
+      nextTitle: '为长文而生的触感排版：在 Android 竖屏重构 Material 3 Expressive 阅读体验',
+      blocks: [
+        {
+          type: 'p',
+          html: `<p>这是一篇 <strong>Detached Article（脱钩收藏文章）</strong>：原订阅源已被退订，但因为你曾为它点亮 <mark>Starred（已收藏）</mark>，Loomfeed 完整保留了它的本地正文、来源名快照与阅读进度。</p>`
+        },
+        {
+          type: 'quote',
+          html: `注意观察顶部栏与文章头部的来源区：这里展示了克制的「已退订」标识，且不可点击跳转至不存在的订阅源列表；若你取消收藏，退出后系统将按 ADR-0001 规则自动清理该脱钩文章。`
+        },
+        {
+          type: 'p',
+          html: `<p>即便原站点多年后已无法访问，纯本地存储的干净 HTML 与离线缓存图片依然能让这篇收藏在深色、浅色或 AMOLED 纯黑主题下清晰如初。</p>`
+        }
+      ]
+    }
+  };
+
+  /* ========================================================================
+     Variant Metadata
+     ======================================================================== */
+  const VARIANT_META = {
+    A: {
+      short: 'A · 纸感书刊（浮岛工具栏）',
+      inspectorName: 'A · 纸感书刊',
+      summary: `<strong>方案 A 架构特征（与 #13 浮岛风同源）</strong>
+        <ul class="compare-list">
+          <li><strong>头部与正文</strong>：左对齐纯纸无框头部 + 20dp 舒适边距 + 卡片式引用块 + 14dp 圆角插图 + 双列对称上下篇。</li>
+          <li><strong>沉浸与浮栏</strong>：居中标准 tonal 4 键浮栏；下滑全隐藏，<strong>轻上滑或轻点正文空白</strong>唤出。</li>
+          <li><strong>排版面板</strong>：极淡遮罩紧凑底栏（~38% 屏高），上方 62% 正文清晰可见。</li>
+        </ul>`
+    },
+    B: {
+      short: 'B · 题头卡片（活力浮栏 + FAB）',
+      inspectorName: 'B · 题头卡片',
+      summary: `<strong>方案 B 架构特征（强 Expressive 辨识度）</strong>
+        <ul class="compare-list">
+          <li><strong>头部与正文</strong>：24dp 题头卡切分元信息与正文 + 图片/代码微破格（12dp）+ 下一篇主推堆叠卡。</li>
+          <li><strong>沉浸与浮栏</strong>：Vibrant <code>primaryContainer</code> 3 键浮栏 + 独立「原文」伴随 FAB；<strong>仅滚动联动</strong>，不拦截正文单击。</li>
+          <li><strong>排版面板</strong>：零遮罩悬浮气泡卡片（~28% 屏高，分「排版 / 主题」两页），72% 正文原色直看。</li>
+        </ul>`
+    },
+    C: {
+      short: 'C · 居中报刊（微缩浮球）',
+      inspectorName: 'C · 居中报刊',
+      summary: `<strong>方案 C 架构特征（深度专栏 + 单手常驻可达）</strong>
+        <ul class="compare-list">
+          <li><strong>头部与正文</strong>：居中仪式感大标题 + 24dp 黄金测距 + 无底色暖琥珀竖线引用 + 全宽出血图。</li>
+          <li><strong>沉浸与浮栏</strong>：顶栏下滑收缩为细驻顶栏不消失；底栏下滑<strong>形变坍缩为右下角单手浮球</strong>，随时一点展开。</li>
+          <li><strong>排版面板</strong>：顶部内置 3 组「一键阅读预设」+ 精细分档的轻遮罩底栏。</li>
+        </ul>`
+    }
+  };
+
+  /* ========================================================================
+     State
+     ======================================================================== */
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialV = ['A', 'B', 'C'].includes(urlParams.get('variant')) ? urlParams.get('variant') : 'A';
+
+  const state = {
+    variant: initialV,
+    scenario: 'long',
+    theme: 'light',
+    fontSize: 16,
+    lineHeight: 1.7,
+    fontFamily: 'sans', // 'sans' | 'serif'
+    fontScale: 1,
+    talkback: false,
+    reduceMotion: false,
+    readStatus: 'Read', // 'Read' | 'Unread'
+    manualUnreadLock: false,
+    starred: { long: false, summary: false, detached: true },
+    chromeCollapsed: false,
+    orbExpandedManual: false,
+    typoOpen: false,
+    popoverTab: 'typo', // for Variant B: 'typo' | 'theme'
+    triggerSource: '初始进入',
+    savedProgress: {}, // scenario -> { blockIndex, fraction }
+    currentProgress: null,
+    ivIndex: 0,
+    ivZoomed: false
+  };
+
+  /* ========================================================================
+     DOM Refs
+     ======================================================================== */
+  const phoneScreen = document.getElementById('phoneScreen');
+  const statusBar = document.getElementById('statusBar');
+  const readerTopbar = document.getElementById('readerTopbar');
+  const topbarFeedBtn = document.getElementById('topbarFeedBtn');
+  const topbarTitle = document.getElementById('topbarTitle');
+  const topbarSub = document.getElementById('topbarSub');
+  const topbarDetachedChip = document.getElementById('topbarDetachedChip');
+  const articleScroll = document.getElementById('articleScroll');
+  const articleRenderRoot = document.getElementById('articleRenderRoot');
+  const floatingBarHost = document.getElementById('floatingBarHost');
+  const sheetScrim = document.getElementById('sheetScrim');
+  const typoSheet = document.getElementById('typoSheet');
+  const typoPopover = document.getElementById('typoPopover');
+  const footnoteSheet = document.getElementById('footnoteSheet');
+  const tableModal = document.getElementById('tableModal');
+  const imageViewer = document.getElementById('imageViewer');
+  const snackbarEl = document.getElementById('snackbar');
+
+  let snackbarTimer = null;
+  function showSnackbar(msg) {
+    snackbarEl.textContent = msg;
+    snackbarEl.classList.add('show');
+    clearTimeout(snackbarTimer);
+    snackbarTimer = setTimeout(() => {
+      snackbarEl.classList.remove('show');
+    }, state.talkback ? 4200 : 2400);
+  }
+
+  /* ========================================================================
+     Sync CSS Custom Properties & Attributes
+     ======================================================================== */
+  function applyVisualTokens() {
+    phoneScreen.dataset.variant = state.variant;
+    phoneScreen.dataset.theme = state.theme;
+    phoneScreen.dataset.talkback = String(state.talkback);
+    phoneScreen.dataset.reduceMotion = String(state.reduceMotion);
+
+    const rootStyle = phoneScreen.style;
+    rootStyle.setProperty('--reader-font-size', state.fontSize + 'px');
+    rootStyle.setProperty('--reader-scale-ratio', String(state.fontSize / 16));
+    rootStyle.setProperty('--reader-line-height', String(state.lineHeight));
+    rootStyle.setProperty('--reader-font-scale', String(state.fontScale));
+    rootStyle.setProperty(
+      '--reader-font-family',
+      state.fontFamily === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)'
+    );
+
+    // Sync workbench buttons
+    document.querySelectorAll('#variantCards .v-card').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.v === state.variant);
+    });
+    document.querySelectorAll('#scenarioBtns .wb-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.scenario === state.scenario);
+    });
+    document.querySelectorAll('#wbThemeBtns .wb-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.themeVal === state.theme);
+    });
+    document.querySelectorAll('#fontScaleBtns .wb-btn').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.scale) === state.fontScale);
+    });
+    document.getElementById('talkbackSwitch').classList.toggle('on', state.talkback);
+    document.getElementById('motionSwitch').classList.toggle('on', state.reduceMotion);
+    document.getElementById('swLabel').textContent = VARIANT_META[state.variant].short;
+    document.getElementById('variantHighlight').innerHTML = VARIANT_META[state.variant].summary;
+
+    // Update URL query param without reload
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('variant', state.variant);
+    window.history.replaceState({}, '', nextUrl.toString());
+  }
+
+  /* ========================================================================
+     Render Article Header, Body & End Zone
+     ======================================================================== */
+  function renderArticle() {
+    const art = ARTICLES[state.scenario];
+    const isStarred = !!state.starred[art.id];
+
+    // Topbar info
+    topbarTitle.textContent = art.feedTitle;
+    topbarSub.textContent = art.folderName;
+    topbarDetachedChip.style.display = art.detached ? 'inline-flex' : 'none';
+    topbarFeedBtn.classList.toggle('disabled', art.detached);
+
+    let html = '';
+
+    // 1. Header per Variant
+    if (state.variant === 'A') {
+      html += `
+        <section class="header-a" data-block-idx="0">
+          <div class="meta-row">
+            <button class="feed-pill ${art.detached ? 'disabled' : ''}" data-action="open-feed">
+              <span class="favicon-badge" style="background:${art.feedBadgeBg};color:${art.feedBadgeFg};">${art.feedInitial}</span>
+              <span>${art.feedTitle}</span>
+              ${art.detached ? '<span class="detached-chip">已退订</span>' : ''}
+            </button>
+          </div>
+          <h1 class="article-h1">${art.title}</h1>
+          <div class="byline-row">
+            <span>${art.author}</span>
+            <span>·</span>
+            <span>${art.date}</span>
+          </div>
+          <div class="loom-rule"></div>
+        </section>`;
+    } else if (state.variant === 'B') {
+      html += `
+        <section class="header-b-wrap" data-block-idx="0">
+          <div class="header-b">
+            <div class="meta-top">
+              <button class="feed-link ${art.detached ? 'disabled' : ''}" data-action="open-feed">
+                <span class="favicon-badge" style="background:${art.feedBadgeBg};color:${art.feedBadgeFg};">${art.feedInitial}</span>
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${art.feedTitle}</span>
+                ${art.detached ? '<span class="detached-chip">已退订</span>' : ''}
+              </button>
+              <span class="status-tag ${state.readStatus === 'Unread' ? 'unread' : ''}">${state.readStatus === 'Unread' ? '● 未读' : '已读'}</span>
+            </div>
+            <h1 class="article-h1">${art.title}</h1>
+            <div class="meta-footer">
+              <span>${art.author} · ${art.date}</span>
+              ${isStarred ? '<span class="status-tag starred">★ 已收藏</span>' : ''}
+            </div>
+          </div>
+        </section>`;
+    } else {
+      html += `
+        <section class="header-c" data-block-idx="0">
+          <button class="feed-chip-center ${art.detached ? 'disabled' : ''}" data-action="open-feed">
+            <span class="favicon-badge" style="width:18px;height:18px;background:${art.feedBadgeBg};color:${art.feedBadgeFg};">${art.feedInitial}</span>
+            <span>${art.feedTitle}</span>
+            ${art.detached ? '<span class="detached-chip">已退订</span>' : ''}
+          </button>
+          <h1 class="article-h1">${art.title}</h1>
+          <div class="byline-center">${art.author} · ${art.date}</div>
+          <div class="ornament">◆</div>
+        </section>`;
+    }
+
+    // 2. Body Blocks
+    html += '<article class="article-body">';
+    art.blocks.forEach((b, i) => {
+      const bIdx = i + 1;
+      if (b.type === 'p') {
+        html += `<div class="body-block" data-block-idx="${bIdx}">${b.html}</div>`;
+      } else if (b.type === 'h2') {
+        html += `<div class="body-block" data-block-idx="${bIdx}"><h2 class="body-h2">${b.text}</h2></div>`;
+      } else if (b.type === 'h3') {
+        html += `<div class="body-block" data-block-idx="${bIdx}"><h3 class="body-h3">${b.text}</h3></div>`;
+      } else if (b.type === 'quote') {
+        html += `<div class="body-block" data-block-idx="${bIdx}"><blockquote class="body-quote">${b.html}</blockquote></div>`;
+      } else if (b.type === 'code') {
+        const escaped = b.code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        html += `
+          <div class="body-block breakout" data-block-idx="${bIdx}">
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-lang">${b.lang}</span>
+                <button class="copy-btn" data-action="copy-code">复制代码</button>
+              </div>
+              <pre class="code-pre"><code>${escaped}</code></pre>
+            </div>
+          </div>`;
+      } else if (b.type === 'figure') {
+        const img = IMAGES_LONG[b.imgIndex];
+        html += `
+          <div class="body-block breakout figure-block" data-block-idx="${bIdx}">
+            <figure class="article-figure">
+              <button class="img-frame" data-action="open-image" data-img-index="${b.imgIndex}">
+                ${img.svg}
+                <span class="img-zoom-hint">查看大图</span>
+              </button>
+              <figcaption>${img.caption}</figcaption>
+            </figure>
+          </div>`;
+      } else if (b.type === 'list') {
+        html += `<div class="body-block" data-block-idx="${bIdx}"><ul class="body-list">${b.items.map(it => `<li>${it}</li>`).join('')}</ul></div>`;
+      } else if (b.type === 'details') {
+        html += `
+          <div class="body-block" data-block-idx="${bIdx}">
+            <details class="body-details">
+              <summary>${b.summary}</summary>
+              <div class="details-content">${b.body}</div>
+            </details>
+          </div>`;
+      } else if (b.type === 'tableCard') {
+        html += `
+          <div class="body-block breakout" data-block-idx="${bIdx}">
+            <div class="table-card">
+              <div class="table-card-info">
+                <div class="table-card-title">${b.title}</div>
+                <div class="table-card-sub">${b.sub}</div>
+              </div>
+              <button class="tonal-pill-btn" data-action="open-table">查看表格</button>
+            </div>
+          </div>`;
+      } else if (b.type === 'summaryNotice') {
+        html += `
+          <div class="body-block" data-block-idx="${bIdx}">
+            <div class="summary-empty-card">
+              <div class="summary-empty-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </div>
+              <div class="summary-empty-title">${b.title}</div>
+              <div class="summary-empty-sub">${b.sub}</div>
+            </div>
+          </div>`;
+      } else if (b.type === 'hr') {
+        html += `<div class="body-block" data-block-idx="${bIdx}"><hr class="body-hr"/></div>`;
+      }
+    });
+    html += '</article>';
+
+    // 3. End-of-Article Zone (Open Original Fallback + Prev/Next Navigation)
+    let navHtml = '';
+    if (state.variant === 'A') {
+      navHtml = `
+        <div class="nav-grid-a">
+          <button class="nav-card" data-action="nav-prev">
+            <span class="nav-kicker">← 上一篇</span>
+            <span class="nav-title">${art.prevTitle}</span>
+          </button>
+          <button class="nav-card right" data-action="nav-next">
+            <span class="nav-kicker">下一篇 →</span>
+            <span class="nav-title">${art.nextTitle}</span>
+          </button>
+        </div>`;
+    } else if (state.variant === 'B') {
+      navHtml = `
+        <div class="nav-stack-b">
+          <button class="nav-card-next-b" data-action="nav-next">
+            <div style="min-width:0;">
+              <div class="nav-kicker">下一篇 · 继续阅读</div>
+              <div class="nav-title" style="margin-top:4px;">${art.nextTitle}</div>
+            </div>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0;color:var(--md-primary);"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+          </button>
+          <button class="nav-card-prev-b" data-action="nav-prev">
+            <span style="flex-shrink:0;font-weight:700;">← 上一篇</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${art.prevTitle}</span>
+          </button>
+        </div>`;
+    } else {
+      navHtml = `
+        <div class="nav-split-c">
+          <button class="nav-split-btn" data-action="nav-prev">
+            <span class="nav-kicker">← 上一篇</span>
+            <span class="nav-title">${art.prevTitle}</span>
+          </button>
+          <button class="nav-split-btn right" data-action="nav-next">
+            <span class="nav-kicker">下一篇 →</span>
+            <span class="nav-title">${art.nextTitle}</span>
+          </button>
+        </div>`;
+    }
+
+    html += `
+      <footer class="end-zone" id="endZone">
+        <button class="open-original-btn" data-action="open-original">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <span>阅读原文（${art.domain}）</span>
+        </button>
+        ${navHtml}
+      </footer>`;
+
+    articleRenderRoot.innerHTML = html;
+  }
+
+  /* ========================================================================
+     Render Floating Toolbar per Variant
+     ======================================================================== */
+  function iconRead(isUnread) {
+    return isUnread
+      ? `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="7"/></svg>`
+      : `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  function iconStar(starred) {
+    return starred
+      ? `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3 6.1 20.5l1.2-6.5-4.8-4.6 6.6-.9L12 2.5z"/></svg>`
+      : `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3 6.1 20.5l1.2-6.5-4.8-4.6 6.6-.9L12 2.5z"/></svg>`;
+  }
+
+  function iconExternal() {
+    return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
+  }
+
+  function renderFloatingBar() {
+    const isUnread = state.readStatus === 'Unread';
+    const isStarred = !!state.starred[state.scenario];
+
+    if (state.variant === 'A') {
+      floatingBarHost.innerHTML = `
+        <div class="floating-toolbar" role="toolbar" aria-label="文章悬浮操作栏">
+          <button class="ft-btn ${isUnread ? 'active-primary' : ''}" data-ft="toggle-read" title="切换已读/未读">${iconRead(isUnread)}</button>
+          <button class="ft-btn ${isStarred ? 'active-tertiary' : ''}" data-ft="toggle-star" title="收藏/取消收藏">${iconStar(isStarred)}</button>
+          <button class="ft-btn ${state.typoOpen ? 'active-sheet' : ''}" data-ft="toggle-typo" title="阅读排版设置"><span class="aa-label">Aa</span></button>
+          <button class="ft-btn" data-ft="open-original" title="打开原文">${iconExternal()}</button>
+        </div>`;
+    } else if (state.variant === 'B') {
+      floatingBarHost.innerHTML = `
+        <div class="toolbar-b-cluster">
+          <div class="floating-toolbar vibrant" role="toolbar" aria-label="文章活力悬浮工具栏">
+            <button class="ft-btn ${isUnread ? 'active-primary' : ''}" data-ft="toggle-read" title="切换已读/未读">${iconRead(isUnread)}</button>
+            <button class="ft-btn ${isStarred ? 'active-tertiary' : ''}" data-ft="toggle-star" title="收藏/取消收藏">${iconStar(isStarred)}</button>
+            <button class="ft-btn ${state.typoOpen ? 'active-sheet' : ''}" data-ft="toggle-typo" title="排版与主题气泡"><span class="aa-label">Aa</span></button>
+          </div>
+          <button class="companion-fab" data-ft="open-original" title="在应用内标签页打开原文">${iconExternal()}</button>
+        </div>`;
+    } else {
+      const isOrb = state.chromeCollapsed && !state.talkback && !state.typoOpen && !state.orbExpandedManual;
+      floatingBarHost.innerHTML = `
+        <div class="toolbar-c-shell ${isOrb ? 'orb' : ''}" role="toolbar" aria-label="可微缩悬浮工具栏">
+          <div class="toolbar-c-actions">
+            <button class="ft-btn ${isUnread ? 'active-primary' : ''}" data-ft="toggle-read" title="切换已读/未读">${iconRead(isUnread)}</button>
+            <button class="ft-btn ${isStarred ? 'active-tertiary' : ''}" data-ft="toggle-star" title="收藏/取消收藏">${iconStar(isStarred)}</button>
+            <button class="ft-btn ${state.typoOpen ? 'active-sheet' : ''}" data-ft="toggle-typo" title="排版与预设">${'<span class="aa-label">Aa</span>'}</button>
+            <button class="ft-btn" data-ft="open-original" title="打开原文">${iconExternal()}</button>
+          </div>
+          <button class="orb-toggle-btn" data-ft="expand-orb" title="展开操作栏">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="1.5"/><circle cx="6" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>
+          </button>
+        </div>`;
+    }
+
+    syncChromeVisibility();
+  }
+
+  /* ========================================================================
+     Render Typography Panels (A: Light-Scrim Sheet, B: Zero-Scrim Popover, C: Preset Sheet)
+     ======================================================================== */
+  function buildControlsHtml({ compact = false, includeTheme = true, includePresets = false }) {
+    const sizes = [14, 15, 16, 18, 20];
+    const lineHeights = [
+      { v: 1.5, label: '紧凑 1.5x' },
+      { v: 1.7, label: '舒适 1.7x' },
+      { v: 1.9, label: '宽松 1.9x' }
+    ];
+    const themes = [
+      { v: 'light', label: '纸白', dot: '#FBF9F5' },
+      { v: 'dark', label: '炭灰', dot: '#1C1C1A' },
+      { v: 'amoled', label: '纯黑', dot: '#000000' },
+      { v: 'dynamic', label: '动态', dot: '#36644F' }
+    ];
+
+    let out = '';
+
+    if (includePresets) {
+      const presets = [
+        { id: 'default', name: '日常默认', meta: '16sp · 1.7x', match: () => state.fontSize === 16 && state.lineHeight === 1.7 && state.fontFamily === 'sans' && state.theme !== 'amoled' },
+        { id: 'large', name: '护眼大字', meta: '18sp · 1.9x 衬线', match: () => state.fontSize === 18 && state.lineHeight === 1.9 && state.fontFamily === 'serif' },
+        { id: 'night', name: '夜读纯黑', meta: '16sp · 纯黑', match: () => state.fontSize === 16 && state.lineHeight === 1.7 && state.fontFamily === 'sans' && state.theme === 'amoled' }
+      ];
+      out += `<div class="preset-row">${presets.map(p => {
+        const active = p.match();
+        return `<button class="preset-chip ${active ? 'active' : ''}" data-preset="${p.id}">
+          <span class="preset-name">${p.name}</span>
+          <span class="preset-meta">${p.meta}</span>
+        </button>`;
+      }).join('')}</div>`;
+    }
+
+    if (!compact || state.popoverTab === 'typo') {
+      out += `
+        <div class="typo-row">
+          <div class="typo-row-label"><span>正文字号</span><span>${state.fontSize}sp</span></div>
+          <div class="connected-group">
+            ${sizes.map(s => `<button class="cg-btn ${state.fontSize === s ? 'selected' : ''}" data-set-size="${s}">${s}</button>`).join('')}
+          </div>
+        </div>
+        <div class="typo-row">
+          <div class="typo-row-label"><span>正文行距</span><span>${state.lineHeight}x</span></div>
+          <div class="connected-group">
+            ${lineHeights.map(l => `<button class="cg-btn ${state.lineHeight === l.v ? 'selected' : ''}" data-set-lh="${l.v}">${l.label}</button>`).join('')}
+          </div>
+        </div>
+        <div class="typo-row">
+          <div class="typo-row-label"><span>正文字体（仅作用于文章）</span><span>${state.fontFamily === 'serif' ? '系统衬线' : '系统无衬线'}</span></div>
+          <div class="connected-group">
+            <button class="cg-btn ${state.fontFamily === 'sans' ? 'selected' : ''}" data-set-ff="sans">系统无衬线</button>
+            <button class="cg-btn ${state.fontFamily === 'serif' ? 'selected' : ''}" data-set-ff="serif" style="font-family:var(--font-serif);">系统衬线</button>
+          </div>
+        </div>`;
+    }
+
+    if (includeTheme && (!compact || state.popoverTab === 'theme')) {
+      out += `
+        <div class="typo-row">
+          <div class="typo-row-label"><span>阅读主题（实时同步）</span><span>${state.theme}</span></div>
+          <div class="theme-swatches">
+            ${themes.map(t => `
+              <button class="swatch-btn ${state.theme === t.v ? 'selected' : ''}" data-set-theme="${t.v}">
+                <span class="swatch-dot" style="background:${t.dot};"></span>
+                <span>${t.label}</span>
+              </button>`).join('')}
+          </div>
+        </div>`;
+    }
+
+    return out;
+  }
+
+  function renderTypoPanel() {
+    const metric = `${state.fontSize}sp · ${state.lineHeight}x · ${state.fontFamily === 'serif' ? '衬线' : '无衬线'}`;
+
+    if (state.variant === 'B') {
+      typoSheet.classList.remove('open');
+      typoPopover.innerHTML = `
+        <div class="popover-tabs">
+          <div class="popover-tab-group">
+            <button class="popover-tab ${state.popoverTab === 'typo' ? 'active' : ''}" data-pop-tab="typo">排版</button>
+            <button class="popover-tab ${state.popoverTab === 'theme' ? 'active' : ''}" data-pop-tab="theme">主题</button>
+          </div>
+          <span class="metric-pill">${metric}</span>
+        </div>
+        ${buildControlsHtml({ compact: true, includeTheme: true, includePresets: false })}`;
+      typoPopover.classList.toggle('open', state.typoOpen);
+    } else {
+      typoPopover.classList.remove('open');
+      const isC = state.variant === 'C';
+      typoSheet.innerHTML = `
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <span class="sheet-title">${isC ? '阅读外观与预设' : '排版与主题'}</span>
+          <span class="metric-pill">${metric}</span>
+        </div>
+        ${buildControlsHtml({ compact: false, includeTheme: true, includePresets: isC })}`;
+      typoSheet.classList.toggle('open', state.typoOpen);
+    }
+
+    sheetScrim.classList.toggle('typo-scrim', state.typoOpen);
+    sheetScrim.classList.toggle('open', state.typoOpen || footnoteSheet.classList.contains('open'));
+  }
+
+  /* ========================================================================
+     Chrome Visibility & Reading Progress Tracking
+     ======================================================================== */
+  function syncChromeVisibility() {
+    const pinnedByA11y = state.talkback || state.typoOpen;
+    const effectiveCollapsed = state.chromeCollapsed && !pinnedByA11y;
+    const scrolled = articleScroll.scrollTop > 12;
+
+    statusBar.classList.toggle('scrolled-tint', scrolled && (!effectiveCollapsed || state.variant === 'C'));
+    readerTopbar.classList.toggle('elevated', scrolled);
+    readerTopbar.classList.toggle('collapsed', effectiveCollapsed);
+
+    if (state.variant === 'A' || state.variant === 'B') {
+      floatingBarHost.classList.toggle('hidden', effectiveCollapsed);
+    } else {
+      floatingBarHost.classList.remove('hidden');
+      const shell = floatingBarHost.querySelector('.toolbar-c-shell');
+      if (shell) {
+        shell.classList.toggle('orb', effectiveCollapsed && !state.orbExpandedManual);
+      }
+    }
+
+    updateInspector();
+  }
+
+  function computeReadingProgress() {
+    const scrollTop = articleScroll.scrollTop;
+    const maxScroll = articleScroll.scrollHeight - articleScroll.clientHeight;
+    const endZone = document.getElementById('endZone');
+    const headerEl = articleRenderRoot.querySelector('[data-block-idx="0"]');
+
+    if (maxScroll <= 40 || scrollTop <= 16) {
+      state.currentProgress = null;
+      delete state.savedProgress[state.scenario];
+      return;
+    }
+
+    // Cleared when reaching end zone (#16)
+    if (endZone) {
+      const endRect = endZone.getBoundingClientRect();
+      const scrollRect = articleScroll.getBoundingClientRect();
+      if (endRect.top <= scrollRect.bottom - 10) {
+        state.currentProgress = { clearedAtEnd: true };
+        delete state.savedProgress[state.scenario];
+        return;
+      }
+    }
+
+    // Only begin recording after passing header block
+    if (headerEl) {
+      const hRect = headerEl.getBoundingClientRect();
+      const sRect = articleScroll.getBoundingClientRect();
+      if (hRect.bottom > sRect.top + 80) {
+        state.currentProgress = null;
+        return;
+      }
+    }
+
+    // Find first block intersecting top reading line
+    const blocks = articleRenderRoot.querySelectorAll('[data-block-idx]');
+    const anchorY = articleScroll.getBoundingClientRect().top + 88;
+    for (const el of blocks) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > anchorY) {
+        const frac = Math.max(0, Math.min(1, (anchorY - r.top) / Math.max(1, r.height)));
+        const prog = {
+          blockIndex: Number(el.dataset.blockIdx),
+          fraction: Number(frac.toFixed(2))
+        };
+        state.currentProgress = prog;
+        state.savedProgress[state.scenario] = prog;
+        break;
+      }
+    }
+  }
+
+  function updateInspector() {
+    document.getElementById('stVariant').textContent = VARIANT_META[state.variant].inspectorName;
+    document.getElementById('stRead').textContent =
+      state.readStatus === 'Unread'
+        ? 'Unread（手动保留未读）'
+        : 'Read（进页自动标已读）';
+    document.getElementById('stStar').textContent = state.starred[state.scenario] ? '★ 已收藏（tertiary）' : '未收藏';
+    document.getElementById('stTypo').textContent =
+      `${state.fontSize}sp × ${state.fontScale}x · ${state.lineHeight}x · ${state.fontFamily === 'serif' ? '衬线' : '无衬线'}`;
+
+    const pinned = state.talkback || state.typoOpen;
+    const collapsed = state.chromeCollapsed && !pinned;
+    let chromeDesc = '';
+    if (state.talkback) {
+      chromeDesc = 'TalkBack 锁定常驻';
+    } else if (state.variant === 'C') {
+      chromeDesc = collapsed
+        ? (state.orbExpandedManual ? '顶栏细驻 · 浮球手动展开' : '顶栏细驻 · 底栏微缩浮球')
+        : '顶栏展开 · 底栏展开';
+    } else {
+      chromeDesc = collapsed ? '全屏沉浸（顶/底栏隐藏）' : '顶栏展开 · 浮栏展开';
+    }
+    document.getElementById('stChrome').textContent = chromeDesc;
+    document.getElementById('stTrigger').textContent = state.triggerSource;
+
+    let progText = '顶部（未触发 / 已清零）';
+    if (state.currentProgress?.clearedAtEnd) {
+      progText = '已读至文末（自动清零）';
+    } else if (state.currentProgress) {
+      progText = `Block #${state.currentProgress.blockIndex} · ${Math.round(state.currentProgress.fraction * 100)}%`;
+    }
+    document.getElementById('stProgress').textContent = progText;
+  }
+
+  /* ========================================================================
+     Scroll Immersion Handler
+     ======================================================================== */
+  let lastScrollTop = 0;
+  let scrollDeltaAcc = 0;
+
+  articleScroll.addEventListener('scroll', () => {
+    const st = articleScroll.scrollTop;
+    const delta = st - lastScrollTop;
+    lastScrollTop = st;
+
+    computeReadingProgress();
+
+    const maxScroll = articleScroll.scrollHeight - articleScroll.clientHeight;
+    const nearBottom = maxScroll > 60 && st >= maxScroll - 72;
+
+    if (nearBottom) {
+      if (state.chromeCollapsed) {
+        state.chromeCollapsed = false;
+        state.orbExpandedManual = false;
+        state.triggerSource = '到达文末自动唤出';
+        syncChromeVisibility();
+      } else {
+        updateInspector();
+      }
+      return;
+    }
+
+    if (st <= 24) {
+      if (state.chromeCollapsed) {
+        state.chromeCollapsed = false;
+        state.orbExpandedManual = false;
+        state.triggerSource = '回到文章顶部';
+      }
+      syncChromeVisibility();
+      return;
+    }
+
+    if (Math.sign(delta) !== Math.sign(scrollDeltaAcc)) {
+      scrollDeltaAcc = 0;
+    }
+    scrollDeltaAcc += delta;
+
+    if (scrollDeltaAcc > 46 && !state.chromeCollapsed && !state.typoOpen) {
+      state.chromeCollapsed = true;
+      state.orbExpandedManual = false;
+      state.triggerSource = state.variant === 'C' ? '下滑 → 细顶栏 + 微缩浮球' : '下滑 > 46px 自动隐藏';
+      scrollDeltaAcc = 0;
+      syncChromeVisibility();
+    } else if (scrollDeltaAcc < -24 && state.chromeCollapsed) {
+      state.chromeCollapsed = false;
+      state.orbExpandedManual = false;
+      state.triggerSource = '轻上滑 > 24px 弹簧唤出';
+      scrollDeltaAcc = 0;
+      syncChromeVisibility();
+    } else {
+      // keep topbar elevation accurate
+      syncChromeVisibility();
+    }
+  });
+
+  /* ========================================================================
+     Event Delegation inside Phone
+     ======================================================================== */
+  articleScroll.addEventListener('click', (e) => {
+    // 1. Footnote button
+    const fnBtn = e.target.closest('.footnote-ref');
+    if (fnBtn) {
+      const fn = FOOTNOTES[fnBtn.dataset.fn];
+      if (fn) {
+        document.getElementById('fnTitle').textContent = fn.title;
+        document.getElementById('fnBody').textContent = fn.body;
+        footnoteSheet.classList.add('open');
+        sheetScrim.classList.remove('typo-scrim');
+        sheetScrim.classList.add('open');
+      }
+      return;
+    }
+
+    // 2. External link
+    const link = e.target.closest('a.ext-link');
+    if (link) {
+      e.preventDefault();
+      showSnackbar(`应用内 Custom Tabs 打开：${link.dataset.url}`);
+      return;
+    }
+
+    // 3. Interactive actions
+    const actEl = e.target.closest('[data-action]');
+    if (actEl) {
+      const act = actEl.dataset.action;
+      if (act === 'open-feed') {
+        const art = ARTICLES[state.scenario];
+        if (!art.detached) showSnackbar(`跳转至订阅源「${art.feedTitle}」列表`);
+        return;
+      }
+      if (act === 'copy-code') {
+        actEl.textContent = '已复制 ✓';
+        actEl.classList.add('copied');
+        showSnackbar('代码已复制到剪贴板');
+        setTimeout(() => {
+          actEl.textContent = '复制代码';
+          actEl.classList.remove('copied');
+        }, 1600);
+        return;
+      }
+      if (act === 'open-image') {
+        openImageViewer(Number(actEl.dataset.imgIndex || 0));
+        return;
+      }
+      if (act === 'open-table') {
+        tableModal.classList.add('open');
+        return;
+      }
+      if (act === 'open-original') {
+        showSnackbar(`Custom Tabs 打开原文：${ARTICLES[state.scenario].domain}`);
+        return;
+      }
+      if (act === 'nav-prev' || act === 'nav-next') {
+        const order = ['long', 'summary', 'detached'];
+        const cur = order.indexOf(state.scenario);
+        const nextIdx = act === 'nav-next' ? (cur + 1) % order.length : (cur - 1 + order.length) % order.length;
+        switchScenario(order[nextIdx], act === 'nav-next' ? '切至下一篇' : '切至上一篇');
+        return;
+      }
+    }
+
+    // Ignore details/summary toggle taps
+    if (e.target.closest('details')) return;
+
+    // 4. Body tap immersion toggle (Variant A ONLY — Variant B is strictly scroll-only!)
+    if (state.variant === 'A' && !state.talkback && !state.typoOpen) {
+      const selection = window.getSelection();
+      if (selection && selection.toString().length > 0) return;
+      state.chromeCollapsed = !state.chromeCollapsed;
+      state.triggerSource = state.chromeCollapsed ? '轻点正文 → 隐藏浮栏' : '轻点正文 → 唤出浮栏';
+      syncChromeVisibility();
+    } else if (state.variant === 'B' && state.chromeCollapsed) {
+      state.triggerSource = '方案 B 单击正文不抢占（请上滑唤出）';
+      updateInspector();
+    } else if (state.variant === 'C' && state.orbExpandedManual) {
+      state.orbExpandedManual = false;
+      state.triggerSource = '轻点正文 → 收回微缩浮球';
+      syncChromeVisibility();
+    }
+  });
+
+  // Floating Toolbar actions
+  floatingBarHost.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ft]');
+    if (!btn) return;
+    const act = btn.dataset.ft;
+    if (act === 'toggle-read') {
+      const keepTop = articleScroll.scrollTop;
+      state.readStatus = state.readStatus === 'Read' ? 'Unread' : 'Read';
+      state.manualUnreadLock = state.readStatus === 'Unread';
+      showSnackbar(state.readStatus === 'Unread' ? '已标为未读（退出保留，且保留阅读进度）' : '已标为已读');
+      renderArticle();
+      articleScroll.scrollTop = keepTop;
+      renderFloatingBar();
+    } else if (act === 'toggle-star') {
+      const keepTop = articleScroll.scrollTop;
+      state.starred[state.scenario] = !state.starred[state.scenario];
+      const on = state.starred[state.scenario];
+      showSnackbar(on ? '已加入收藏（Starred）' : (ARTICLES[state.scenario].detached ? '已取消收藏（退出将清理脱钩文章）' : '已取消收藏'));
+      renderArticle();
+      articleScroll.scrollTop = keepTop;
+      renderFloatingBar();
+    } else if (act === 'toggle-typo') {
+      state.typoOpen = !state.typoOpen;
+      state.triggerSource = state.typoOpen ? '展开实时排版面板' : '收起排版面板';
+      renderFloatingBar();
+      renderTypoPanel();
+    } else if (act === 'open-original') {
+      showSnackbar(`Custom Tabs 打开原文：${ARTICLES[state.scenario].domain}`);
+    } else if (act === 'expand-orb') {
+      state.orbExpandedManual = true;
+      state.triggerSource = '点击右下角浮球 → 展开 4 键工具栏';
+      renderFloatingBar();
+    }
+  });
+
+  // Typography Panel clicks (shared handler for Sheet & Popover)
+  function handleTypoClick(e) {
+    const sizeBtn = e.target.closest('[data-set-size]');
+    if (sizeBtn) {
+      state.fontSize = Number(sizeBtn.dataset.setSize);
+      applyVisualTokens();
+      renderTypoPanel();
+      updateInspector();
+      return;
+    }
+    const lhBtn = e.target.closest('[data-set-lh]');
+    if (lhBtn) {
+      state.lineHeight = Number(lhBtn.dataset.setLh);
+      applyVisualTokens();
+      renderTypoPanel();
+      updateInspector();
+      return;
+    }
+    const ffBtn = e.target.closest('[data-set-ff]');
+    if (ffBtn) {
+      state.fontFamily = ffBtn.dataset.setFf;
+      applyVisualTokens();
+      renderTypoPanel();
+      updateInspector();
+      return;
+    }
+    const thBtn = e.target.closest('[data-set-theme]');
+    if (thBtn) {
+      state.theme = thBtn.dataset.setTheme;
+      applyVisualTokens();
+      renderTypoPanel();
+      updateInspector();
+      return;
+    }
+    const popTab = e.target.closest('[data-pop-tab]');
+    if (popTab) {
+      state.popoverTab = popTab.dataset.popTab;
+      renderTypoPanel();
+      return;
+    }
+    const presetBtn = e.target.closest('[data-preset]');
+    if (presetBtn) {
+      const p = presetBtn.dataset.preset;
+      if (p === 'default') {
+        state.fontSize = 16; state.lineHeight = 1.7; state.fontFamily = 'sans';
+      } else if (p === 'large') {
+        state.fontSize = 18; state.lineHeight = 1.9; state.fontFamily = 'serif';
+      } else if (p === 'night') {
+        state.fontSize = 16; state.lineHeight = 1.7; state.fontFamily = 'sans'; state.theme = 'amoled';
+      }
+      applyVisualTokens();
+      renderTypoPanel();
+      updateInspector();
+      showSnackbar('已应用阅读预设');
+    }
+  }
+
+  typoSheet.addEventListener('click', handleTypoClick);
+  typoPopover.addEventListener('click', handleTypoClick);
+
+  sheetScrim.addEventListener('click', () => {
+    state.typoOpen = false;
+    footnoteSheet.classList.remove('open');
+    renderFloatingBar();
+    renderTypoPanel();
+  });
+
+  document.getElementById('fnCloseBtn').addEventListener('click', () => {
+    footnoteSheet.classList.remove('open');
+    sheetScrim.classList.toggle('open', state.typoOpen);
+  });
+
+  document.getElementById('tableCloseBtn').addEventListener('click', () => {
+    tableModal.classList.remove('open');
+  });
+
+  /* ========================================================================
+     Full-Screen Pure-Black Image Viewer
+     ======================================================================== */
+  function renderImageViewer() {
+    const img = IMAGES_LONG[state.ivIndex];
+    document.getElementById('ivImgWrap').innerHTML = img.svg;
+    document.getElementById('ivCaption').textContent = img.caption;
+    document.getElementById('ivCounter').textContent = `${state.ivIndex + 1} / ${IMAGES_LONG.length}`;
+    document.getElementById('ivCanvas').classList.toggle('zoomed', state.ivZoomed);
+    document.getElementById('ivZoomBtn').textContent = state.ivZoomed ? '还原 2.5x' : '缩放 1x';
+  }
+
+  function openImageViewer(idx) {
+    state.ivIndex = idx;
+    state.ivZoomed = false;
+    renderImageViewer();
+    imageViewer.classList.add('open');
+  }
+
+  document.getElementById('ivCloseBtn').addEventListener('click', () => imageViewer.classList.remove('open'));
+  document.getElementById('ivCanvas').addEventListener('click', () => {
+    state.ivZoomed = !state.ivZoomed;
+    renderImageViewer();
+  });
+  document.getElementById('ivZoomBtn').addEventListener('click', () => {
+    state.ivZoomed = !state.ivZoomed;
+    renderImageViewer();
+  });
+  document.getElementById('ivPrevBtn').addEventListener('click', () => {
+    state.ivIndex = (state.ivIndex - 1 + IMAGES_LONG.length) % IMAGES_LONG.length;
+    state.ivZoomed = false;
+    renderImageViewer();
+  });
+  document.getElementById('ivNextBtn').addEventListener('click', () => {
+    state.ivIndex = (state.ivIndex + 1) % IMAGES_LONG.length;
+    state.ivZoomed = false;
+    renderImageViewer();
+  });
+  document.getElementById('ivSaveBtn').addEventListener('click', () => showSnackbar('原字节流已保存至 Pictures/Loomfeed'));
+  document.getElementById('ivShareBtn').addEventListener('click', () => showSnackbar('经 FileProvider 调起系统图片分享'));
+
+  /* ========================================================================
+     Topbar Buttons & Workbench Controls
+     ======================================================================== */
+  document.getElementById('backBtn').addEventListener('click', () => {
+    const msg = state.readStatus === 'Unread'
+      ? '返回列表（保留 Unread 与当前阅读进度）'
+      : '返回列表（本次会话列表项留在原位并呈已读态）';
+    showSnackbar(msg);
+  });
+
+  topbarFeedBtn.addEventListener('click', () => {
+    const art = ARTICLES[state.scenario];
+    if (!art.detached) showSnackbar(`跳转至订阅源「${art.feedTitle}」列表`);
+  });
+
+  document.getElementById('shareBtn').addEventListener('click', () => {
+    showSnackbar(`系统分享链接：https://${ARTICLES[state.scenario].domain}/...`);
+  });
+
+  function switchVariant(v) {
+    state.variant = v;
+    state.orbExpandedManual = false;
+    state.triggerSource = `切换至方案 ${v}`;
+    applyVisualTokens();
+    renderArticle();
+    renderFloatingBar();
+    renderTypoPanel();
+    updateInspector();
+  }
+
+  function switchScenario(sc, trigger = '切换测试文章') {
+    state.scenario = sc;
+    state.readStatus = 'Read';
+    state.manualUnreadLock = false;
+    state.chromeCollapsed = false;
+    state.orbExpandedManual = false;
+    state.typoOpen = false;
+    state.triggerSource = trigger;
+    applyVisualTokens();
+    renderArticle();
+    renderFloatingBar();
+    renderTypoPanel();
+    articleScroll.scrollTop = 0;
+    lastScrollTop = 0;
+    computeReadingProgress();
+    syncChromeVisibility();
+  }
+
+  document.getElementById('variantCards').addEventListener('click', (e) => {
+    const card = e.target.closest('.v-card');
+    if (card) switchVariant(card.dataset.v);
+  });
+
+  document.getElementById('scenarioBtns').addEventListener('click', (e) => {
+    const btn = e.target.closest('.wb-btn');
+    if (btn) switchScenario(btn.dataset.scenario);
+  });
+
+  document.getElementById('wbThemeBtns').addEventListener('click', (e) => {
+    const btn = e.target.closest('.wb-btn');
+    if (btn) {
+      state.theme = btn.dataset.themeVal;
+      applyVisualTokens();
+      renderTypoPanel();
+      updateInspector();
+    }
+  });
+
+  document.getElementById('fontScaleBtns').addEventListener('click', (e) => {
+    const btn = e.target.closest('.wb-btn');
+    if (btn) {
+      state.fontScale = Number(btn.dataset.scale);
+      applyVisualTokens();
+      updateInspector();
+    }
+  });
+
+  document.getElementById('talkbackSwitch').addEventListener('click', () => {
+    state.talkback = !state.talkback;
+    state.triggerSource = state.talkback ? 'TalkBack 开启 → 浮栏常驻' : 'TalkBack 关闭';
+    applyVisualTokens();
+    renderFloatingBar();
+    syncChromeVisibility();
+  });
+
+  document.getElementById('motionSwitch').addEventListener('click', () => {
+    state.reduceMotion = !state.reduceMotion;
+    applyVisualTokens();
+    showSnackbar(state.reduceMotion ? '已开启减弱动效（移除弹簧过冲）' : '已恢复 Expressive 弹簧动效');
+  });
+
+  document.getElementById('reopenProgressBtn').addEventListener('click', () => {
+    const saved = state.savedProgress[state.scenario];
+    articleScroll.scrollTop = 0;
+    lastScrollTop = 0;
+    state.chromeCollapsed = false;
+    setTimeout(() => {
+      if (saved) {
+        const targetEl = articleRenderRoot.querySelector(`[data-block-idx="${saved.blockIndex}"]`);
+        if (targetEl) {
+          const offset = targetEl.offsetTop - 88 + targetEl.offsetHeight * saved.fraction;
+          articleScroll.scrollTop = Math.max(0, offset);
+          lastScrollTop = articleScroll.scrollTop;
+          state.triggerSource = `静默恢复 Block #${saved.blockIndex} (${Math.round(saved.fraction * 100)}%)`;
+          showSnackbar(`已静默恢复阅读进度：Block #${saved.blockIndex} · ${Math.round(saved.fraction * 100)}%`);
+        }
+      } else {
+        state.triggerSource = '无已存进度 → 从顶部开始';
+        showSnackbar('无已存进度（或已到顶/文末清零），从顶部打开');
+      }
+      computeReadingProgress();
+      syncChromeVisibility();
+    }, 180);
+  });
+
+  // Floating bottom switcher & keyboard ← / →
+  const VARIANT_ORDER = ['A', 'B', 'C'];
+  function stepVariant(dir) {
+    const idx = VARIANT_ORDER.indexOf(state.variant);
+    const next = VARIANT_ORDER[(idx + dir + VARIANT_ORDER.length) % VARIANT_ORDER.length];
+    switchVariant(next);
+  }
+
+  document.getElementById('swPrev').addEventListener('click', () => stepVariant(-1));
+  document.getElementById('swNext').addEventListener('click', () => stepVariant(1));
+
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') stepVariant(-1);
+    if (e.key === 'ArrowRight') stepVariant(1);
+    if (e.key === 'Escape') {
+      state.typoOpen = false;
+      footnoteSheet.classList.remove('open');
+      tableModal.classList.remove('open');
+      imageViewer.classList.remove('open');
+      renderFloatingBar();
+      renderTypoPanel();
+    }
+  });
+
+  /* ========================================================================
+     Boot
+     ======================================================================== */
+  applyVisualTokens();
+  renderArticle();
+  renderFloatingBar();
+  renderTypoPanel();
+  syncChromeVisibility();
+})();
+</script>
+</body>
+</html>
