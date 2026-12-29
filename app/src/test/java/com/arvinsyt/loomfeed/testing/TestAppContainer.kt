@@ -9,6 +9,8 @@ import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import com.arvinsyt.loomfeed.di.AppContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import java.io.File
 import java.nio.file.Files
@@ -29,6 +31,7 @@ class TestAppContainer(
             .toFile()
             .apply { deleteOnExit() }
         PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(dispatcherProvider.io + SupervisorJob()),
             produceFile = { targetFile },
         )
     }

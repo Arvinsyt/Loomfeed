@@ -111,33 +111,21 @@ class LoomfeedThemeResolutionTest {
 
     @Test
     fun staticColorSchemes_matchPaperLightWarmDarkAndAmoledSpecTokens() {
-        val light = resolveStaticLoomfeedColorScheme(
-            themeMode = ThemeMode.LIGHT,
-            useAmoledBlack = false,
-            isSystemDark = false,
-        )
+        val light = staticLoomfeedColorSchemeFor(ResolvedPaletteKind.PAPER_LIGHT)
         assertEquals(Color(0xFFFBF9F5), light.surface)
         assertEquals(Color(0xFFF4F0E9), light.surfaceContainerLow)
         assertEquals(Color(0xFFEDE8DF), light.surfaceContainer)
         assertEquals(Color(0xFF3A5A78), light.primary)
         assertEquals(Color(0xFF9A6B3E), light.tertiary)
 
-        val dark = resolveStaticLoomfeedColorScheme(
-            themeMode = ThemeMode.DARK,
-            useAmoledBlack = false,
-            isSystemDark = true,
-        )
+        val dark = staticLoomfeedColorSchemeFor(ResolvedPaletteKind.WARM_DARK)
         assertEquals(Color(0xFF141413), dark.surface)
         assertEquals(Color(0xFF1C1C1A), dark.surfaceContainerLow)
         assertEquals(Color(0xFF22211F), dark.surfaceContainer)
         assertEquals(Color(0xFFA3C9EB), dark.primary)
         assertEquals(Color(0xFFE5B689), dark.tertiary)
 
-        val amoled = resolveStaticLoomfeedColorScheme(
-            themeMode = ThemeMode.DARK,
-            useAmoledBlack = true,
-            isSystemDark = true,
-        )
+        val amoled = staticLoomfeedColorSchemeFor(ResolvedPaletteKind.AMOLED_BLACK)
         assertEquals(Color(0xFF000000), amoled.surface)
         assertEquals(Color(0xFF000000), amoled.surfaceContainerLowest)
         assertEquals(Color(0xFF111110), amoled.surfaceContainerLow)

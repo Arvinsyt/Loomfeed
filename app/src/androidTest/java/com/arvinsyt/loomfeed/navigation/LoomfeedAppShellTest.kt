@@ -3,9 +3,10 @@ package com.arvinsyt.loomfeed.navigation
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,26 +41,26 @@ class LoomfeedAppShellTest {
         }
 
         // Default landing: Feed tab with zero-subscription dual entry actions
-        composeRule.onNodeWithContentDescription(tabFeed).assertIsSelected()
+        composeRule.onNode(hasText(tabFeed) and isSelectable()).assertIsSelected()
         composeRule.onNodeWithText(zeroSubTitle).assertIsDisplayed()
         composeRule.onNodeWithText(addFeedLabel).assertIsDisplayed()
         composeRule.onNodeWithText(importOpmlLabel).assertIsDisplayed()
 
         // Switch to Starred tab
-        composeRule.onNodeWithContentDescription(tabStarred).performClick()
-        composeRule.onNodeWithContentDescription(tabStarred).assertIsSelected()
+        composeRule.onNode(hasText(tabStarred) and isSelectable()).performClick()
+        composeRule.onNode(hasText(tabStarred) and isSelectable()).assertIsSelected()
         composeRule.onNodeWithText(starredEmptyTitle).assertIsDisplayed()
 
         // Switch to Subscriptions tab
-        composeRule.onNodeWithContentDescription(tabSubscriptions).performClick()
-        composeRule.onNodeWithContentDescription(tabSubscriptions).assertIsSelected()
+        composeRule.onNode(hasText(tabSubscriptions) and isSelectable()).performClick()
+        composeRule.onNode(hasText(tabSubscriptions) and isSelectable()).assertIsSelected()
         composeRule.onNodeWithText(zeroSubTitle).assertIsDisplayed()
         composeRule.onNodeWithText(addFeedLabel).assertIsDisplayed()
         composeRule.onNodeWithText(importOpmlLabel).assertIsDisplayed()
 
         // Switch back to Feed tab
-        composeRule.onNodeWithContentDescription(tabFeed).performClick()
-        composeRule.onNodeWithContentDescription(tabFeed).assertIsSelected()
+        composeRule.onNode(hasText(tabFeed) and isSelectable()).performClick()
+        composeRule.onNode(hasText(tabFeed) and isSelectable()).assertIsSelected()
         assertTrue(composeRule.onAllNodesWithText(tabFeed).fetchSemanticsNodes().isNotEmpty())
     }
 }

@@ -4,11 +4,8 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
-import com.arvinsyt.loomfeed.di.AppContainer
 
-class LoomfeedWorkerFactory(
-    private val appContainerProvider: () -> AppContainer,
-) : WorkerFactory() {
+class LoomfeedWorkerFactory : WorkerFactory() {
 
     override fun createWorker(
         appContext: Context,

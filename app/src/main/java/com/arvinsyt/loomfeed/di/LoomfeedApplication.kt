@@ -18,7 +18,7 @@ class LoomfeedApplication : Application(), Configuration.Provider, SingletonImag
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(LoomfeedWorkerFactory { appContainer })
+            .setWorkerFactory(LoomfeedWorkerFactory())
             .build()
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

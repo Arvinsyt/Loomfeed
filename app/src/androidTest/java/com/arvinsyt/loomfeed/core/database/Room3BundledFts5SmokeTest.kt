@@ -35,7 +35,13 @@ class Room3BundledFts5SmokeTest {
         val dao = database.articleFtsDao()
 
         val sqliteVersion = dao.sqliteVersion()
-        assertTrue("Expected bundled SQLite 3.x, got $sqliteVersion", sqliteVersion.startsWith("3."))
+        val parts = sqliteVersion.split(".")
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        assertTrue(
+            "Expected modern bundled SQLite (>= 3.45), got $sqliteVersion",
+            major > 3 || (major == 3 && minor >= 45),
+        )
 
         dao.upsert(
             ArticleFtsEntity(

@@ -9,7 +9,7 @@ import androidx.room3.Query
 interface ArticleFtsDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entry: ArticleFtsEntity)
+    suspend fun upsert(articleFts: ArticleFtsEntity)
 
     @Query(
         "SELECT rowid FROM article_fts WHERE article_fts MATCH :matchQuery " +

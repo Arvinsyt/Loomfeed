@@ -27,30 +27,20 @@ fun LoomfeedTheme(
         isSystemDark = isSystemDark,
     )
     val context = LocalContext.current
-    val colorScheme = when (paletteKind) {
-        ResolvedPaletteKind.PAPER_LIGHT -> LoomfeedLightColorScheme
-        ResolvedPaletteKind.WARM_DARK -> LoomfeedDarkColorScheme
-        ResolvedPaletteKind.AMOLED_BLACK -> LoomfeedAmoledColorScheme
-        ResolvedPaletteKind.DYNAMIC_LIGHT ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicLightColorScheme(context)
-            } else {
-                LoomfeedLightColorScheme
-            }
-
-        ResolvedPaletteKind.DYNAMIC_DARK ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicDarkColorScheme(context)
-            } else {
-                LoomfeedDarkColorScheme
-            }
-
-        ResolvedPaletteKind.DYNAMIC_AMOLED_BLACK ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        when (paletteKind) {
+            ResolvedPaletteKind.DYNAMIC_LIGHT -> dynamicLightColorScheme(context)
+            ResolvedPaletteKind.DYNAMIC_DARK -> dynamicDarkColorScheme(context)
+            ResolvedPaletteKind.DYNAMIC_AMOLED_BLACK ->
                 dynamicDarkColorScheme(context).withAmoledBlackSurfaces()
-            } else {
-                LoomfeedAmoledColorScheme
-            }
+
+            ResolvedPaletteKind.PAPER_LIGHT,
+            ResolvedPaletteKind.WARM_DARK,
+            ResolvedPaletteKind.AMOLED_BLACK,
+            -> staticLoomfeedColorSchemeFor(paletteKind)
+        }
+    } else {
+        staticLoomfeedColorSchemeFor(paletteKind)
     }
 
     MaterialExpressiveTheme(

@@ -128,19 +128,7 @@ fun resolveLoomfeedPalette(
     }
 }
 
-fun resolveStaticLoomfeedColorScheme(
-    themeMode: ThemeMode,
-    useAmoledBlack: Boolean,
-    isSystemDark: Boolean,
-): ColorScheme = when (
-    resolveLoomfeedPalette(
-        themeMode = themeMode,
-        useAmoledBlack = useAmoledBlack,
-        useDynamicColor = false,
-        isSystemDark = isSystemDark,
-        sdkInt = 0,
-    )
-) {
+fun staticLoomfeedColorSchemeFor(paletteKind: ResolvedPaletteKind): ColorScheme = when (paletteKind) {
     ResolvedPaletteKind.PAPER_LIGHT,
     ResolvedPaletteKind.DYNAMIC_LIGHT,
     -> LoomfeedLightColorScheme

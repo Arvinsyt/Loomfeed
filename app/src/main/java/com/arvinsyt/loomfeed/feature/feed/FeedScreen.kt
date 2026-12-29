@@ -2,7 +2,7 @@ package com.arvinsyt.loomfeed.feature.feed
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.arvinsyt.loomfeed.core.designsystem.ZeroSubscriptionsEmptyState
+import com.arvinsyt.loomfeed.core.ui.ZeroSubscriptionsEmptyState
 
 @Composable
 fun FeedScreen(

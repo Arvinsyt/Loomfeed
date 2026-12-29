@@ -51,10 +51,10 @@ class DefaultAppContainer(
     }
 
     override val preferencesDataStore: DataStore<Preferences> by lazy {
-        LoomfeedPreferencesDataStoreFactory.create(appContext)
+        LoomfeedPreferencesDataStoreFactory.create(appContext, dispatcherProvider)
     }
 
     val database: LoomfeedDatabase by lazy {
-        LoomfeedDatabase.create(appContext)
+        LoomfeedDatabase.create(appContext, dispatcherProvider)
     }
 }
