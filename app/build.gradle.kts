@@ -43,6 +43,12 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        allWarningsAsErrors.set(true)
+    }
+}
+
 room3 {
     schemaDirectory("$projectDir/schemas")
 }

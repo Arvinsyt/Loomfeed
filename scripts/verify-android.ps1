@@ -1,0 +1,111 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet("test", "debug-launch", "release-launch")]
+    [string]$Mode,
+
+    [string]$ApplicationId = "com.arvinsyt.loomfeed",
+    [string]$MainActivity = ".MainActivity"
+)
+
+$ErrorActionPreference = "Stop"
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$localProps = Join-Path $repoRoot "local.properties"
+if (-not (Test-Path $localProps)) {
+    throw "Missing local.properties at $localProps"
+}
+
+$sdkLine = Get-Content $localProps | Where-Object { $_ -match "^sdk\.dir=" } | Select-Object -First 1
+if (-not $sdkLine) {
+    throw "sdk.dir not found in local.properties"
+}
+$sdkDir = ($sdkLine -replace "^sdk\.dir=", "") -replace "\\:", ":" -replace "\\\\", "\"
+$adb = Join-Path $sdkDir "platform-tools\adb.exe"
+if (-not (Test-Path $adb)) {
+    throw "adb.exe not found at $adb"
+}
+
+function Wait-EmulatorReady {
+    & $adb wait-for-device
+    for ($i = 0; $i -lt 45; $i++) {
+        $booted = (& $adb shell getprop sys.boot_completed 2>$null).Trim()
+        if ($booted -eq "1") {
+            return
+        }
+        Start-Sleep -Seconds 2
+    }
+    throw "Timed out waiting for Android emulator boot completion"
+}
+
+function Invoke-ColdLaunchCheck([string]$ApkPath) {
+    & $adb uninstall $ApplicationId 2>$null | Out-Null
+    & $adb logcat -b crash -c
+    & $adb install -r $ApkPath
+    if ($LASTEXITCODE -ne 0) { throw "Failed to install $ApkPath" }
+
+    & $adb shell am start -W -S "$ApplicationId/$MainActivity"
+    if ($LASTEXITCODE -ne 0) { throw "Failed to launch $ApplicationId/$MainActivity" }
+
+    Start-Sleep -Seconds 3
+    $appPid = (& $adb shell pidof $ApplicationId 2>$null).Trim()
+    $focus = & $adb shell dumpsys window windows | Select-String "mCurrentFocus|mFocusedApp"
+    $crash = (& $adb logcat -b crash -d | Out-String).Trim()
+
+    Write-Host "PID: $appPid"
+    $focus | ForEach-Object { Write-Host $_.Line }
+    if ($crash) {
+        Write-Host "Crash buffer:`n$crash"
+        throw "Crash detected during cold launch of $ApkPath"
+    }
+    if (-not $appPid) {
+        throw "Process $ApplicationId is not running after cold launch"
+    }
+}
+
+Push-Location $repoRoot
+try {
+    Wait-EmulatorReady
+
+    switch ($Mode) {
+        "test" {
+            & $adb uninstall $ApplicationId 2>$null | Out-Null
+            & .\gradlew.bat :app:connectedDebugAndroidTest
+            if ($LASTEXITCODE -ne 0) { throw "connectedDebugAndroidTest failed" }
+            Get-ChildItem "app\build\outputs\androidTest-results\connected\debug" -Filter "*.xml" |
+                ForEach-Object {
+                    Write-Host "=== $($_.Name) ==="
+                    Get-Content $_.FullName
+                }
+        }
+        "debug-launch" {
+            $apk = Join-Path $repoRoot "app\build\outputs\apk\debug\app-debug.apk"
+            if (-not (Test-Path $apk)) { throw "Missing $apk; build :app:assembleDebug first" }
+            Invoke-ColdLaunchCheck -ApkPath $apk
+        }
+        "release-launch" {
+            $unsignedApk = Join-Path $repoRoot "app\build\outputs\apk\release\app-release-unsigned.apk"
+            if (-not (Test-Path $unsignedApk)) { throw "Missing $unsignedApk; build :app:assembleRelease first" }
+            $apksigner = (Get-ChildItem -Recurse (Join-Path $sdkDir "build-tools") -Filter "apksigner.bat" |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1).FullName
+            if (-not $apksigner) { throw "apksigner.bat not found under $sdkDir\build-tools" }
+
+            $tmpRelease = Join-Path $env:TEMP "loomfeed-release-verify-signed.apk"
+            Copy-Item $unsignedApk $tmpRelease -Force
+            try {
+                & $apksigner sign `
+                    --ks "$env:USERPROFILE\.android\debug.keystore" `
+                    --ks-pass pass:android `
+                    --key-pass pass:android `
+                    --ks-key-alias androiddebugkey `
+                    $tmpRelease
+                if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
+                Invoke-ColdLaunchCheck -ApkPath $tmpRelease
+            } finally {
+                Remove-Item $tmpRelease -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+} finally {
+    Pop-Location
+}

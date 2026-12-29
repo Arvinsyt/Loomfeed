@@ -1,0 +1,143 @@
+package com.arvinsyt.loomfeed.architecture
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class ArchitectureBoundariesTest {
+
+    private val repoRoot: File = locateRepoRoot()
+    private val mainJavaRoot: File = repoRoot.resolve("app/src/main/java/com/arvinsyt/loomfeed")
+    private val versionCatalogFile: File = repoRoot.resolve("gradle/libs.versions.toml")
+
+    @Test
+    fun pureCorePackages_doNotImportAndroidOrOuterLayers() {
+        val forbiddenPrefixes = listOf(
+            "android.",
+            "androidx.",
+            "com.arvinsyt.loomfeed.core.database.",
+            "com.arvinsyt.loomfeed.core.datastore.",
+            "com.arvinsyt.loomfeed.core.network.",
+            "com.arvinsyt.loomfeed.core.work.",
+            "com.arvinsyt.loomfeed.core.designsystem.",
+            "com.arvinsyt.loomfeed.core.ui.",
+            "com.arvinsyt.loomfeed.feature.",
+            "com.arvinsyt.loomfeed.navigation.",
+            "com.arvinsyt.loomfeed.di.",
+        )
+
+        val violations = mutableListOf<String>()
+        for (pkg in listOf("core/model", "core/feed")) {
+            kotlinFilesIn(mainJavaRoot.resolve(pkg)).forEach { file ->
+                file.imports().filter { imp -> forbiddenPrefixes.any { imp.startsWith(it) } }
+                    .forEach { imp ->
+                        violations += "${file.relativeTo(repoRoot)} imports forbidden $imp"
+                    }
+            }
+        }
+
+        assertTrue(
+            "Pure core boundary violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun corePackages_doNotDependOnDiFeatureOrNavigation() {
+        val forbiddenPrefixes = listOf(
+            "com.arvinsyt.loomfeed.di.",
+            "com.arvinsyt.loomfeed.feature.",
+            "com.arvinsyt.loomfeed.navigation.",
+        )
+
+        val violations = kotlinFilesIn(mainJavaRoot.resolve("core")).flatMap { file ->
+            file.imports()
+                .filter { imp -> forbiddenPrefixes.any { imp.startsWith(it) } }
+                .map { imp -> "${file.relativeTo(repoRoot)} imports upward $imp" }
+        }
+
+        assertTrue(
+            "Core upward-dependency violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun featurePackages_areIsolatedFromEachOtherAndLowLevelCoreLayers() {
+        val featureRoot = mainJavaRoot.resolve("feature")
+        val forbiddenLowLevelPrefixes = listOf(
+            "com.arvinsyt.loomfeed.core.database.",
+            "com.arvinsyt.loomfeed.core.network.",
+            "com.arvinsyt.loomfeed.core.datastore.",
+            "com.arvinsyt.loomfeed.core.work.",
+            "com.arvinsyt.loomfeed.di.",
+        )
+
+        val violations = mutableListOf<String>()
+        val featureDirs = featureRoot.listFiles()?.filter { it.isDirectory }.orEmpty()
+        for (featureDir in featureDirs) {
+            val ownPrefix = "com.arvinsyt.loomfeed.feature.${featureDir.name}."
+            kotlinFilesIn(featureDir).forEach { file ->
+                file.imports().forEach { imp ->
+                    val crossFeature = imp.startsWith("com.arvinsyt.loomfeed.feature.") &&
+                        !imp.startsWith(ownPrefix)
+                    val touchesLowLevel = forbiddenLowLevelPrefixes.any { imp.startsWith(it) }
+                    if (crossFeature || touchesLowLevel) {
+                        violations += "${file.relativeTo(repoRoot)} imports forbidden $imp"
+                    }
+                }
+            }
+        }
+
+        assertTrue(
+            "Feature isolation violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun versionCatalog_doesNotIncludeBannedDiOrIconLibraries() {
+        val content = versionCatalogFile.readText()
+        val bannedPatterns = listOf(
+            Regex("""(?i)com\.google\.dagger|androidx\.hilt|hilt-android"""),
+            Regex("""(?i)io\.insert-koin|koin-"""),
+            Regex("""(?i)dev\.zacsweers\.metro"""),
+            Regex("""(?i)material-icons-extended"""),
+        )
+
+        val hits = bannedPatterns.mapNotNull { pattern ->
+            pattern.find(content)?.value
+        }
+
+        assertTrue(
+            "Banned libraries found in gradle/libs.versions.toml: $hits",
+            hits.isEmpty(),
+        )
+    }
+
+    private fun kotlinFilesIn(dir: File): List<File> =
+        if (!dir.exists()) {
+            emptyList()
+        } else {
+            dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        }
+
+    private fun File.imports(): List<String> =
+        readLines()
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("import ") }
+            .map { it.removePrefix("import ").substringBefore(" as ").trim() }
+            .toList()
+
+    private fun locateRepoRoot(): File {
+        var current = File(checkNotNull(System.getProperty("user.dir"))).canonicalFile
+        repeat(4) {
+            if (current.resolve("settings.gradle.kts").exists()) {
+                return current
+            }
+            current = current.parentFile ?: return@repeat
+        }
+        error("Unable to locate repository root containing settings.gradle.kts")
+    }
+}
