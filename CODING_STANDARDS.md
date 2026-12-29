@@ -7,7 +7,9 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Model transient `Snackbar` prompts and persistent errors inside immutable `UiState` with a unique `id` and explicit `onMessageShown(id)` consumption.
 - Trigger `SnackbarHostState.showSnackbar` from `LaunchedEffect(message?.id)` rather than fire-and-forget `scope.launch` inside click handlers or `SharedFlow(replay = 0)`.
 - When hiding a top-level `SnackbarHost` on secondary routes, gate top-level snackbar `LaunchedEffect`s on route visibility and forward cross-screen `ViewModel` messages to the active mounted `SnackbarHost` so `showSnackbar` never suspends on an unmounted host.
+- When an action triggered inside an open `ModalBottomSheet` keeps the sheet open on failure or offline interception, render feedback inline in the sheet state rather than emitting a `Scaffold` `Snackbar` (which displays behind the sheet's dialog window).
 - Inside `ViewModel` submit actions that rely on state sanitized by `combine` (such as a selected `Folder` ID validated against live folders), read from `uiState.value` rather than raw `localState.value` so concurrent deletions cannot wedge submission.
+- When deriving an open modal or sheet's `UiState` inside `combine` from live repository flows, validate the entity's precondition (such as `status == FeedStatus.FAILING`) in addition to existence so concurrent background updates dismiss stale sheets automatically.
 - Return structured `sealed interface` results for expected domain failures; keep user-facing Chinese copy in `strings.xml` and map errors in the UI layer.
 
 ## Compose Accessibility, TalkBack & Image Fallbacks
@@ -28,6 +30,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 
 - Keep independent per-tab `NavBackStack` instances with `rememberDecoratedNavEntries` (`rememberSaveableStateHolderNavEntryDecorator` + `rememberViewModelStoreNavEntryDecorator`) so switching top-level tabs preserves UI state and `ViewModelStore`s rather than clearing the stack.
 - Guard `NavBackStack.add(target)` with `backStack.lastOrNull() != target` so rapid double-taps cannot push duplicate `NavKey` entries.
+- Consume one-shot UI triggers (such as scroll-to-section or focus requests) via an explicit callback once handled; leaving a non-zero trigger key in parent state replays its `LaunchedEffect` every time `NavDisplay` re-enters the destination and overwrites saved scroll state.
 - Cross-feature navigation passes through `@Serializable` `NavKey` destinations in `navigation/`.
 
 ## Coroutines, Concurrency & Text Safety
