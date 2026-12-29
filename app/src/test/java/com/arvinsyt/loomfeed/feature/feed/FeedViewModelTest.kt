@@ -1,18 +1,23 @@
 package com.arvinsyt.loomfeed.feature.feed
 
 import androidx.paging.PagingData
+import androidx.paging.testing.asSnapshot
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDiscoveryResult
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.testing.FakeClock
+import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
+import com.arvinsyt.loomfeed.testing.TestAppContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -249,6 +255,251 @@ class FeedViewModelTest {
         collector.cancel()
     }
 
+    @Test
+    fun swipeMarkReadInUnreadView_removesImmediatelyEmitsUndoAndRestoresUnreadOnUndo() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val clock = FakeClock(Instant.ofEpochMilli(10_000L))
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(clock = clock, feedLocalDataSource = localDataSource)
+
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://example.com/rss.xml", remoteTitle = "织物周刊", createdAtEpochMillis = 1_000L),
+        )
+        val ids = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedId, title = "文章一", fetchedAt = 2_000L, effectiveDate = 2_000L),
+                sampleArticle(feedId = feedId, title = "文章二", fetchedAt = 1_000L, effectiveDate = 1_000L),
+            ),
+        )
+
+        val viewModel = FeedViewModel(container.feedRepository, clock)
+        val collector = backgroundScope.launch { viewModel.uiState.collect {} }
+
+        val initialItems = viewModel.articles.asSnapshot()
+        assertEquals(listOf("文章一", "文章二"), initialItems.map { it.title })
+
+        viewModel.onSwipeToggleRead(initialItems.first())
+        val afterSwipe = localDataSource.snapshotArticles().single { it.id == ids[0] }
+        assertTrue(afterSwipe.isRead)
+        assertEquals(10_000L, afterSwipe.readAtEpochMillis)
+        assertEquals(1, viewModel.uiState.value.unreadCount)
+
+        val afterSwipeItems = viewModel.articles.asSnapshot()
+        assertEquals(listOf("文章二"), afterSwipeItems.map { it.title })
+
+        val message = viewModel.uiState.value.pendingMessage
+        assertTrue("Expected MarkedReadWithUndo, got $message", message is FeedSnackbarMessage.MarkedReadWithUndo)
+        val undoMsg = message as FeedSnackbarMessage.MarkedReadWithUndo
+        assertEquals(ids[0], undoMsg.articleId)
+
+        clock.advanceByMillis(500L)
+        viewModel.onUndoMarkAsRead(undoMsg.articleId, undoMsg.id)
+
+        val afterUndo = localDataSource.snapshotArticles().single { it.id == ids[0] }
+        assertFalse(afterUndo.isRead)
+        assertNull(afterUndo.readAtEpochMillis)
+        assertEquals(2, viewModel.uiState.value.unreadCount)
+        assertNull(viewModel.uiState.value.pendingMessage)
+
+        val restoredItems = viewModel.articles.asSnapshot()
+        assertEquals(listOf("文章一", "文章二"), restoredItems.map { it.title })
+
+        collector.cancel()
+    }
+
+    @Test
+    fun clickArticleInUnreadView_marksReadAndRetainsInPlaceUntilFilterSwitch() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val clock = FakeClock(Instant.ofEpochMilli(20_000L))
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(clock = clock, feedLocalDataSource = localDataSource)
+
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://example.com/rss.xml", remoteTitle = "织物周刊", createdAtEpochMillis = 1_000L),
+        )
+        val ids = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedId, title = "第一篇", fetchedAt = 3_000L, effectiveDate = 3_000L),
+                sampleArticle(feedId = feedId, title = "点开这篇", fetchedAt = 2_000L, effectiveDate = 2_000L),
+                sampleArticle(feedId = feedId, title = "第三篇", fetchedAt = 1_000L, effectiveDate = 1_000L),
+            ),
+        )
+
+        val viewModel = FeedViewModel(container.feedRepository, clock)
+        val collector = backgroundScope.launch { viewModel.uiState.collect {} }
+
+        val initialItems = viewModel.articles.asSnapshot()
+        viewModel.onArticleClick(initialItems[1])
+
+        val clickedStored = localDataSource.snapshotArticles().single { it.id == ids[1] }
+        assertTrue(clickedStored.isRead)
+        assertEquals(20_000L, clickedStored.readAtEpochMillis)
+        assertEquals(2, viewModel.uiState.value.unreadCount)
+        assertNull("Opening an article should not emit undo snackbar", viewModel.uiState.value.pendingMessage)
+
+        // Remains in place with Read style in Unread view
+        val retainedItems = viewModel.articles.asSnapshot()
+        assertEquals(listOf("第一篇", "点开这篇", "第三篇"), retainedItems.map { it.title })
+        assertTrue(retainedItems[1].isRead)
+
+        // Switching to ALL and back to UNREAD ends the retention session
+        viewModel.selectFilter(FeedFilter.ALL)
+        viewModel.selectFilter(FeedFilter.UNREAD)
+        val afterSwitchItems = viewModel.articles.asSnapshot()
+        assertEquals(listOf("第一篇", "第三篇"), afterSwitchItems.map { it.title })
+
+        collector.cancel()
+    }
+
+    @Test
+    fun swipeStarAndLongPressMenu_keepReadAndStarredIndependent() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val clock = FakeClock(Instant.ofEpochMilli(30_000L))
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(clock = clock, feedLocalDataSource = localDataSource)
+
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://example.com/rss.xml", remoteTitle = "织物周刊", createdAtEpochMillis = 1_000L),
+        )
+        val articleId = localDataSource.insertArticles(
+            listOf(sampleArticle(feedId = feedId, title = "独立状态文章", fetchedAt = 1_000L, effectiveDate = 1_000L)),
+        ).single()
+
+        val viewModel = FeedViewModel(container.feedRepository, clock)
+        val collector = backgroundScope.launch { viewModel.uiState.collect {} }
+
+        val item = viewModel.articles.asSnapshot().single()
+        viewModel.onSwipeToggleStarred(item)
+
+        var stored = localDataSource.snapshotArticles().single { it.id == articleId }
+        assertTrue(stored.isStarred)
+        assertEquals(30_000L, stored.starredAtEpochMillis)
+        assertFalse(stored.isRead)
+        assertNull(stored.readAtEpochMillis)
+
+        // Open long-press context menu and unstar
+        val starredItem = viewModel.articles.asSnapshot().single()
+        viewModel.onArticleLongPress(starredItem)
+        assertEquals(starredItem, viewModel.uiState.value.contextMenuArticle)
+
+        clock.advanceByMillis(1_000L)
+        viewModel.onContextToggleStarred()
+        assertNull(viewModel.uiState.value.contextMenuArticle)
+
+        stored = localDataSource.snapshotArticles().single { it.id == articleId }
+        assertFalse(stored.isStarred)
+        assertNull(stored.starredAtEpochMillis)
+        assertFalse(stored.isRead)
+        assertNull(stored.readAtEpochMillis)
+
+        // Open long-press menu and mark Read -> emits undo snackbar in Unread view
+        val unstarredItem = viewModel.articles.asSnapshot().single()
+        viewModel.onArticleLongPress(unstarredItem)
+        viewModel.onContextToggleRead()
+        assertNull(viewModel.uiState.value.contextMenuArticle)
+        assertTrue(viewModel.uiState.value.pendingMessage is FeedSnackbarMessage.MarkedReadWithUndo)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun markAllAsRead_capturesCutoffBeforeConcurrentSyncAndPreservesStarredAndNewArrivals() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val clock = FakeClock(Instant.ofEpochMilli(40_000L))
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(clock = clock, feedLocalDataSource = localDataSource)
+
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://example.com/rss.xml", remoteTitle = "织物周刊", createdAtEpochMillis = 1_000L),
+        )
+        val existingIds = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(
+                    feedId = feedId,
+                    title = "旧未读已收藏",
+                    fetchedAt = 39_000L,
+                    effectiveDate = 39_000L,
+                    isStarred = true,
+                    starredAt = 35_000L,
+                ),
+                sampleArticle(
+                    feedId = feedId,
+                    title = "截点整点未读",
+                    fetchedAt = 40_000L,
+                    effectiveDate = 40_000L,
+                ),
+            ),
+        )
+
+        val viewModel = FeedViewModel(container.feedRepository, clock)
+        val collector = backgroundScope.launch { viewModel.uiState.collect {} }
+        runCurrent()
+
+        viewModel.openMarkAllAsReadDialog()
+        val dialog = viewModel.uiState.value.markAllAsReadDialog
+        assertEquals(MarkAllAsReadScope.All, dialog?.scope)
+        assertEquals(40_000L, dialog?.cutoffEpochMillis)
+        assertEquals(2, dialog?.unreadCountSnapshot)
+
+        // Concurrent sync delivers a new article AFTER dialog opened
+        clock.advanceByMillis(500L)
+        val concurrentId = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(
+                    feedId = feedId,
+                    title = "并发新到未读",
+                    fetchedAt = 40_500L,
+                    effectiveDate = 40_500L,
+                ),
+            ),
+        ).single()
+
+        clock.advanceByMillis(500L) // clock = 41_000L
+        viewModel.confirmMarkAllAsRead()
+        assertNull(viewModel.uiState.value.markAllAsReadDialog)
+
+        val byId = localDataSource.snapshotArticles().associateBy { it.id }
+        assertTrue(byId.getValue(existingIds[0]).isRead)
+        assertEquals(41_000L, byId.getValue(existingIds[0]).readAtEpochMillis)
+        assertTrue(byId.getValue(existingIds[0]).isStarred)
+        assertEquals(35_000L, byId.getValue(existingIds[0]).starredAtEpochMillis)
+
+        assertTrue(byId.getValue(existingIds[1]).isRead)
+        assertEquals(41_000L, byId.getValue(existingIds[1]).readAtEpochMillis)
+
+        assertFalse("Article fetched after cutoff must remain unread", byId.getValue(concurrentId).isRead)
+        assertNull(byId.getValue(concurrentId).readAtEpochMillis)
+        assertEquals(1, viewModel.uiState.value.unreadCount)
+
+        collector.cancel()
+    }
+
+    private fun sampleArticle(
+        feedId: Long,
+        title: String,
+        fetchedAt: Long,
+        effectiveDate: Long,
+        isRead: Boolean = false,
+        readAt: Long? = null,
+        isStarred: Boolean = false,
+        starredAt: Long? = null,
+    ): Article = Article(
+        feedId = feedId,
+        remoteId = "guid-$title",
+        canonicalLink = "https://example.com/$title",
+        contentFingerprint = "fp-$title",
+        title = title,
+        summary = "摘要-$title",
+        bodyHtml = "<p>$title</p>",
+        bodyPlainText = title,
+        fetchedAtEpochMillis = fetchedAt,
+        effectiveDateEpochMillis = effectiveDate,
+        isRead = isRead,
+        readAtEpochMillis = readAt,
+        isStarred = isStarred,
+        starredAtEpochMillis = starredAt,
+    )
+
     private class FakeFeedRepository(
         unreadCount: Int = 0,
         totalCount: Int = 0,
@@ -266,7 +517,10 @@ class FeedViewModelTest {
         var lastSubscribedCandidates: List<DiscoveredFeedCandidate> = emptyList()
             private set
 
-        override fun observePagedArticles(filter: FeedFilter): Flow<PagingData<ArticleListItem>> = emptyFlow()
+        override fun observePagedArticles(
+            filter: FeedFilter,
+            retainedReadArticleIds: StateFlow<Set<Long>>,
+        ): Flow<PagingData<ArticleListItem>> = emptyFlow()
 
         override fun observeUnreadCount(): Flow<Int> = unreadFlow
 
@@ -288,5 +542,11 @@ class FeedViewModelTest {
         override suspend fun syncAllFeeds(): SyncBatchResult = syncAllResult
 
         override suspend fun syncFeed(feedId: Long): SyncSingleResult = SyncSingleResult.NotFound(feedId)
+
+        override suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean = true
+
+        override suspend fun setArticleStarredStatus(articleId: Long, isStarred: Boolean): Boolean = true
+
+        override suspend fun markAllAsRead(scope: MarkAllAsReadScope, cutoffEpochMillis: Long): Int = 0
     }
 }

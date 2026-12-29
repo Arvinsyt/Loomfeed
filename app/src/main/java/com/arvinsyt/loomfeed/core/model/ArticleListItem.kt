@@ -5,6 +5,7 @@ data class ArticleListItem(
     val feedId: Long?,
     val feedDisplayTitle: String,
     val feedFaviconUrl: String?,
+    val canonicalLink: String? = null,
     val title: String,
     val summary: String,
     val coverImageUrl: String?,

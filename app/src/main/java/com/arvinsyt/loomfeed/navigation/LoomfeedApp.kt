@@ -17,8 +17,10 @@ import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
@@ -51,11 +54,17 @@ import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
+import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
+import com.arvinsyt.loomfeed.core.ui.MarkAllAsReadDialog
+import com.arvinsyt.loomfeed.core.ui.openArticleInBrowser
+import com.arvinsyt.loomfeed.core.ui.shareArticle
 import com.arvinsyt.loomfeed.di.LoomfeedApplication
 import com.arvinsyt.loomfeed.di.loomfeedViewModelFactory
 import com.arvinsyt.loomfeed.feature.feed.FeedScreen
+import com.arvinsyt.loomfeed.feature.feed.FeedSnackbarMessage
 import com.arvinsyt.loomfeed.feature.feed.FeedUiState
 import com.arvinsyt.loomfeed.feature.feed.FeedViewModel
+import com.arvinsyt.loomfeed.feature.feed.formatFeedSnackbarActionLabel
 import com.arvinsyt.loomfeed.feature.feed.formatFeedSnackbarMessage
 import com.arvinsyt.loomfeed.feature.starred.StarredScreen
 import com.arvinsyt.loomfeed.feature.subscriptions.SubscriptionsScreen
@@ -103,6 +112,7 @@ fun LoomfeedApp(
     )
     val feedUiState by feedViewModel.uiState.collectAsStateWithLifecycle()
     val feedArticles = feedViewModel.articles.collectAsLazyPagingItems()
+    val customTabToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
 
     LoomfeedAppContent(
         feedUiState = feedUiState,
@@ -117,7 +127,27 @@ fun LoomfeedApp(
         onToggleDiscoveredCandidate = feedViewModel::toggleDiscoveredCandidate,
         onSubscribeSelectedFeeds = feedViewModel::subscribeSelectedFeeds,
         onImportOpmlClick = feedViewModel::onImportOpmlClick,
-        onArticleClick = {},
+        onArticleClick = feedViewModel::onArticleClick,
+        onArticleLongPress = feedViewModel::onArticleLongPress,
+        onSwipeToggleRead = feedViewModel::onSwipeToggleRead,
+        onSwipeToggleStarred = feedViewModel::onSwipeToggleStarred,
+        onUndoMarkAsRead = feedViewModel::onUndoMarkAsRead,
+        onContextToggleRead = feedViewModel::onContextToggleRead,
+        onContextToggleStarred = feedViewModel::onContextToggleStarred,
+        onDismissArticleContextMenu = feedViewModel::dismissArticleContextMenu,
+        onShareArticle = { article ->
+            feedViewModel.dismissArticleContextMenu()
+            shareArticle(context, article.title, article.canonicalLink)
+        },
+        onOpenOriginalArticle = { article ->
+            feedViewModel.dismissArticleContextMenu()
+            article.canonicalLink?.let { url ->
+                openArticleInBrowser(context, url, customTabToolbarColor)
+            }
+        },
+        onOpenMarkAllAsRead = { feedViewModel.openMarkAllAsReadDialog() },
+        onConfirmMarkAllAsRead = feedViewModel::confirmMarkAllAsRead,
+        onDismissMarkAllAsRead = feedViewModel::dismissMarkAllAsReadDialog,
         onMessageShown = feedViewModel::onMessageShown,
         modifier = modifier,
     )
@@ -138,9 +168,21 @@ internal fun LoomfeedAppContent(
     onToggleDiscoveredCandidate: (String) -> Unit,
     onSubscribeSelectedFeeds: () -> Unit,
     onImportOpmlClick: () -> Unit,
-    onArticleClick: (Long) -> Unit,
+    onArticleClick: (ArticleListItem) -> Unit,
     onMessageShown: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onArticleLongPress: (ArticleListItem) -> Unit = {},
+    onSwipeToggleRead: (ArticleListItem) -> Unit = {},
+    onSwipeToggleStarred: (ArticleListItem) -> Unit = {},
+    onUndoMarkAsRead: (Long, Long) -> Unit = { _, _ -> },
+    onContextToggleRead: () -> Unit = {},
+    onContextToggleStarred: () -> Unit = {},
+    onDismissArticleContextMenu: () -> Unit = {},
+    onShareArticle: (ArticleListItem) -> Unit = {},
+    onOpenOriginalArticle: (ArticleListItem) -> Unit = {},
+    onOpenMarkAllAsRead: () -> Unit = {},
+    onConfirmMarkAllAsRead: () -> Unit = {},
+    onDismissMarkAllAsRead: () -> Unit = {},
 ) {
     var currentTab by rememberSaveable { mutableStateOf(TopLevelTab.FEED) }
     val feedBackStack = rememberNavBackStack(LoomfeedDestination.Feed)
@@ -161,11 +203,23 @@ internal fun LoomfeedAppContent(
     val snackbarHostState = remember { SnackbarHostState() }
     val pendingMessage = feedUiState.pendingMessage
     val pendingMessageText = pendingMessage?.let { formatFeedSnackbarMessage(it) }
+    val pendingActionLabel = pendingMessage?.let { formatFeedSnackbarActionLabel(it) }
     LaunchedEffect(pendingMessage?.id) {
         if (pendingMessage != null && pendingMessageText != null) {
             snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(pendingMessageText)
-            onMessageShown(pendingMessage.id)
+            val result = snackbarHostState.showSnackbar(
+                message = pendingMessageText,
+                actionLabel = pendingActionLabel,
+                duration = SnackbarDuration.Short,
+            )
+            if (
+                result == SnackbarResult.ActionPerformed &&
+                pendingMessage is FeedSnackbarMessage.MarkedReadWithUndo
+            ) {
+                onUndoMarkAsRead(pendingMessage.articleId, pendingMessage.id)
+            } else {
+                onMessageShown(pendingMessage.id)
+            }
         }
     }
 
@@ -184,6 +238,9 @@ internal fun LoomfeedAppContent(
                 onAddFeedClick = onOpenAddFeedSheet,
                 onImportOpmlClick = onImportOpmlClick,
                 onArticleClick = onArticleClick,
+                onArticleLongPress = onArticleLongPress,
+                onSwipeToggleRead = onSwipeToggleRead,
+                onSwipeToggleStarred = onSwipeToggleStarred,
             )
         }
         entry<LoomfeedDestination.Starred> {
@@ -228,6 +285,17 @@ internal fun LoomfeedAppContent(
                     Text(text = stringResource(currentTab.labelRes))
                 },
                 actions = {
+                    if (currentTab == TopLevelTab.FEED && feedUiState.hasActiveFeeds) {
+                        IconButton(
+                            onClick = onOpenMarkAllAsRead,
+                            enabled = feedUiState.unreadCount > 0,
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_done_all),
+                                contentDescription = stringResource(R.string.cd_mark_all_as_read),
+                            )
+                        }
+                    }
                     if (currentTab == TopLevelTab.FEED || currentTab == TopLevelTab.SUBSCRIPTIONS) {
                         IconButton(onClick = onOpenAddFeedSheet) {
                             Icon(
@@ -322,6 +390,27 @@ internal fun LoomfeedAppContent(
             onToggleCandidate = onToggleDiscoveredCandidate,
             onSubscribeSelected = onSubscribeSelectedFeeds,
             onDismissRequest = onDismissAddFeedSheet,
+        )
+    }
+
+    val contextMenuArticle = feedUiState.contextMenuArticle
+    if (contextMenuArticle != null) {
+        ArticleContextMenuSheet(
+            article = contextMenuArticle,
+            onToggleRead = onContextToggleRead,
+            onToggleStarred = onContextToggleStarred,
+            onShare = { onShareArticle(contextMenuArticle) },
+            onOpenOriginal = { onOpenOriginalArticle(contextMenuArticle) },
+            onDismissRequest = onDismissArticleContextMenu,
+        )
+    }
+
+    val markAllDialog = feedUiState.markAllAsReadDialog
+    if (markAllDialog != null) {
+        MarkAllAsReadDialog(
+            unreadCount = markAllDialog.unreadCountSnapshot,
+            onConfirm = onConfirmMarkAllAsRead,
+            onDismissRequest = onDismissMarkAllAsRead,
         )
     }
 }

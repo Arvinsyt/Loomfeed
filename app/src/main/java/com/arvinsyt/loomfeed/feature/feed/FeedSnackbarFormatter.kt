@@ -36,4 +36,13 @@ fun formatFeedSnackbarMessage(message: FeedSnackbarMessage): String = when (mess
 
     is FeedSnackbarMessage.ImportOpmlComingSoon ->
         stringResource(R.string.placeholder_import_opml_hint)
+
+    is FeedSnackbarMessage.MarkedReadWithUndo ->
+        stringResource(R.string.snackbar_marked_read)
+}
+
+@Composable
+fun formatFeedSnackbarActionLabel(message: FeedSnackbarMessage): String? = when (message) {
+    is FeedSnackbarMessage.MarkedReadWithUndo -> stringResource(R.string.action_undo)
+    else -> null
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -33,7 +34,7 @@ import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedEmptyState
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
-import com.arvinsyt.loomfeed.core.ui.ArticleCard
+import com.arvinsyt.loomfeed.core.ui.SwipeableArticleCard
 import com.arvinsyt.loomfeed.core.ui.ZeroSubscriptionsEmptyState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -46,7 +47,10 @@ fun FeedScreen(
     onManualSync: () -> Unit,
     onAddFeedClick: () -> Unit,
     onImportOpmlClick: () -> Unit,
-    onArticleClick: (Long) -> Unit,
+    onArticleClick: (ArticleListItem) -> Unit,
+    onArticleLongPress: (ArticleListItem) -> Unit,
+    onSwipeToggleRead: (ArticleListItem) -> Unit,
+    onSwipeToggleStarred: (ArticleListItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!uiState.isInitialLoadComplete) {
@@ -107,7 +111,10 @@ fun FeedScreen(
                     )
                 }
             } else {
+                val listState = rememberLazyListState()
+                val motionScheme = MaterialTheme.motionScheme
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -117,10 +124,19 @@ fun FeedScreen(
                         key = articles.itemKey { it.id },
                     ) { index ->
                         val article = articles[index] ?: return@items
-                        ArticleCard(
+                        SwipeableArticleCard(
                             article = article,
                             nowEpochMillis = nowEpochMillis,
-                            onClick = { onArticleClick(article.id) },
+                            isListScrolling = { listState.isScrollInProgress },
+                            onClick = { onArticleClick(article) },
+                            onLongClick = { onArticleLongPress(article) },
+                            onSwipeToggleRead = { onSwipeToggleRead(article) },
+                            onSwipeToggleStarred = { onSwipeToggleStarred(article) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = motionScheme.fastEffectsSpec(),
+                                placementSpec = motionScheme.defaultSpatialSpec(),
+                                fadeOutSpec = motionScheme.fastEffectsSpec(),
+                            ),
                         )
                     }
                 }

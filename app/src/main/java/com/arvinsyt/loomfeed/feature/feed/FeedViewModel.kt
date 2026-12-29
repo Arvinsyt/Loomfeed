@@ -11,6 +11,7 @@ import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.FeedDiscoveryResult
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
 import com.arvinsyt.loomfeed.core.ui.AddFeedCandidateItem
@@ -69,7 +70,20 @@ sealed interface FeedSnackbarMessage {
     data class ImportOpmlComingSoon(
         override val id: Long,
     ) : FeedSnackbarMessage
+
+    @Immutable
+    data class MarkedReadWithUndo(
+        override val id: Long,
+        val articleId: Long,
+    ) : FeedSnackbarMessage
 }
+
+@Immutable
+data class MarkAllAsReadDialogState(
+    val scope: MarkAllAsReadScope,
+    val cutoffEpochMillis: Long,
+    val unreadCountSnapshot: Int,
+)
 
 @Immutable
 data class FeedUiState(
@@ -80,6 +94,8 @@ data class FeedUiState(
     val activeFeedCount: Int = 0,
     val isSyncing: Boolean = false,
     val addFeedSheet: AddFeedSheetState = AddFeedSheetState(),
+    val contextMenuArticle: ArticleListItem? = null,
+    val markAllAsReadDialog: MarkAllAsReadDialogState? = null,
     val pendingMessage: FeedSnackbarMessage? = null,
 ) {
     val hasActiveFeeds: Boolean
@@ -90,6 +106,8 @@ private data class LocalFeedInteractionState(
     val selectedFilter: FeedFilter = FeedFilter.UNREAD,
     val isSyncing: Boolean = false,
     val addFeedSheet: AddFeedSheetState = AddFeedSheetState(),
+    val contextMenuArticle: ArticleListItem? = null,
+    val markAllAsReadDialog: MarkAllAsReadDialogState? = null,
     val pendingMessage: FeedSnackbarMessage? = null,
 )
 
@@ -101,11 +119,14 @@ class FeedViewModel(
 
     private var nextMessageId = 0L
     private val localState = MutableStateFlow(LocalFeedInteractionState())
+    private val retainedReadArticleIds = MutableStateFlow<Set<Long>>(emptySet())
 
     val articles: Flow<PagingData<ArticleListItem>> = localState
         .map { it.selectedFilter }
         .distinctUntilChanged()
-        .flatMapLatest { filter -> feedRepository.observePagedArticles(filter) }
+        .flatMapLatest { filter ->
+            feedRepository.observePagedArticles(filter, retainedReadArticleIds)
+        }
         .cachedIn(viewModelScope)
 
     val uiState: StateFlow<FeedUiState> = combine(
@@ -122,6 +143,8 @@ class FeedViewModel(
             activeFeedCount = activeFeedCount,
             isSyncing = local.isSyncing,
             addFeedSheet = local.addFeedSheet,
+            contextMenuArticle = local.contextMenuArticle,
+            markAllAsReadDialog = local.markAllAsReadDialog,
             pendingMessage = local.pendingMessage,
         )
     }.stateIn(
@@ -131,7 +154,112 @@ class FeedViewModel(
     )
 
     fun selectFilter(filter: FeedFilter) {
-        localState.update { it.copy(selectedFilter = filter) }
+        if (localState.value.selectedFilter != filter) {
+            retainedReadArticleIds.value = emptySet()
+            localState.update { it.copy(selectedFilter = filter) }
+        }
+    }
+
+    fun onArticleClick(article: ArticleListItem) {
+        if (article.isRead) return
+        if (localState.value.selectedFilter == FeedFilter.UNREAD) {
+            retainedReadArticleIds.update { it + article.id }
+        }
+        viewModelScope.launch {
+            feedRepository.setArticleReadStatus(article.id, isRead = true)
+        }
+    }
+
+    fun onSwipeToggleRead(article: ArticleListItem) {
+        toggleReadStatus(article)
+    }
+
+    fun onSwipeToggleStarred(article: ArticleListItem) {
+        toggleStarredStatus(article)
+    }
+
+    fun onUndoMarkAsRead(articleId: Long, messageId: Long) {
+        onMessageShown(messageId)
+        retainedReadArticleIds.update { it - articleId }
+        viewModelScope.launch {
+            feedRepository.setArticleReadStatus(articleId, isRead = false)
+        }
+    }
+
+    fun onArticleLongPress(article: ArticleListItem) {
+        localState.update { it.copy(contextMenuArticle = article) }
+    }
+
+    fun dismissArticleContextMenu() {
+        localState.update { it.copy(contextMenuArticle = null) }
+    }
+
+    fun onContextToggleRead() {
+        val article = localState.value.contextMenuArticle ?: return
+        dismissArticleContextMenu()
+        toggleReadStatus(article)
+    }
+
+    fun onContextToggleStarred() {
+        val article = localState.value.contextMenuArticle ?: return
+        dismissArticleContextMenu()
+        toggleStarredStatus(article)
+    }
+
+    fun openMarkAllAsReadDialog(scope: MarkAllAsReadScope = MarkAllAsReadScope.All) {
+        val unreadSnapshot = uiState.value.unreadCount
+        if (unreadSnapshot <= 0 && scope == MarkAllAsReadScope.All) return
+        val cutoffEpochMillis = clock.now().toEpochMilli()
+        localState.update {
+            it.copy(
+                markAllAsReadDialog = MarkAllAsReadDialogState(
+                    scope = scope,
+                    cutoffEpochMillis = cutoffEpochMillis,
+                    unreadCountSnapshot = unreadSnapshot,
+                ),
+            )
+        }
+    }
+
+    fun dismissMarkAllAsReadDialog() {
+        localState.update { it.copy(markAllAsReadDialog = null) }
+    }
+
+    fun confirmMarkAllAsRead() {
+        val dialog = localState.value.markAllAsReadDialog ?: return
+        localState.update { it.copy(markAllAsReadDialog = null) }
+        retainedReadArticleIds.value = emptySet()
+        viewModelScope.launch {
+            feedRepository.markAllAsRead(
+                scope = dialog.scope,
+                cutoffEpochMillis = dialog.cutoffEpochMillis,
+            )
+        }
+    }
+
+    private fun toggleReadStatus(article: ArticleListItem) {
+        val targetRead = !article.isRead
+        retainedReadArticleIds.update { it - article.id }
+        viewModelScope.launch {
+            val updated = feedRepository.setArticleReadStatus(article.id, isRead = targetRead)
+            if (updated && targetRead && localState.value.selectedFilter == FeedFilter.UNREAD) {
+                localState.update {
+                    it.copy(
+                        pendingMessage = FeedSnackbarMessage.MarkedReadWithUndo(
+                            id = nextMessageId(),
+                            articleId = article.id,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun toggleStarredStatus(article: ArticleListItem) {
+        val targetStarred = !article.isStarred
+        viewModelScope.launch {
+            feedRepository.setArticleStarredStatus(article.id, isStarred = targetStarred)
+        }
     }
 
     fun onManualSync() {
@@ -147,6 +275,7 @@ class FeedViewModel(
                     }
 
                     is SyncBatchResult.Completed -> {
+                        retainedReadArticleIds.value = emptySet()
                         val elapsedMs = (clock.now().toEpochMilli() - startedAtMs).coerceAtLeast(0L)
                         val remainingMs = MIN_SYNC_INDICATOR_MILLIS - elapsedMs
                         if (remainingMs > 0L) {

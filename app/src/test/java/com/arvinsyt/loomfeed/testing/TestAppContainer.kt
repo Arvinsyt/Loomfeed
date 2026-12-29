@@ -83,6 +83,7 @@ class TestAppContainer(
             localDataSource = feedLocalDataSource,
             syncCoordinator = syncCoordinator,
             discoveryCoordinator = feedDiscoveryCoordinator,
+            clock = clock,
         )
     }
 }

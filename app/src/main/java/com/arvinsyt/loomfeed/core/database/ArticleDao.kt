@@ -17,6 +17,8 @@ data class ArticleCardRow(
     val feedDisplayTitle: String,
     @ColumnInfo(name = "feed_favicon_url")
     val feedFaviconUrl: String?,
+    @ColumnInfo(name = "canonical_link")
+    val canonicalLink: String?,
     @ColumnInfo(name = "title")
     val title: String,
     @ColumnInfo(name = "summary")
@@ -107,6 +109,7 @@ interface ArticleDao {
             a.feed_id AS feed_id,
             COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
             f.favicon_url AS feed_favicon_url,
+            a.canonical_link AS canonical_link,
             a.title AS title,
             a.summary AS summary,
             a.cover_image_url AS cover_image_url,
@@ -128,6 +131,29 @@ interface ArticleDao {
             a.feed_id AS feed_id,
             COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
             f.favicon_url AS feed_favicon_url,
+            a.canonical_link AS canonical_link,
+            a.title AS title,
+            a.summary AS summary,
+            a.cover_image_url AS cover_image_url,
+            a.effective_date AS effective_date,
+            a.is_read AS is_read,
+            a.is_starred AS is_starred
+        FROM articles a
+        LEFT JOIN feeds f ON a.feed_id = f.id
+        WHERE a.is_read = 0 OR a.id IN (:retainedArticleIds)
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingUnreadArticlesWithRetained(retainedArticleIds: List<Long>): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        SELECT
+            a.id AS id,
+            a.feed_id AS feed_id,
+            COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
+            f.favicon_url AS feed_favicon_url,
+            a.canonical_link AS canonical_link,
             a.title AS title,
             a.summary AS summary,
             a.cover_image_url AS cover_image_url,
@@ -140,6 +166,80 @@ interface ArticleDao {
         """,
     )
     fun pagingAllArticles(): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        UPDATE articles
+        SET is_read = :isRead,
+            read_at = :readAt
+        WHERE id = :articleId
+        """,
+    )
+    suspend fun updateReadStatus(
+        articleId: Long,
+        isRead: Boolean,
+        readAt: Long?,
+    ): Int
+
+    @Query(
+        """
+        UPDATE articles
+        SET is_starred = :isStarred,
+            starred_at = :starredAt
+        WHERE id = :articleId
+        """,
+    )
+    suspend fun updateStarredStatus(
+        articleId: Long,
+        isStarred: Boolean,
+        starredAt: Long?,
+    ): Int
+
+    @Query(
+        """
+        UPDATE articles
+        SET is_read = 1,
+            read_at = :readAt
+        WHERE is_read = 0
+          AND fetched_at <= :cutoffEpochMillis
+        """,
+    )
+    suspend fun markAllUnreadAsRead(
+        cutoffEpochMillis: Long,
+        readAt: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE articles
+        SET is_read = 1,
+            read_at = :readAt
+        WHERE feed_id = :feedId
+          AND is_read = 0
+          AND fetched_at <= :cutoffEpochMillis
+        """,
+    )
+    suspend fun markFeedUnreadAsRead(
+        feedId: Long,
+        cutoffEpochMillis: Long,
+        readAt: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE articles
+        SET is_read = 1,
+            read_at = :readAt
+        WHERE is_read = 0
+          AND fetched_at <= :cutoffEpochMillis
+          AND feed_id IN (SELECT id FROM feeds WHERE folder_id = :folderId)
+        """,
+    )
+    suspend fun markFolderUnreadAsRead(
+        folderId: Long,
+        cutoffEpochMillis: Long,
+        readAt: Long,
+    ): Int
 
     @Query("SELECT COUNT(*) FROM articles WHERE is_read = 0")
     fun observeUnreadCount(): Flow<Int>

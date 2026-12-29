@@ -1,7 +1,7 @@
 package com.arvinsyt.loomfeed.core.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +32,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +50,8 @@ fun ArticleCard(
     nowEpochMillis: Long,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    customActions: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -78,8 +82,15 @@ fun ArticleCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) {},
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .semantics(mergeDescendants = true) {
+                if (customActions.isNotEmpty()) {
+                    this.customActions = customActions
+                }
+            },
         shape = CardShape,
         color = containerColor,
         tonalElevation = 0.dp,

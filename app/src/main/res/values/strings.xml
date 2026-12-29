@@ -21,9 +21,23 @@
     <string name="feed_empty_no_articles_subtitle">下拉即可手动同步订阅源的最新文章</string>
     <string name="action_view_all_articles">查看全部</string>
     <string name="cd_add_feed">添加订阅源</string>
+    <string name="cd_mark_all_as_read">全部标为已读</string>
     <string name="cd_article_starred">已收藏</string>
     <string name="cd_article_unread">未读</string>
     <string name="badge_overflow_99">99+</string>
+
+    <!-- Article card swipe, context menu & Mark All as Read -->
+    <string name="action_mark_read">标为已读</string>
+    <string name="action_mark_unread">标为未读</string>
+    <string name="action_star">收藏</string>
+    <string name="action_unstar">取消收藏</string>
+    <string name="action_share_article">分享</string>
+    <string name="action_open_original">打开原文</string>
+    <string name="action_article_more_actions">更多操作</string>
+    <string name="dialog_mark_all_read_title">全部标为已读</string>
+    <string name="dialog_mark_all_read_message">将把当前 %1$d 篇未读文章标为已读，不会影响已收藏文章。</string>
+    <string name="action_confirm_mark_all_read">全部已读</string>
+    <string name="action_cancel">取消</string>
 
     <!-- Add Feed sheet -->
     <string name="add_feed_sheet_title">添加订阅源</string>
@@ -54,6 +68,8 @@
     <string name="snackbar_feeds_subscribed_batch">已订阅 %1$d 个源，共拉取 %2$d 篇文章</string>
     <string name="snackbar_feeds_subscribed_batch_partial">已订阅 %1$d 个源（拉取 %2$d 篇），另有 %3$d 个失败</string>
     <string name="snackbar_feed_already_subscribed">已订阅过「%1$s」</string>
+    <string name="snackbar_marked_read">已标为已读</string>
+    <string name="action_undo">撤销</string>
 
     <!-- Relative time -->
     <string name="time_just_now">刚刚</string>

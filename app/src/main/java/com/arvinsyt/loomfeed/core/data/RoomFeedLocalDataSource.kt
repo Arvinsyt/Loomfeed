@@ -1,5 +1,6 @@
 package com.arvinsyt.loomfeed.core.data
 
+import androidx.paging.InvalidatingPagingSourceFactory
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -17,8 +18,12 @@ import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.FeedStatus
+import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 class RoomFeedLocalDataSource(
     private val database: LoomfeedDatabase,
@@ -77,22 +82,93 @@ class RoomFeedLocalDataSource(
         )
     }
 
-    override fun observePagedArticles(filter: FeedFilter): Flow<PagingData<ArticleListItem>> =
-        Pager(
-            config = PagingConfig(
-                pageSize = pageSize,
-                prefetchDistance = pageSize / 2,
-                enablePlaceholders = false,
-            ),
-            pagingSourceFactory = {
-                when (filter) {
-                    FeedFilter.UNREAD -> articleDao.pagingUnreadArticles()
-                    FeedFilter.ALL -> articleDao.pagingAllArticles()
+    override suspend fun setArticleReadStatus(
+        articleId: Long,
+        isRead: Boolean,
+        readAtEpochMillis: Long?,
+    ): Boolean = articleDao.updateReadStatus(
+        articleId = articleId,
+        isRead = isRead,
+        readAt = readAtEpochMillis,
+    ) > 0
+
+    override suspend fun setArticleStarredStatus(
+        articleId: Long,
+        isStarred: Boolean,
+        starredAtEpochMillis: Long?,
+    ): Boolean = articleDao.updateStarredStatus(
+        articleId = articleId,
+        isStarred = isStarred,
+        starredAt = starredAtEpochMillis,
+    ) > 0
+
+    override suspend fun markAllAsRead(
+        scope: MarkAllAsReadScope,
+        cutoffEpochMillis: Long,
+        readAtEpochMillis: Long,
+    ): Int = when (scope) {
+        MarkAllAsReadScope.All -> articleDao.markAllUnreadAsRead(
+            cutoffEpochMillis = cutoffEpochMillis,
+            readAt = readAtEpochMillis,
+        )
+
+        is MarkAllAsReadScope.Folder -> articleDao.markFolderUnreadAsRead(
+            folderId = scope.folderId,
+            cutoffEpochMillis = cutoffEpochMillis,
+            readAt = readAtEpochMillis,
+        )
+
+        is MarkAllAsReadScope.Feed -> articleDao.markFeedUnreadAsRead(
+            feedId = scope.feedId,
+            cutoffEpochMillis = cutoffEpochMillis,
+            readAt = readAtEpochMillis,
+        )
+    }
+
+    override fun observePagedArticles(
+        filter: FeedFilter,
+        retainedReadArticleIds: StateFlow<Set<Long>>,
+    ): Flow<PagingData<ArticleListItem>> {
+        val pagingSourceFactory = InvalidatingPagingSourceFactory {
+            when (filter) {
+                FeedFilter.UNREAD -> {
+                    val retained = retainedReadArticleIds.value
+                    if (retained.isEmpty()) {
+                        articleDao.pagingUnreadArticles()
+                    } else {
+                        articleDao.pagingUnreadArticlesWithRetained(retained.toList())
+                    }
                 }
-            },
-        ).flow.map { pagingData ->
-            pagingData.map { row -> row.toDomain() }
+
+                FeedFilter.ALL -> articleDao.pagingAllArticles()
+            }
         }
+        return channelFlow {
+            val invalidator = if (filter == FeedFilter.UNREAD) {
+                launch {
+                    retainedReadArticleIds.drop(1).collect {
+                        pagingSourceFactory.invalidate()
+                    }
+                }
+            } else {
+                null
+            }
+            try {
+                Pager(
+                    config = PagingConfig(
+                        pageSize = pageSize,
+                        prefetchDistance = pageSize / 2,
+                        enablePlaceholders = false,
+                    ),
+                    pagingSourceFactory = pagingSourceFactory,
+                ).flow.collect { pagingData ->
+                    send(pagingData.map { row -> row.toDomain() })
+                }
+            } finally {
+                invalidator?.cancel()
+            }
+        }
+    }
 
     override fun observeUnreadCount(): Flow<Int> = articleDao.observeUnreadCount()
 
@@ -187,6 +263,7 @@ private fun ArticleCardRow.toDomain(): ArticleListItem = ArticleListItem(
     feedId = feedId,
     feedDisplayTitle = feedDisplayTitle,
     feedFaviconUrl = feedFaviconUrl,
+    canonicalLink = canonicalLink,
     title = title,
     summary = summary,
     coverImageUrl = coverImageUrl,

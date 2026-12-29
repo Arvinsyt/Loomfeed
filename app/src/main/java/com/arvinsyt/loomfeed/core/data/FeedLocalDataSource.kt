@@ -5,7 +5,12 @@ import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+val EmptyArticleIdSetFlow: StateFlow<Set<Long>> = MutableStateFlow(emptySet())
 
 data class StoredArticleMatchKey(
     val id: Long,
@@ -52,7 +57,28 @@ interface FeedLocalDataSource {
 
     suspend fun updateArticleSyncedContent(update: ArticleSyncedContentUpdate)
 
-    fun observePagedArticles(filter: FeedFilter): Flow<PagingData<ArticleListItem>>
+    suspend fun setArticleReadStatus(
+        articleId: Long,
+        isRead: Boolean,
+        readAtEpochMillis: Long?,
+    ): Boolean
+
+    suspend fun setArticleStarredStatus(
+        articleId: Long,
+        isStarred: Boolean,
+        starredAtEpochMillis: Long?,
+    ): Boolean
+
+    suspend fun markAllAsRead(
+        scope: MarkAllAsReadScope,
+        cutoffEpochMillis: Long,
+        readAtEpochMillis: Long,
+    ): Int
+
+    fun observePagedArticles(
+        filter: FeedFilter,
+        retainedReadArticleIds: StateFlow<Set<Long>> = EmptyArticleIdSetFlow,
+    ): Flow<PagingData<ArticleListItem>>
 
     fun observeUnreadCount(): Flow<Int>
 
