@@ -22,7 +22,7 @@ Read `CODING_STANDARDS.md` during code review; mechanical rules live in `Archite
 
 ### Toolchain gotchas
 
-Read `docs/agents/toolchain-gotchas.md` when authoring Room 3 DAOs/migrations or Material 3 Expressive 1.5.0 components.
+Read `docs/agents/toolchain-gotchas.md` when authoring Room 3 DAOs/migrations, Material 3 Expressive 1.5.0 components, or MockWebServer HTTP tests.
 
 ### Android verification
 

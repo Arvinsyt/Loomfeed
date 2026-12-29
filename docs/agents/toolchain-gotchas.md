@@ -14,3 +14,8 @@ Non-obvious API differences from Room 2.x and Material 3 1.3.x that do not show 
 - **`ModalBottomSheet` state**: `rememberModalBottomSheetState` is deprecated (`-Werror` fails the build). Use `rememberBottomSheetState(initialValue = SheetValue.Hidden)`—note `skipPartiallyExpanded` is removed from `rememberBottomSheetState`.
 - **Connected segmented toggles**: Use `ToggleButton` with `ButtonGroupDefaults.connectedLeadingButtonShapes()` / `connectedTrailingButtonShapes()` and `Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)`.
 - **Navigation badges in Compose UI tests**: `NavigationBarItem` merges descendants; assert `Badge` text via `useUnmergedTree = true`.
+
+## OkHttp & MockWebServer (`4.12.1`)
+
+- **`GET /favicon.ico` in `QueueDispatcher`**: `MockWebServer`'s default `QueueDispatcher` intercepts `GET /favicon.ico HTTP/1.1` with a synthetic 404 without dequeuing from `responseQueue`, shifting every later `enqueue(...)` response. Use a custom `Dispatcher` in any test that requests `/favicon.ico`.
+- **`HEAD` responses**: OkHttp attaches an empty `ResponseBody` (`contentLength() == 0L`) to `HEAD` responses regardless of headers. Read `response.header("Content-Length")` and `response.header("Content-Type")` directly, and configure mock responses with `setHeader("Content-Length", ...)` (rather than `addHeader`, which appends beside `MockResponse`'s default `0`).

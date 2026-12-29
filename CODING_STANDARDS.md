@@ -26,6 +26,8 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Run shared in-flight `Deferred` jobs (such as `SyncCoordinator` per-feed syncs) in an independent `SupervisorJob` scope so cancelling one caller does not abort attached callers; reset `ViewModel` busy flags (`isSyncing`, `isSubmitting`) inside `finally`.
 - Inject `DispatcherProvider` and `Clock` into every database builder, DataStore factory, repository, coordinator, and `ViewModel`—including `TestAppContainer`—so unit tests execute deterministically.
 - Wire `ConnectivityManager.registerDefaultNetworkCallback` so `onLost` emits `NetworkStatus.OFFLINE` directly instead of re-reading `activeNetwork`, and require both `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_VALIDATED`.
+- When nesting concurrency permits (such as per-host and global `Semaphore`s), acquire the narrower per-resource permit before the global permit so queued work for one resource cannot hold global slots and starve others.
+- When scanning bounded streams (such as `5 MB` feeds/OPML or `1 MB` HTML `<head>`), match boundary markers with a fixed-size overlap window instead of copying `ByteArrayOutputStream.toByteArray()` inside the read loop.
 - Iterate by Unicode code points (`codePointAt` + `Character.charCount`), not UTF-16 `Char`, whenever filtering or sanitizing feed or user text so emojis and supplementary CJK characters survive intact.
 
 ## API Surface & Domain Vocabulary
