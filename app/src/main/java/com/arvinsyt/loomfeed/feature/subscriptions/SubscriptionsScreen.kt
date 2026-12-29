@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,7 +49,7 @@ import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
 import com.arvinsyt.loomfeed.core.ui.ZeroSubscriptionsEmptyState
-import com.arvinsyt.loomfeed.core.ui.formatFeedErrorMessage
+import com.arvinsyt.loomfeed.core.ui.formatFeedDiagnosticSummary
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -63,6 +64,7 @@ fun SubscriptionsScreen(
     onEditFeedClick: (Feed) -> Unit,
     modifier: Modifier = Modifier,
     focusFailingSectionRequestId: Int = 0,
+    onFocusFailingSectionConsumed: () -> Unit = {},
     onOpenFeedDiagnostics: (Feed) -> Unit = {},
     onRetryFeed: (Feed) -> Unit = {},
 ) {
@@ -72,9 +74,13 @@ fun SubscriptionsScreen(
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(focusFailingSectionRequestId) {
-        if (focusFailingSectionRequestId > 0 && uiState.failingFeeds.isNotEmpty()) {
-            listState.animateScrollToItem(0)
+    val hasFailingFeeds = uiState.failingFeeds.isNotEmpty()
+    LaunchedEffect(focusFailingSectionRequestId, hasFailingFeeds) {
+        if (focusFailingSectionRequestId > 0) {
+            if (hasFailingFeeds) {
+                listState.animateScrollToItem(0)
+            }
+            onFocusFailingSectionConsumed()
         }
     }
 
@@ -199,12 +205,8 @@ private fun FailingFeedsSegmentedStack(
         failingFeeds.forEachIndexed { index, item ->
             val feed = item.feed
             val isRetrying = feed.id in inFlightFeedIds
-            val errorText = feed.lastErrorCode?.let { code ->
-                formatFeedErrorMessage(
-                    code = code,
-                    detailOrSummary = item.collisionTargetFeed?.displayTitle ?: feed.lastErrorSummary,
-                )
-            } ?: feed.lastErrorSummary.orEmpty()
+            val errorText = formatFeedDiagnosticSummary(feed, item.collisionTargetFeed)
+            val retryingLabel = stringResource(R.string.action_retrying_sync)
 
             SegmentedListItem(
                 onClick = { onOpenDiagnostics(feed) },
@@ -229,21 +231,12 @@ private fun FailingFeedsSegmentedStack(
                             )
                         }
                         if (feed.consecutiveFailures > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = colorScheme.errorContainer,
-                                contentColor = colorScheme.onErrorContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.subscriptions_failing_consecutive,
-                                        feed.consecutiveFailures,
-                                    ),
-                                    style = typography.labelSmall,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
+                            FailingStatusBadge(
+                                text = stringResource(
+                                    R.string.subscriptions_failing_consecutive,
+                                    feed.consecutiveFailures,
+                                ),
+                            )
                         }
                     }
                 },
@@ -254,7 +247,9 @@ private fun FailingFeedsSegmentedStack(
                     ) {
                         if (isRetrying) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .semantics { contentDescription = retryingLabel },
                                 strokeWidth = 2.dp,
                                 color = colorScheme.error,
                             )
@@ -508,18 +503,9 @@ private fun FeedDirectorySegmentRow(
         },
         supportingContent = if (isFailing) {
             {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = colorScheme.errorContainer,
-                    contentColor = colorScheme.onErrorContainer,
-                ) {
-                    Text(
-                        text = stringResource(R.string.subscriptions_failing_row_badge),
-                        style = typography.labelSmall,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                FailingStatusBadge(
+                    text = stringResource(R.string.subscriptions_failing_row_badge),
+                )
             }
         } else {
             null
@@ -563,6 +549,24 @@ private fun FeedDirectorySegmentRow(
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FailingStatusBadge(
+    text: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }

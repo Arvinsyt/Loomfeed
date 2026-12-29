@@ -302,12 +302,20 @@ class SubscriptionsViewModelTest {
             val collisionItem = viewModel.uiState.value.failingFeeds.first { it.feed.id == duplicateId }
             assertEquals(targetId, collisionItem.collisionTargetFeed?.id)
 
-            // Open diagnostics for 410 feed and retry while offline -> emits offline snackbar without mutating Feed Status
-            viewModel.openFeedDiagnostics(goneId)
-            assertEquals(goneId, viewModel.uiState.value.diagnosticsSheet?.feed?.id)
+            // Retry while offline from row (sheet closed) -> emits offline snackbar without mutating Feed Status
             networkMonitor.setStatus(NetworkStatus.OFFLINE)
             viewModel.retryFeed(goneId)
             assertTrue(viewModel.uiState.value.pendingMessage is SubscriptionsSnackbarMessage.FeedRetryOffline)
+            viewModel.onMessageShown(viewModel.uiState.value.pendingMessage!!.id)
+            assertEquals(FeedStatus.FAILING, local.getFeedById(goneId)!!.status)
+            assertEquals(1, local.getFeedById(goneId)!!.consecutiveFailures)
+
+            // Open diagnostics for 410 feed and retry while offline -> shows inline feedback inside sheet instead of hidden snackbar
+            viewModel.openFeedDiagnostics(goneId)
+            assertEquals(goneId, viewModel.uiState.value.diagnosticsSheet?.feed?.id)
+            viewModel.retryFeed(goneId)
+            assertEquals(DiagnosticRetryFeedback.OFFLINE, viewModel.uiState.value.diagnosticsSheet?.inlineFeedback)
+            assertNull(viewModel.uiState.value.pendingMessage)
             assertEquals(FeedStatus.FAILING, local.getFeedById(goneId)!!.status)
             assertEquals(1, local.getFeedById(goneId)!!.consecutiveFailures)
 
@@ -321,6 +329,24 @@ class SubscriptionsViewModelTest {
             assertNull(viewModel.uiState.value.diagnosticsSheet)
             assertTrue(viewModel.uiState.value.pendingMessage is SubscriptionsSnackbarMessage.FeedRetrySucceeded)
             assertEquals(listOf(duplicateId), viewModel.uiState.value.failingFeeds.map { it.feed.id })
+
+            // External recovery while diagnostics sheet is open automatically dismisses the sheet
+            val externalRecoveryId = local.insertFeed(
+                Feed(
+                    canonicalUrl = server.url("/external/feed.xml").toString(),
+                    remoteTitle = "外部恢复源",
+                    status = FeedStatus.FAILING,
+                    consecutiveFailures = 1,
+                    lastErrorCode = FeedErrorCode.HTTP_ERROR,
+                    lastErrorSummary = "HTTP 500",
+                    createdAtEpochMillis = t0.toEpochMilli(),
+                ),
+            )
+            viewModel.openFeedDiagnostics(externalRecoveryId)
+            assertEquals(externalRecoveryId, viewModel.uiState.value.diagnosticsSheet?.feed?.id)
+            server.enqueue(MockResponse().setBody("<rss version=\"2.0\"><channel><title>外部恢复源</title></channel></rss>"))
+            container.feedRepository.syncFeed(externalRecoveryId)
+            assertNull(viewModel.uiState.value.diagnosticsSheet)
 
             // Open diagnostics for colliding duplicate feed -> confirm unsubscribe removes feed & preserves Starred as Detached
             viewModel.openFeedDiagnostics(duplicateId)

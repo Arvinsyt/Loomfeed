@@ -3,10 +3,22 @@ package com.arvinsyt.loomfeed.core.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 
 private const val MINUTE_MILLIS = 60_000L
 private const val HOUR_MILLIS = 60L * MINUTE_MILLIS
+
+@Composable
+fun formatFeedDiagnosticSummary(
+    feed: Feed,
+    collisionTargetFeed: Feed? = null,
+): String = feed.lastErrorCode?.let { code ->
+    formatFeedErrorMessage(
+        code = code,
+        detailOrSummary = collisionTargetFeed?.displayTitle ?: feed.lastErrorSummary,
+    )
+} ?: feed.lastErrorSummary.orEmpty()
 
 @Composable
 fun formatFeedErrorMessage(

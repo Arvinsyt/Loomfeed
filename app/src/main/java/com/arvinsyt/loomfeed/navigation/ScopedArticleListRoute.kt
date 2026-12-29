@@ -55,7 +55,7 @@ internal fun FeedSnackbarEffect(
     message: FeedSnackbarMessage?,
     onUndoMarkAsRead: (Long, Long) -> Unit,
     onMessageShown: (Long) -> Unit,
-    onViewFailingFeeds: (Long) -> Unit = {},
+    onViewFailingFeeds: () -> Unit = {},
     enabled: Boolean = true,
 ) {
     val messageText = message?.let { formatFeedSnackbarMessage(it) }
@@ -76,7 +76,8 @@ internal fun FeedSnackbarEffect(
 
                 result == SnackbarResult.ActionPerformed &&
                     message is FeedSnackbarMessage.SyncPartialFailure -> {
-                    onViewFailingFeeds(message.id)
+                    onMessageShown(message.id)
+                    onViewFailingFeeds()
                 }
 
                 else -> {
@@ -213,10 +214,7 @@ internal fun ScopedArticleListContent(
         message = uiState.pendingMessage,
         onUndoMarkAsRead = callbacks.onUndoMarkAsRead,
         onMessageShown = callbacks.onMessageShown,
-        onViewFailingFeeds = { messageId ->
-            callbacks.onMessageShown(messageId)
-            onViewFailingFeeds()
-        },
+        onViewFailingFeeds = onViewFailingFeeds,
     )
 
     SimpleSnackbarEffect(

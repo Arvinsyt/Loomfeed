@@ -593,7 +593,7 @@ class SyncCoordinatorTest {
         assertEquals(5, feed.consecutiveFailures)
         assertEquals(t5h + 12 * hourMs, feed.backoffUntilEpochMillis)
 
-        // Advance 12h -> Failure 6 -> 24h backoff (capped at 24h on 7th failure too)
+        // Advance 12h -> Failure 6 -> 24h backoff
         clock.advanceByMillis(12 * hourMs)
         val t17h = clock.now().toEpochMilli()
         server.enqueue(MockResponse().setResponseCode(500))
@@ -601,6 +601,15 @@ class SyncCoordinatorTest {
         feed = local.getFeedById(feedId)!!
         assertEquals(6, feed.consecutiveFailures)
         assertEquals(t17h + 24 * hourMs, feed.backoffUntilEpochMillis)
+
+        // Advance 24h -> Failure 7 -> remains capped at 24h backoff
+        clock.advanceByMillis(24 * hourMs)
+        val t41h = clock.now().toEpochMilli()
+        server.enqueue(MockResponse().setResponseCode(500))
+        coordinator.syncAllFeeds()
+        feed = local.getFeedById(feedId)!!
+        assertEquals(7, feed.consecutiveFailures)
+        assertEquals(t41h + 24 * hourMs, feed.backoffUntilEpochMillis)
 
         // Advance 24h -> Recovery clears status, failure count, error fields, and backoff
         clock.advanceByMillis(24 * hourMs)
@@ -853,6 +862,28 @@ class SyncCoordinatorTest {
         assertEquals(0, folderBatch.failedFeedCount)
         assertEquals(1, folderBatch.skippedBackoffFeedCount)
         assertEquals(reqBefore, server.requestCount)
+
+        // 429 with Retry-After: 0 and 503 with past HTTP-date fall through to standard ladder
+        val zeroHeaderFeedId = local.insertFeed(
+            com.arvinsyt.loomfeed.core.model.Feed(
+                canonicalUrl = server.url("/zero-retry.xml").toString(),
+                remoteTitle = "零冷却响应头源",
+                createdAtEpochMillis = t0.toEpochMilli(),
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "0"))
+        coordinator.syncFeed(zeroHeaderFeedId)
+        assertNull(local.getFeedById(zeroHeaderFeedId)!!.backoffUntilEpochMillis)
+
+        server.enqueue(MockResponse().setResponseCode(503).addHeader("Retry-After", "Mon, 28 Dec 2026 00:00:00 GMT"))
+        coordinator.syncFeed(zeroHeaderFeedId)
+        assertNull(local.getFeedById(zeroHeaderFeedId)!!.backoffUntilEpochMillis)
+
+        // 3rd failure with Retry-After: 0 still enforces the 1h ladder protection
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "0"))
+        coordinator.syncFeed(zeroHeaderFeedId)
+        assertEquals(3, local.getFeedById(zeroHeaderFeedId)!!.consecutiveFailures)
+        assertEquals(t0.toEpochMilli() + hourMs, local.getFeedById(zeroHeaderFeedId)!!.backoffUntilEpochMillis)
     }
 
     private fun createCoordinator(

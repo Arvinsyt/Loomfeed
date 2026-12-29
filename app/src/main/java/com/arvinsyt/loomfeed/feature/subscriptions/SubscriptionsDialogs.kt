@@ -48,7 +48,7 @@ import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.ui.FolderPickerChips
 import com.arvinsyt.loomfeed.core.ui.formatFeedBackoffRemaining
-import com.arvinsyt.loomfeed.core.ui.formatFeedErrorMessage
+import com.arvinsyt.loomfeed.core.ui.formatFeedDiagnosticSummary
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
 
 @Composable
@@ -305,12 +305,7 @@ fun FeedDiagnosticsModalBottomSheet(
     val isBusy = isRetrying || state.isUnsubscribing
     val isCollision = feed.lastErrorCode == FeedErrorCode.REDIRECT_COLLISION
     val collisionTarget = state.collisionTargetFeed
-    val summaryText = feed.lastErrorCode?.let { code ->
-        formatFeedErrorMessage(
-            code = code,
-            detailOrSummary = collisionTarget?.displayTitle ?: feed.lastErrorSummary,
-        )
-    } ?: feed.lastErrorSummary.orEmpty()
+    val summaryText = formatFeedDiagnosticSummary(feed, collisionTarget)
     val backoffText = formatFeedBackoffRemaining(
         backoffUntilEpochMillis = feed.backoffUntilEpochMillis,
         nowEpochMillis = nowEpochMillis,
@@ -433,6 +428,7 @@ fun FeedDiagnosticsModalBottomSheet(
                             text = stringResource(R.string.feed_diagnostics_collision_heading),
                             style = typography.titleSmall,
                             color = colorScheme.error,
+                            modifier = Modifier.semantics { heading() },
                         )
                         Text(
                             text = if (collisionTarget != null) {
@@ -467,6 +463,18 @@ fun FeedDiagnosticsModalBottomSheet(
                         }
                     }
                 }
+            }
+
+            state.inlineFeedback?.let { feedback ->
+                val feedbackText = when (feedback) {
+                    DiagnosticRetryFeedback.OFFLINE -> stringResource(R.string.snackbar_offline_sync)
+                    DiagnosticRetryFeedback.FAILED -> stringResource(R.string.feed_diagnostics_retry_still_failing)
+                }
+                Text(
+                    text = feedbackText,
+                    style = typography.bodySmall,
+                    color = colorScheme.error,
+                )
             }
 
             Button(

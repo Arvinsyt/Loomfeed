@@ -43,11 +43,7 @@ internal object SyncBackoffPolicy {
         }
 
         if (httpStatusCode == 429 || httpStatusCode == 503) {
-            when (val parsed = parseRetryAfter(retryAfterHeader, nowEpochMillis)) {
-                is RetryAfterParseResult.Until -> return parsed.epochMillis
-                RetryAfterParseResult.ReadyNow -> return null
-                RetryAfterParseResult.AbsentOrInvalid -> Unit
-            }
+            parseFutureRetryAfterEpochMillis(retryAfterHeader, nowEpochMillis)?.let { return it }
         }
 
         val durationMillis = when {
@@ -60,36 +56,27 @@ internal object SyncBackoffPolicy {
         return durationMillis?.let { nowEpochMillis + it }
     }
 
-    private fun parseRetryAfter(
+    private fun parseFutureRetryAfterEpochMillis(
         rawHeader: String?,
         nowEpochMillis: Long,
-    ): RetryAfterParseResult {
-        val trimmed = rawHeader?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return RetryAfterParseResult.AbsentOrInvalid
+    ): Long? {
+        val trimmed = rawHeader?.trim()?.takeIf { it.isNotEmpty() } ?: return null
 
         if (trimmed.all { it in '0'..'9' }) {
             val seconds = trimmed.toLongOrNull()
-                ?: return RetryAfterParseResult.Until(nowEpochMillis + MAX_RETRY_AFTER_MILLIS)
-            if (seconds <= 0L) {
-                return RetryAfterParseResult.ReadyNow
-            }
+                ?: return nowEpochMillis + MAX_RETRY_AFTER_MILLIS
+            if (seconds <= 0L) return null
             val delayMillis = if (seconds > MAX_RETRY_AFTER_MILLIS / 1_000L) {
                 MAX_RETRY_AFTER_MILLIS
             } else {
                 seconds * 1_000L
             }
-            return RetryAfterParseResult.Until(nowEpochMillis + delayMillis)
+            return nowEpochMillis + delayMillis
         }
 
-        val parsedDateMillis = parseHttpDateEpochMillis(trimmed)
-            ?: return RetryAfterParseResult.AbsentOrInvalid
-
-        return if (parsedDateMillis <= nowEpochMillis) {
-            RetryAfterParseResult.ReadyNow
-        } else {
-            val capped = parsedDateMillis.coerceAtMost(nowEpochMillis + MAX_RETRY_AFTER_MILLIS)
-            RetryAfterParseResult.Until(capped)
-        }
+        val parsedDateMillis = parseHttpDateEpochMillis(trimmed) ?: return null
+        if (parsedDateMillis <= nowEpochMillis) return null
+        return parsedDateMillis.coerceAtMost(nowEpochMillis + MAX_RETRY_AFTER_MILLIS)
     }
 
     private fun parseHttpDateEpochMillis(raw: String): Long? {
@@ -114,11 +101,5 @@ internal object SyncBackoffPolicy {
         } catch (_: DateTimeParseException) {
             return null
         }
-    }
-
-    private sealed interface RetryAfterParseResult {
-        data class Until(val epochMillis: Long) : RetryAfterParseResult
-        data object ReadyNow : RetryAfterParseResult
-        data object AbsentOrInvalid : RetryAfterParseResult
     }
 }

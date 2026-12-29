@@ -355,7 +355,6 @@ class SubscriptionsAndStarredUiTest {
                         listOf(
                             FailingFeedItem(
                                 feed = duplicateFeed,
-                                unreadCount = 0,
                                 collisionTargetFeed = targetFeed,
                             ),
                         ),
@@ -380,7 +379,7 @@ class SubscriptionsAndStarredUiTest {
                     subscriptionsUiState = SubscriptionsUiState(
                         failingFeeds = failingItems,
                         unfiledFeeds = listOf(FeedDirectoryItem(targetFeed, unreadCount = 1)) +
-                            failingItems.map { FeedDirectoryItem(it.feed, unreadCount = it.unreadCount) },
+                            failingItems.map { FeedDirectoryItem(it.feed, unreadCount = 0) },
                         diagnosticsSheet = diagnosticsSheet,
                     ),
                     subscriptionsCallbacks = SubscriptionsAppCallbacks(

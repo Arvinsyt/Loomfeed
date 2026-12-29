@@ -53,9 +53,13 @@ data class DeleteFolderDialogState(
 @Immutable
 data class FailingFeedItem(
     val feed: Feed,
-    val unreadCount: Int,
     val collisionTargetFeed: Feed? = null,
 )
+
+enum class DiagnosticRetryFeedback {
+    OFFLINE,
+    FAILED,
+}
 
 @Immutable
 data class FeedDiagnosticsSheetState(
@@ -63,6 +67,7 @@ data class FeedDiagnosticsSheetState(
     val collisionTargetFeed: Feed? = null,
     val isUnsubscribing: Boolean = false,
     val showUnsubscribeConfirm: Boolean = false,
+    val inlineFeedback: DiagnosticRetryFeedback? = null,
 )
 
 @Immutable
@@ -144,13 +149,18 @@ data class SubscriptionsUiState(
         get() = folderSections.isNotEmpty() || unfiledFeeds.isNotEmpty()
 }
 
+private data class LocalDiagnosticsSheetState(
+    val feedId: Long,
+    val isUnsubscribing: Boolean = false,
+    val showUnsubscribeConfirm: Boolean = false,
+    val inlineFeedback: DiagnosticRetryFeedback? = null,
+)
+
 private data class LocalSubscriptionsInteractionState(
     val folderEditorDialog: FolderEditorDialogState? = null,
     val deleteFolderDialog: DeleteFolderDialogState? = null,
     val editFeedSheet: EditFeedSheetState? = null,
-    val diagnosticsFeedId: Long? = null,
-    val diagnosticsIsUnsubscribing: Boolean = false,
-    val diagnosticsShowUnsubscribeConfirm: Boolean = false,
+    val diagnosticsSheet: LocalDiagnosticsSheetState? = null,
     val pendingMessage: SubscriptionsSnackbarMessage? = null,
 )
 
@@ -188,7 +198,6 @@ class SubscriptionsViewModel(
             .map { item ->
                 FailingFeedItem(
                     feed = item.feed,
-                    unreadCount = item.unreadCount,
                     collisionTargetFeed = resolveCollisionTarget(item.feed, feedsByCanonicalUrl),
                 )
             }
@@ -204,14 +213,18 @@ class SubscriptionsViewModel(
                 selectedFolderId = validFolderId,
             )
         }
-        val diagnosticsSheet = local.diagnosticsFeedId?.let { targetId ->
-            val liveFeed = feedsWithCounts.firstOrNull { it.feed.id == targetId }?.feed
+        val diagnosticsSheet = local.diagnosticsSheet?.let { localDiag ->
+            val liveFeed = feedsWithCounts
+                .firstOrNull { it.feed.id == localDiag.feedId }
+                ?.feed
+                ?.takeIf { it.status == FeedStatus.FAILING }
             liveFeed?.let { feed ->
                 FeedDiagnosticsSheetState(
                     feed = feed,
                     collisionTargetFeed = resolveCollisionTarget(feed, feedsByCanonicalUrl),
-                    isUnsubscribing = local.diagnosticsIsUnsubscribing,
-                    showUnsubscribeConfirm = local.diagnosticsShowUnsubscribeConfirm,
+                    isUnsubscribing = localDiag.isUnsubscribing,
+                    showUnsubscribeConfirm = localDiag.showUnsubscribeConfirm,
+                    inlineFeedback = localDiag.inlineFeedback,
                 )
             }
         }
@@ -493,62 +506,41 @@ class SubscriptionsViewModel(
     fun confirmUnsubscribeFeed() {
         val sheet = localState.value.editFeedSheet ?: return
         if (sheet.isSubmitting) return
-        val displayTitle = sheet.feed.displayTitle
-
-        viewModelScope.launch {
-            localState.update { current ->
+        runFeedUnsubscribe(
+            feed = sheet.feed,
+            markBusy = { current ->
                 current.copy(
                     editFeedSheet = current.editFeedSheet?.copy(
                         isSubmitting = true,
                         showUnsubscribeConfirm = false,
                     ),
                 )
-            }
-            var unsubscribed = false
-            try {
-                unsubscribed = feedRepository.unsubscribeFeed(sheet.feed.id)
-            } finally {
-                localState.update { current ->
-                    current.copy(
-                        editFeedSheet = null,
-                        pendingMessage = if (unsubscribed) {
-                            SubscriptionsSnackbarMessage.FeedUnsubscribed(
-                                id = nextMessageId(),
-                                displayTitle = displayTitle,
-                            )
-                        } else {
-                            current.pendingMessage
-                        },
-                    )
-                }
-            }
-        }
+            },
+            clearSheet = { current -> current.copy(editFeedSheet = null) },
+        )
     }
 
     fun openFeedDiagnostics(feedId: Long) {
         localState.update {
-            it.copy(
-                diagnosticsFeedId = feedId,
-                diagnosticsIsUnsubscribing = false,
-                diagnosticsShowUnsubscribeConfirm = false,
-            )
+            it.copy(diagnosticsSheet = LocalDiagnosticsSheetState(feedId = feedId))
         }
     }
 
     fun dismissFeedDiagnostics() {
-        if (localState.value.diagnosticsIsUnsubscribing) return
-        localState.update {
-            it.copy(
-                diagnosticsFeedId = null,
-                diagnosticsIsUnsubscribing = false,
-                diagnosticsShowUnsubscribeConfirm = false,
-            )
-        }
+        if (localState.value.diagnosticsSheet?.isUnsubscribing == true) return
+        localState.update { it.copy(diagnosticsSheet = null) }
     }
 
     fun retryFeed(feedId: Long) {
         if (feedId in feedRepository.inFlightFeedIds.value) return
         val knownTitle = findFeedDisplayTitle(feedId)
+        localState.update { current ->
+            if (current.diagnosticsSheet?.feedId == feedId) {
+                current.copy(diagnosticsSheet = current.diagnosticsSheet.copy(inlineFeedback = null))
+            } else {
+                current
+            }
+        }
         viewModelScope.launch {
             val result = feedRepository.syncFeed(feedId)
             val resolvedTitle = findFeedDisplayTitle(feedId).ifBlank { knownTitle }
@@ -557,10 +549,12 @@ class SubscriptionsViewModel(
                 is SyncSingleResult.NotModified,
                 -> {
                     localState.update { current ->
-                        val closeDiagnostics = current.diagnosticsFeedId == feedId
                         current.copy(
-                            diagnosticsFeedId = if (closeDiagnostics) null else current.diagnosticsFeedId,
-                            diagnosticsShowUnsubscribeConfirm = if (closeDiagnostics) false else current.diagnosticsShowUnsubscribeConfirm,
+                            diagnosticsSheet = if (current.diagnosticsSheet?.feedId == feedId) {
+                                null
+                            } else {
+                                current.diagnosticsSheet
+                            },
                             pendingMessage = SubscriptionsSnackbarMessage.FeedRetrySucceeded(
                                 id = nextMessageId(),
                                 displayTitle = resolvedTitle,
@@ -571,32 +565,45 @@ class SubscriptionsViewModel(
 
                 is SyncSingleResult.Offline -> {
                     localState.update { current ->
-                        current.copy(
-                            pendingMessage = SubscriptionsSnackbarMessage.FeedRetryOffline(
-                                id = nextMessageId(),
-                            ),
-                        )
+                        if (current.diagnosticsSheet?.feedId == feedId) {
+                            current.copy(
+                                diagnosticsSheet = current.diagnosticsSheet.copy(
+                                    inlineFeedback = DiagnosticRetryFeedback.OFFLINE,
+                                ),
+                            )
+                        } else {
+                            current.copy(
+                                pendingMessage = SubscriptionsSnackbarMessage.FeedRetryOffline(
+                                    id = nextMessageId(),
+                                ),
+                            )
+                        }
                     }
                 }
 
                 is SyncSingleResult.Failed -> {
                     localState.update { current ->
-                        current.copy(
-                            pendingMessage = SubscriptionsSnackbarMessage.FeedRetryFailed(
-                                id = nextMessageId(),
-                                displayTitle = resolvedTitle,
-                            ),
-                        )
+                        if (current.diagnosticsSheet?.feedId == feedId) {
+                            current.copy(
+                                diagnosticsSheet = current.diagnosticsSheet.copy(
+                                    inlineFeedback = DiagnosticRetryFeedback.FAILED,
+                                ),
+                            )
+                        } else {
+                            current.copy(
+                                pendingMessage = SubscriptionsSnackbarMessage.FeedRetryFailed(
+                                    id = nextMessageId(),
+                                    displayTitle = resolvedTitle,
+                                ),
+                            )
+                        }
                     }
                 }
 
                 is SyncSingleResult.NotFound -> {
                     localState.update { current ->
-                        if (current.diagnosticsFeedId == feedId) {
-                            current.copy(
-                                diagnosticsFeedId = null,
-                                diagnosticsShowUnsubscribeConfirm = false,
-                            )
+                        if (current.diagnosticsSheet?.feedId == feedId) {
+                            current.copy(diagnosticsSheet = null)
                         } else {
                             current
                         }
@@ -609,38 +616,55 @@ class SubscriptionsViewModel(
     fun requestUnsubscribeDiagnosticFeed() {
         val sheet = uiState.value.diagnosticsSheet ?: return
         if (sheet.isUnsubscribing) return
-        localState.update { it.copy(diagnosticsShowUnsubscribeConfirm = true) }
+        localState.update { current ->
+            current.copy(
+                diagnosticsSheet = current.diagnosticsSheet?.copy(showUnsubscribeConfirm = true),
+            )
+        }
     }
 
     fun dismissDiagnosticUnsubscribeConfirm() {
-        localState.update { it.copy(diagnosticsShowUnsubscribeConfirm = false) }
+        localState.update { current ->
+            current.copy(
+                diagnosticsSheet = current.diagnosticsSheet?.copy(showUnsubscribeConfirm = false),
+            )
+        }
     }
 
     fun confirmUnsubscribeDiagnosticFeed() {
         val sheet = uiState.value.diagnosticsSheet ?: return
         if (sheet.isUnsubscribing) return
-        val targetFeed = sheet.feed
-
-        viewModelScope.launch {
-            localState.update {
-                it.copy(
-                    diagnosticsIsUnsubscribing = true,
-                    diagnosticsShowUnsubscribeConfirm = false,
+        runFeedUnsubscribe(
+            feed = sheet.feed,
+            markBusy = { current ->
+                current.copy(
+                    diagnosticsSheet = current.diagnosticsSheet?.copy(
+                        isUnsubscribing = true,
+                        showUnsubscribeConfirm = false,
+                    ),
                 )
-            }
+            },
+            clearSheet = { current -> current.copy(diagnosticsSheet = null) },
+        )
+    }
+
+    private fun runFeedUnsubscribe(
+        feed: Feed,
+        markBusy: (LocalSubscriptionsInteractionState) -> LocalSubscriptionsInteractionState,
+        clearSheet: (LocalSubscriptionsInteractionState) -> LocalSubscriptionsInteractionState,
+    ) {
+        viewModelScope.launch {
+            localState.update(markBusy)
             var unsubscribed = false
             try {
-                unsubscribed = feedRepository.unsubscribeFeed(targetFeed.id)
+                unsubscribed = feedRepository.unsubscribeFeed(feed.id)
             } finally {
                 localState.update { current ->
-                    current.copy(
-                        diagnosticsFeedId = null,
-                        diagnosticsIsUnsubscribing = false,
-                        diagnosticsShowUnsubscribeConfirm = false,
+                    clearSheet(current).copy(
                         pendingMessage = if (unsubscribed) {
                             SubscriptionsSnackbarMessage.FeedUnsubscribed(
                                 id = nextMessageId(),
-                                displayTitle = targetFeed.displayTitle,
+                                displayTitle = feed.displayTitle,
                             )
                         } else {
                             current.pendingMessage

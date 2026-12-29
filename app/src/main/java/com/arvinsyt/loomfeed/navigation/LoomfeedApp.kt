@@ -336,10 +336,7 @@ internal fun LoomfeedAppContent(
         message = feedUiState.pendingMessage,
         onUndoMarkAsRead = callbacks.onUndoMarkAsRead,
         onMessageShown = callbacks.onMessageShown,
-        onViewFailingFeeds = { messageId ->
-            callbacks.onMessageShown(messageId)
-            navigateToFailingSubscriptions()
-        },
+        onViewFailingFeeds = navigateToFailingSubscriptions,
         enabled = isTopLevelRoute,
     )
     SimpleSnackbarEffect(
@@ -411,6 +408,7 @@ internal fun LoomfeedAppContent(
                 onFeedClick = navigateToFeedArticles,
                 onEditFeedClick = subscriptionsCallbacks.onOpenEditFeed,
                 focusFailingSectionRequestId = focusFailingSectionRequestId,
+                onFocusFailingSectionConsumed = { focusFailingSectionRequestId = 0 },
                 onOpenFeedDiagnostics = { feed -> subscriptionsCallbacks.onOpenFeedDiagnostics(feed.id) },
                 onRetryFeed = { feed -> subscriptionsCallbacks.onRetryFeed(feed.id) },
             )
