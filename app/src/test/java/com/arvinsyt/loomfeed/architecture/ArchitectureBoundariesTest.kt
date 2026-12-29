@@ -183,6 +183,23 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun productionCode_usesRememberLazyListStateInsteadOfRememberingRawLazyListState() {
+        val rawRememberLazyListStateRegex = Regex("""\bremember\s*(?:\([^)]*\))?\s*\{\s*LazyListState\s*\(""")
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            val content = file.readText()
+            rawRememberLazyListStateRegex.findAll(content).map { match ->
+                val lineNumber = content.substring(0, match.range.first).count { it == '\n' } + 1
+                "${file.relativeTo(repoRoot)}:$lineNumber constructs LazyListState() inside remember(...); use key(...) { rememberLazyListState() } instead"
+            }.toList()
+        }
+
+        assertTrue(
+            "Raw LazyListState inside remember violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun extractParenthesizedArgs(content: String, openParenIndex: Int): String {
         var depth = 0
         var index = openParenIndex

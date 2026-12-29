@@ -25,6 +25,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Wrap custom `pointerInput` (`awaitEachGesture`) drag loops in `try { ... } finally { ... }` so pointer cancellation (e.g., OS `ACTION_CANCEL` or key restart) always returns translated content to its resting offset.
 - Update active drag offsets synchronously on a `MutableFloatState` (cancelling any in-flight spring job on re-grab and anchoring from the current offset) rather than launching `Animatable.snapTo` coroutines per move event; latch single-shot threshold haptics per gesture so boundary jitter cannot re-fire them.
 - When snapping back with underdamped `MotionScheme.expressive()` spatial springs, gate directional reveal backgrounds on the active gesture direction so spring overshoot past `0f` cannot flash the opposite edge's reveal content.
+- When building `remember`-cached objects that hold event callbacks (such as `AnnotatedString` `LinkAnnotation.Clickable`), read callbacks through `rememberUpdatedState` instead of closing over raw lambda parameters so parent recompositions never invoke stale handlers.
 
 ## Navigation 3 State Preservation
 
@@ -42,6 +43,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - When nesting concurrency permits (such as per-host and global `Semaphore`s), acquire the narrower per-resource permit before the global permit so queued work for one resource cannot hold global slots and starve others.
 - When scanning bounded streams (such as `5 MB` feeds/OPML or `1 MB` HTML `<head>`), match boundary markers with a fixed-size overlap window instead of copying `ByteArrayOutputStream.toByteArray()` inside the read loop.
 - Iterate by Unicode code points (`codePointAt` + `Character.charCount`), not UTF-16 `Char`, whenever filtering or sanitizing feed or user text so emojis and supplementary CJK characters survive intact.
+- Stored `bodyHtml` is sanitized during **Sync** against `xml:base`, `feed.canonicalUrl`, or an empty base URL, which may differ from `article.canonicalLink`; read-time HTML and link consumers (AST parsing, sandboxed table link interception) must tolerate same-host base differences and bare `#fragment` anchors rather than requiring exact `canonicalLink` prefix equality.
 
 ## API Surface & Domain Vocabulary
 
