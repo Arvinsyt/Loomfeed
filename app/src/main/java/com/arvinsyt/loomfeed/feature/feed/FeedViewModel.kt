@@ -7,13 +7,18 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Clock
+import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDiscoveryResult
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
+import com.arvinsyt.loomfeed.core.model.SyncSingleResult
+import com.arvinsyt.loomfeed.core.model.toMarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.ui.AddFeedCandidateItem
 import com.arvinsyt.loomfeed.core.ui.AddFeedSheetState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -88,10 +94,15 @@ data class MarkAllAsReadDialogState(
 @Immutable
 data class FeedUiState(
     val isInitialLoadComplete: Boolean = true,
+    val scope: ArticleListScope = ArticleListScope.All,
+    val scopeTitle: String? = null,
+    val scopeFeed: Feed? = null,
+    val scopeExists: Boolean = true,
     val selectedFilter: FeedFilter = FeedFilter.UNREAD,
     val unreadCount: Int = 0,
     val totalCount: Int = 0,
     val activeFeedCount: Int = 0,
+    val folders: List<Folder> = emptyList(),
     val isSyncing: Boolean = false,
     val addFeedSheet: AddFeedSheetState = AddFeedSheetState(),
     val contextMenuArticle: ArticleListItem? = null,
@@ -111,10 +122,17 @@ private data class LocalFeedInteractionState(
     val pendingMessage: FeedSnackbarMessage? = null,
 )
 
+private data class ScopeHeaderMetadata(
+    val title: String? = null,
+    val feed: Feed? = null,
+    val exists: Boolean = true,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class FeedViewModel(
     private val feedRepository: FeedRepository,
     private val clock: Clock,
+    val scope: ArticleListScope = ArticleListScope.All,
 ) : ViewModel() {
 
     private var nextMessageId = 0L
@@ -125,24 +143,67 @@ class FeedViewModel(
         .map { it.selectedFilter }
         .distinctUntilChanged()
         .flatMapLatest { filter ->
-            feedRepository.observePagedArticles(filter, retainedReadArticleIds)
+            feedRepository.observePagedArticles(
+                scope = scope,
+                filter = filter,
+                retainedReadArticleIds = retainedReadArticleIds,
+            )
         }
         .cachedIn(viewModelScope)
 
-    val uiState: StateFlow<FeedUiState> = combine(
-        localState,
-        feedRepository.observeUnreadCount(),
-        feedRepository.observeTotalCount(),
+    private val scopeHeaderFlow: Flow<ScopeHeaderMetadata> = when (scope) {
+        ArticleListScope.All -> flowOf(ScopeHeaderMetadata())
+        is ArticleListScope.Folder -> feedRepository.observeFolder(scope.folderId).map { folder ->
+            ScopeHeaderMetadata(
+                title = folder?.name,
+                exists = folder != null,
+            )
+        }
+
+        is ArticleListScope.Feed -> feedRepository.observeFeed(scope.feedId).map { feed ->
+            ScopeHeaderMetadata(
+                title = feed?.displayTitle,
+                feed = feed,
+                exists = feed != null,
+            )
+        }
+    }
+
+    private val countsAndFoldersFlow = combine(
+        feedRepository.observeUnreadCount(scope),
+        feedRepository.observeTotalCount(scope),
         feedRepository.observeActiveFeedCount(),
-    ) { local, unreadCount, totalCount, activeFeedCount ->
-        FeedUiState(
-            isInitialLoadComplete = true,
-            selectedFilter = local.selectedFilter,
+        feedRepository.observeFolders(),
+    ) { unreadCount, totalCount, activeFeedCount, folders ->
+        CountsAndFolders(
             unreadCount = unreadCount,
             totalCount = totalCount,
             activeFeedCount = activeFeedCount,
+            folders = folders,
+        )
+    }
+
+    val uiState: StateFlow<FeedUiState> = combine(
+        localState,
+        countsAndFoldersFlow,
+        scopeHeaderFlow,
+    ) { local, counts, header ->
+        val validSelectedFolderId = local.addFeedSheet.selectedFolderId?.takeIf { selectedId ->
+            counts.folders.any { it.id == selectedId }
+        }
+        FeedUiState(
+            isInitialLoadComplete = true,
+            scope = scope,
+            scopeTitle = header.title,
+            scopeFeed = header.feed,
+            scopeExists = header.exists,
+            selectedFilter = local.selectedFilter,
+            unreadCount = counts.unreadCount,
+            totalCount = counts.totalCount,
+            activeFeedCount = counts.activeFeedCount,
+            folders = counts.folders,
             isSyncing = local.isSyncing,
-            addFeedSheet = local.addFeedSheet,
+            addFeedSheet = local.addFeedSheet.copy(selectedFolderId = validSelectedFolderId),
             contextMenuArticle = local.contextMenuArticle,
             markAllAsReadDialog = local.markAllAsReadDialog,
             pendingMessage = local.pendingMessage,
@@ -150,7 +211,10 @@ class FeedViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = FeedUiState(isInitialLoadComplete = false),
+        initialValue = FeedUiState(
+            isInitialLoadComplete = false,
+            scope = scope,
+        ),
     )
 
     fun selectFilter(filter: FeedFilter) {
@@ -230,7 +294,7 @@ class FeedViewModel(
         localState.update {
             it.copy(
                 markAllAsReadDialog = MarkAllAsReadDialogState(
-                    scope = MarkAllAsReadScope.All,
+                    scope = scope.toMarkAllAsReadScope(),
                     cutoffEpochMillis = cutoffEpochMillis,
                     unreadCountSnapshot = unreadSnapshot,
                 ),
@@ -261,7 +325,34 @@ class FeedViewModel(
             val startedAtMs = clock.now().toEpochMilli()
             var failureMessage: FeedSnackbarMessage? = null
             try {
-                when (val result = feedRepository.syncAllFeeds()) {
+                val batchResult: SyncBatchResult = when (scope) {
+                    ArticleListScope.All -> feedRepository.syncAllFeeds()
+                    is ArticleListScope.Folder -> feedRepository.syncFolder(scope.folderId)
+                    is ArticleListScope.Feed -> when (val single = feedRepository.syncFeed(scope.feedId)) {
+                        is SyncSingleResult.Offline -> SyncBatchResult.Offline
+                        is SyncSingleResult.Failed -> SyncBatchResult.Completed(
+                            syncedFeedCount = 0,
+                            failedFeedCount = 1,
+                            insertedArticleCount = 0,
+                        )
+                        is SyncSingleResult.Updated -> SyncBatchResult.Completed(
+                            syncedFeedCount = 1,
+                            failedFeedCount = 0,
+                            insertedArticleCount = single.insertedCount,
+                        )
+                        is SyncSingleResult.NotModified -> SyncBatchResult.Completed(
+                            syncedFeedCount = 1,
+                            failedFeedCount = 0,
+                            insertedArticleCount = 0,
+                        )
+                        is SyncSingleResult.NotFound -> SyncBatchResult.Completed(
+                            syncedFeedCount = 0,
+                            failedFeedCount = 0,
+                            insertedArticleCount = 0,
+                        )
+                    }
+                }
+                when (batchResult) {
                     SyncBatchResult.Offline -> {
                         failureMessage = FeedSnackbarMessage.OfflineSyncBlocked(nextMessageId())
                     }
@@ -273,10 +364,10 @@ class FeedViewModel(
                         if (remainingMs > 0L) {
                             delay(remainingMs)
                         }
-                        if (result.failedFeedCount > 0) {
+                        if (batchResult.failedFeedCount > 0) {
                             failureMessage = FeedSnackbarMessage.SyncPartialFailure(
                                 id = nextMessageId(),
-                                failedCount = result.failedFeedCount,
+                                failedCount = batchResult.failedFeedCount,
                             )
                         }
                     }
@@ -292,11 +383,12 @@ class FeedViewModel(
         }
     }
 
-    fun openAddFeedSheet() {
+    fun openAddFeedSheet(initialFolderId: Long? = null) {
         localState.update {
             it.copy(
                 addFeedSheet = it.addFeedSheet.copy(
                     isOpen = true,
+                    selectedFolderId = initialFolderId ?: it.addFeedSheet.selectedFolderId,
                     errorCode = null,
                     errorDetail = null,
                 ),
@@ -326,6 +418,15 @@ class FeedViewModel(
                     errorCode = null,
                     errorDetail = null,
                 ),
+            )
+        }
+    }
+
+    fun onAddFeedFolderSelected(folderId: Long?) {
+        if (localState.value.addFeedSheet.isBusy) return
+        localState.update {
+            it.copy(
+                addFeedSheet = it.addFeedSheet.copy(selectedFolderId = folderId),
             )
         }
     }
@@ -435,6 +536,7 @@ class FeedViewModel(
             .filter { it.isSelected && !it.candidate.isAlreadySubscribed }
             .map { it.candidate }
         if (selected.isEmpty()) return
+        val targetFolderId = uiState.value.addFeedSheet.selectedFolderId
 
         viewModelScope.launch {
             localState.update {
@@ -449,7 +551,10 @@ class FeedViewModel(
 
             var batchResult: SubscribeBatchResult? = null
             try {
-                batchResult = feedRepository.subscribeDiscoveredFeeds(selected)
+                batchResult = feedRepository.subscribeDiscoveredFeeds(
+                    candidates = selected,
+                    folderId = targetFolderId,
+                )
             } finally {
                 val result = batchResult
                 when {
@@ -536,6 +641,13 @@ class FeedViewModel(
         nextMessageId += 1L
         return nextMessageId
     }
+
+    private data class CountsAndFolders(
+        val unreadCount: Int,
+        val totalCount: Int,
+        val activeFeedCount: Int,
+        val folders: List<Folder>,
+    )
 
     companion object {
         const val MIN_SYNC_INDICATOR_MILLIS = 400L

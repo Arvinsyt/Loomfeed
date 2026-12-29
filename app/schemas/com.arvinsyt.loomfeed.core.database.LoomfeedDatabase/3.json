@@ -1,0 +1,484 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "82dbb5a72268e811d2bc0cb793e1f06e",
+    "entities": [
+      {
+        "tableName": "folders",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `normalized_name` TEXT NOT NULL, `created_at` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normalizedName",
+            "columnName": "normalized_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_folders_normalized_name",
+            "unique": true,
+            "columnNames": [
+              "normalized_name"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_folders_normalized_name` ON `${TABLE_NAME}` (`normalized_name`)"
+          }
+        ]
+      },
+      {
+        "tableName": "feeds",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `canonical_url` TEXT NOT NULL, `site_url` TEXT, `remote_title` TEXT NOT NULL, `custom_title` TEXT, `folder_id` INTEGER, `favicon_url` TEXT, `etag` TEXT, `last_modified` TEXT, `feed_status` TEXT NOT NULL, `consecutive_failures` INTEGER NOT NULL, `last_error_code` TEXT, `last_error_summary` TEXT, `last_error_detail` TEXT, `backoff_until` INTEGER, `last_synced_at` INTEGER, `last_success_sync_at` INTEGER, `created_at` INTEGER NOT NULL, FOREIGN KEY(`folder_id`) REFERENCES `folders`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalUrl",
+            "columnName": "canonical_url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "siteUrl",
+            "columnName": "site_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "remoteTitle",
+            "columnName": "remote_title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customTitle",
+            "columnName": "custom_title",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "folderId",
+            "columnName": "folder_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "faviconUrl",
+            "columnName": "favicon_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "etag",
+            "columnName": "etag",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastModified",
+            "columnName": "last_modified",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "feedStatus",
+            "columnName": "feed_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consecutiveFailures",
+            "columnName": "consecutive_failures",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastErrorCode",
+            "columnName": "last_error_code",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastErrorSummary",
+            "columnName": "last_error_summary",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastErrorDetail",
+            "columnName": "last_error_detail",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "backoffUntil",
+            "columnName": "backoff_until",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastSyncedAt",
+            "columnName": "last_synced_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastSuccessSyncAt",
+            "columnName": "last_success_sync_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_feeds_canonical_url",
+            "unique": true,
+            "columnNames": [
+              "canonical_url"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_feeds_canonical_url` ON `${TABLE_NAME}` (`canonical_url`)"
+          },
+          {
+            "name": "index_feeds_folder_id",
+            "unique": false,
+            "columnNames": [
+              "folder_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_feeds_folder_id` ON `${TABLE_NAME}` (`folder_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "folders",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "folder_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "articles",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `feed_id` INTEGER, `origin_feed_title` TEXT, `origin_canonical_url` TEXT, `origin_site_url` TEXT, `remote_id` TEXT, `canonical_link` TEXT, `content_fingerprint` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `summary` TEXT NOT NULL, `body_html` TEXT NOT NULL, `body_plain_text` TEXT NOT NULL, `cover_image_url` TEXT, `published_at` INTEGER, `fetched_at` INTEGER NOT NULL, `effective_date` INTEGER NOT NULL, `is_read` INTEGER NOT NULL, `read_at` INTEGER, `is_starred` INTEGER NOT NULL, `starred_at` INTEGER, `reading_progress_block_index` INTEGER NOT NULL, `reading_progress_block_offset` REAL NOT NULL, FOREIGN KEY(`feed_id`) REFERENCES `feeds`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "feedId",
+            "columnName": "feed_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "originFeedTitle",
+            "columnName": "origin_feed_title",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "originCanonicalUrl",
+            "columnName": "origin_canonical_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "originSiteUrl",
+            "columnName": "origin_site_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "remoteId",
+            "columnName": "remote_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "canonicalLink",
+            "columnName": "canonical_link",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "contentFingerprint",
+            "columnName": "content_fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "author",
+            "columnName": "author",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "summary",
+            "columnName": "summary",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bodyHtml",
+            "columnName": "body_html",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bodyPlainText",
+            "columnName": "body_plain_text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "coverImageUrl",
+            "columnName": "cover_image_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "publishedAt",
+            "columnName": "published_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "effectiveDate",
+            "columnName": "effective_date",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isRead",
+            "columnName": "is_read",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "readAt",
+            "columnName": "read_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isStarred",
+            "columnName": "is_starred",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "starredAt",
+            "columnName": "starred_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "readingProgressBlockIndex",
+            "columnName": "reading_progress_block_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "readingProgressBlockOffset",
+            "columnName": "reading_progress_block_offset",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_articles_effective_date",
+            "unique": false,
+            "columnNames": [
+              "effective_date"
+            ],
+            "orders": [
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_articles_effective_date` ON `${TABLE_NAME}` (`effective_date` DESC)"
+          },
+          {
+            "name": "index_articles_is_read_effective_date",
+            "unique": false,
+            "columnNames": [
+              "is_read",
+              "effective_date"
+            ],
+            "orders": [
+              "ASC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_articles_is_read_effective_date` ON `${TABLE_NAME}` (`is_read` ASC, `effective_date` DESC)"
+          },
+          {
+            "name": "index_articles_is_starred_starred_at",
+            "unique": false,
+            "columnNames": [
+              "is_starred",
+              "starred_at"
+            ],
+            "orders": [
+              "ASC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_articles_is_starred_starred_at` ON `${TABLE_NAME}` (`is_starred` ASC, `starred_at` DESC)"
+          },
+          {
+            "name": "index_articles_feed_id_remote_id",
+            "unique": false,
+            "columnNames": [
+              "feed_id",
+              "remote_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_articles_feed_id_remote_id` ON `${TABLE_NAME}` (`feed_id`, `remote_id`)"
+          },
+          {
+            "name": "index_articles_feed_id_canonical_link",
+            "unique": false,
+            "columnNames": [
+              "feed_id",
+              "canonical_link"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_articles_feed_id_canonical_link` ON `${TABLE_NAME}` (`feed_id`, `canonical_link`)"
+          },
+          {
+            "name": "index_articles_feed_id_content_fingerprint",
+            "unique": false,
+            "columnNames": [
+              "feed_id",
+              "content_fingerprint"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_articles_feed_id_content_fingerprint` ON `${TABLE_NAME}` (`feed_id`, `content_fingerprint`)"
+          },
+          {
+            "name": "index_articles_is_read_is_starred_read_at",
+            "unique": false,
+            "columnNames": [
+              "is_read",
+              "is_starred",
+              "read_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_articles_is_read_is_starred_read_at` ON `${TABLE_NAME}` (`is_read`, `is_starred`, `read_at`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "feeds",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "feed_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "article_fts",
+        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS5(`title_tokens`, `feed_title_tokens`, `author_tokens`, `body_tokens`, tokenize=`unicode61`)",
+        "fields": [
+          {
+            "fieldPath": "titleTokens",
+            "columnName": "title_tokens",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "feedTitleTokens",
+            "columnName": "feed_title_tokens",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "authorTokens",
+            "columnName": "author_tokens",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bodyTokens",
+            "columnName": "body_tokens",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "rowid"
+          ]
+        },
+        "ftsVersion": "FTS5",
+        "ftsOptions": {
+          "tokenizer": "unicode61",
+          "tokenizerArgs": [],
+          "contentTable": "",
+          "languageIdColumnName": "",
+          "matchInfo": "FTS4",
+          "notIndexedColumns": [],
+          "prefixSizes": [],
+          "preferredOrder": "ASC",
+          "contentRowId": "",
+          "columnSize": true,
+          "detail": "FULL"
+        },
+        "contentSyncTriggers": []
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '82dbb5a72268e811d2bc0cb793e1f06e')"
+    ]
+  }
+}

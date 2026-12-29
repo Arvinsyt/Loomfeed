@@ -3,8 +3,11 @@ package com.arvinsyt.loomfeed.core.data
 import androidx.paging.PagingData
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,21 +44,62 @@ interface FeedLocalDataSource {
 
     suspend fun <T> inTransaction(block: suspend () -> T): T
 
+    fun observeFolders(): Flow<List<Folder>>
+
+    fun observeFolder(folderId: Long): Flow<Folder?>
+
+    suspend fun getAllFolders(): List<Folder>
+
+    suspend fun getFolderById(folderId: Long): Folder?
+
+    suspend fun getFolderByNormalizedName(normalizedName: String): Folder?
+
+    suspend fun insertFolder(folder: Folder): Long
+
+    suspend fun updateFolderName(
+        folderId: Long,
+        name: String,
+        normalizedName: String,
+    ): Boolean
+
+    suspend fun deleteFolder(folderId: Long): Boolean
+
     suspend fun getAllFeeds(): List<Feed>
+
+    suspend fun getFeedsByFolderId(folderId: Long): List<Feed>
 
     suspend fun getFeedById(feedId: Long): Feed?
 
+    fun observeFeed(feedId: Long): Flow<Feed?>
+
     suspend fun getFeedByCanonicalUrl(canonicalUrl: String): Feed?
+
+    fun observeFeedsWithUnreadCounts(): Flow<List<FeedDirectoryItem>>
 
     suspend fun insertFeed(feed: Feed): Long
 
     suspend fun updateFeed(feed: Feed)
+
+    suspend fun updateFeedMetadata(
+        feedId: Long,
+        customTitle: String?,
+        folderId: Long?,
+    ): Boolean
+
+    suspend fun unsubscribeFeed(feedId: Long): Boolean
 
     suspend fun getArticleKeysForFeed(feedId: Long): List<StoredArticleMatchKey>
 
     suspend fun insertArticles(articles: List<Article>): List<Long>
 
     suspend fun updateArticleSyncedContent(update: ArticleSyncedContentUpdate)
+
+    suspend fun reattachDetachedArticles(
+        feedId: Long,
+        canonicalUrl: String,
+    ): Int
+
+    suspend fun deleteDetachedArticle(articleId: Long): Boolean
 
     suspend fun setArticleReadStatus(
         articleId: Long,
@@ -76,13 +120,18 @@ interface FeedLocalDataSource {
     ): Int
 
     fun observePagedArticles(
+        scope: ArticleListScope = ArticleListScope.All,
         filter: FeedFilter,
         retainedReadArticleIds: StateFlow<Set<Long>> = EmptyArticleIdSetFlow,
     ): Flow<PagingData<ArticleListItem>>
 
-    fun observeUnreadCount(): Flow<Int>
+    fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>>
 
-    fun observeTotalCount(): Flow<Int>
+    fun observeUnreadCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
+
+    fun observeTotalCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
+
+    fun observeStarredCount(): Flow<Int>
 
     fun observeActiveFeedCount(): Flow<Int>
 }

@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +26,11 @@ class RoomMigrationTest {
         driver = BundledSQLiteDriver(),
         databaseClass = LoomfeedDatabase::class,
     )
+
+    @Before
+    fun cleanDatabaseFile() {
+        instrumentation.targetContext.deleteDatabase(TEST_DB_NAME)
+    }
 
     @Test
     fun migrate1To2_createsFeedsAndArticlesSchemaWhilePreservingExistingFtsRows() = runTest {
@@ -54,6 +61,61 @@ class RoomMigrationTest {
             connection.prepare("SELECT COUNT(*) FROM feeds").use { stmt ->
                 stmt.step()
                 assertEquals(1L, stmt.getLong(0))
+            }
+        }
+    }
+
+    @Test
+    fun migrate2To3_addsFoldersTableWithForeignKeyWhilePreservingFeedsAndArticles() = runTest {
+        helper.createDatabase(2).use { connection ->
+            connection.execSQL(
+                """
+                INSERT INTO feeds (id, canonical_url, remote_title, custom_title, folder_id, feed_status, consecutive_failures, created_at)
+                VALUES (10, 'https://example.com/feed.xml', '远端源', '自定义源', 999, 'HEALTHY', 0, 1000)
+                """.trimIndent(),
+            )
+            connection.execSQL(
+                """
+                INSERT INTO articles (
+                    id, feed_id, content_fingerprint, title, summary, body_html, body_plain_text,
+                    fetched_at, effective_date, is_read, is_starred,
+                    reading_progress_block_index, reading_progress_block_offset
+                )
+                VALUES (100, 10, 'fp-1', '既有文章', '摘要', '<p>正文</p>', '正文', 2000, 2000, 0, 1, 0, 0.0)
+                """.trimIndent(),
+            )
+        }
+
+        helper.runMigrationsAndValidate(
+            version = 3,
+            migrations = listOf(LoomfeedDatabase.MIGRATION_2_3),
+        ).use { connection ->
+            // Existing feed and article survive migration; dangling folder_id becomes NULL (Unfiled)
+            connection.prepare("SELECT custom_title, folder_id FROM feeds WHERE id = 10").use { stmt ->
+                assertTrue(stmt.step())
+                assertEquals("自定义源", stmt.getText(0))
+                assertTrue(stmt.isNull(1))
+            }
+            connection.prepare("SELECT feed_id, title FROM articles WHERE id = 100").use { stmt ->
+                assertTrue(stmt.step())
+                assertEquals(10L, stmt.getLong(0))
+                assertEquals("既有文章", stmt.getText(1))
+            }
+
+            // Deleting a Folder resets feeds.folder_id to NULL via ON DELETE SET NULL
+            connection.execSQL("PRAGMA foreign_keys = ON")
+            connection.execSQL(
+                """
+                INSERT INTO folders (id, name, normalized_name, created_at)
+                VALUES (1, 'Tech', 'tech', 3000)
+                """.trimIndent(),
+            )
+            connection.execSQL("UPDATE feeds SET folder_id = 1 WHERE id = 10")
+            connection.execSQL("DELETE FROM folders WHERE id = 1")
+
+            connection.prepare("SELECT folder_id FROM feeds WHERE id = 10").use { stmt ->
+                assertTrue(stmt.step())
+                assertTrue("Deleting folder must set feeds.folder_id to NULL", stmt.isNull(0))
             }
         }
     }

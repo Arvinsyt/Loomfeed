@@ -2,13 +2,23 @@ package com.arvinsyt.loomfeed.core.database
 
 import androidx.room3.ColumnInfo
 import androidx.room3.Entity
+import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
 
 @Entity(
     tableName = "feeds",
+    foreignKeys = [
+        ForeignKey(
+            entity = FolderEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["folder_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
     indices = [
         Index(value = ["canonical_url"], unique = true),
+        Index(value = ["folder_id"]),
     ],
 )
 data class FeedEntity(

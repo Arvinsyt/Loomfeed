@@ -53,6 +53,7 @@ class SyncCoordinator(
 
     suspend fun subscribeFeed(
         rawUrl: String,
+        folderId: Long? = null,
         preferredFaviconUrl: String? = null,
         fallbackFaviconUrl: String? = null,
     ): SubscribeResult {
@@ -112,6 +113,7 @@ class SyncCoordinator(
         return subscribePreflightedFeed(
             canonicalUrl = finalCanonicalUrl,
             parsedFeed = parsedFeed,
+            folderId = folderId,
             preferredFaviconUrl = preferredFaviconUrl ?: parsedFeed.iconUrl ?: fallbackFaviconUrl,
             etag = success.etag,
             lastModified = success.lastModified,
@@ -121,6 +123,7 @@ class SyncCoordinator(
     internal suspend fun subscribePreflightedFeed(
         canonicalUrl: String,
         parsedFeed: ParsedFeed,
+        folderId: Long? = null,
         preferredFaviconUrl: String?,
         etag: String?,
         lastModified: String?,
@@ -137,10 +140,12 @@ class SyncCoordinator(
                 return@inTransaction SubscribeResult.AlreadySubscribed(existing)
             }
 
+            val resolvedFolderId = folderId?.takeIf { localDataSource.getFolderById(it) != null }
             val newFeed = Feed(
                 canonicalUrl = normalizedUrl,
                 siteUrl = parsedFeed.siteUrl,
                 remoteTitle = parsedFeed.title,
+                folderId = resolvedFolderId,
                 faviconUrl = preferredFaviconUrl ?: parsedFeed.iconUrl,
                 etag = etag,
                 lastModified = lastModified,
@@ -153,14 +158,22 @@ class SyncCoordinator(
             val feedId = localDataSource.insertFeed(newFeed)
             val persistedFeed = newFeed.copy(id = feedId)
 
-            val articles = preparedCandidates.map { candidate ->
-                candidate.toNewArticle(feedId = feedId, fetchedAtEpochMillis = now)
-            }
-            localDataSource.insertArticles(articles)
+            // Re-attach any Detached Articles for this Canonical Feed URL inside the same transaction
+            // before merging the initial batch so 3-tier deduplication prevents any duplicate rows.
+            localDataSource.reattachDetachedArticles(
+                feedId = feedId,
+                canonicalUrl = normalizedUrl,
+            )
+
+            val mergeCounts = mergePreparedArticlesIntoFeed(
+                feedId = feedId,
+                preparedCandidates = preparedCandidates,
+                fetchedAtEpochMillis = now,
+            )
 
             SubscribeResult.Subscribed(
                 feed = persistedFeed,
-                insertedArticleCount = articles.size,
+                insertedArticleCount = mergeCounts.insertedCount,
             )
         }
     }
@@ -169,8 +182,17 @@ class SyncCoordinator(
         if (!networkMonitor.currentStatus().isOnline) {
             return SyncBatchResult.Offline
         }
+        return syncFeedsBatch(localDataSource.getAllFeeds())
+    }
 
-        val feeds = localDataSource.getAllFeeds()
+    suspend fun syncFolder(folderId: Long): SyncBatchResult {
+        if (!networkMonitor.currentStatus().isOnline) {
+            return SyncBatchResult.Offline
+        }
+        return syncFeedsBatch(localDataSource.getFeedsByFolderId(folderId))
+    }
+
+    private suspend fun syncFeedsBatch(feeds: List<Feed>): SyncBatchResult {
         if (feeds.isEmpty()) {
             return SyncBatchResult.Completed(
                 syncedFeedCount = 0,
@@ -372,62 +394,11 @@ class SyncCoordinator(
                         return@inTransaction it
                     }
 
-                    var insertedCount = 0
-                    var updatedCount = 0
-
-                    val existingKeys = localDataSource.getArticleKeysForFeed(feedId)
-                    val byRemoteId = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
-                    val byCanonicalLink = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
-                    val byFingerprint = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
-
-                    for (key in existingKeys) {
-                        key.remoteId?.let { byRemoteId.putIfAbsent(it, key) }
-                        key.canonicalLink?.let { byCanonicalLink.putIfAbsent(it, key) }
-                        byFingerprint.putIfAbsent(key.contentFingerprint, key)
-                    }
-
-                    val matchedIds = HashSet<Long>()
-                    val toInsert = mutableListOf<Article>()
-
-                    for (candidate in preparedCandidates) {
-                        val existing = candidate.remoteId?.let { byRemoteId[it] }
-                            ?: candidate.canonicalLink?.let { byCanonicalLink[it] }
-                            ?: byFingerprint[candidate.contentFingerprint]
-
-                        if (existing != null) {
-                            if (matchedIds.add(existing.id)) {
-                                val effectiveDate = computeEffectiveDate(
-                                    publishedAtEpochMillis = candidate.publishedAtEpochMillis,
-                                    fetchedAtEpochMillis = existing.fetchedAtEpochMillis,
-                                )
-                                localDataSource.updateArticleSyncedContent(
-                                    ArticleSyncedContentUpdate(
-                                        articleId = existing.id,
-                                        remoteId = candidate.remoteId ?: existing.remoteId,
-                                        canonicalLink = candidate.canonicalLink ?: existing.canonicalLink,
-                                        contentFingerprint = candidate.contentFingerprint,
-                                        title = candidate.title,
-                                        author = candidate.author,
-                                        summary = candidate.summary,
-                                        bodyHtml = candidate.bodyHtml,
-                                        bodyPlainText = candidate.bodyPlainText,
-                                        coverImageUrl = candidate.coverImageUrl,
-                                        publishedAtEpochMillis = candidate.publishedAtEpochMillis,
-                                        effectiveDateEpochMillis = effectiveDate,
-                                        resetReadingProgress = existing.bodyHtml != candidate.bodyHtml,
-                                    ),
-                                )
-                                updatedCount++
-                            }
-                        } else {
-                            toInsert += candidate.toNewArticle(feedId = feedId, fetchedAtEpochMillis = now)
-                        }
-                    }
-
-                    if (toInsert.isNotEmpty()) {
-                        localDataSource.insertArticles(toInsert)
-                        insertedCount = toInsert.size
-                    }
+                    val mergeCounts = mergePreparedArticlesIntoFeed(
+                        feedId = feedId,
+                        preparedCandidates = preparedCandidates,
+                        fetchedAtEpochMillis = now,
+                    )
 
                     localDataSource.updateFeed(
                         currentFeed.copy(
@@ -449,8 +420,8 @@ class SyncCoordinator(
 
                     SyncSingleResult.Updated(
                         feedId = feedId,
-                        insertedCount = insertedCount,
-                        updatedCount = updatedCount,
+                        insertedCount = mergeCounts.insertedCount,
+                        updatedCount = mergeCounts.updatedCount,
                     )
                 }
             }
@@ -591,6 +562,82 @@ class SyncCoordinator(
         publishedAtEpochMillis: Long?,
         fetchedAtEpochMillis: Long,
     ): Long = publishedAtEpochMillis?.coerceAtMost(fetchedAtEpochMillis) ?: fetchedAtEpochMillis
+
+    private suspend fun mergePreparedArticlesIntoFeed(
+        feedId: Long,
+        preparedCandidates: List<PreparedArticleCandidate>,
+        fetchedAtEpochMillis: Long,
+    ): ArticleMergeCounts {
+        var insertedCount = 0
+        var updatedCount = 0
+
+        val existingKeys = localDataSource.getArticleKeysForFeed(feedId)
+        val byRemoteId = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
+        val byCanonicalLink = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
+        val byFingerprint = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
+
+        for (key in existingKeys) {
+            key.remoteId?.let { byRemoteId.putIfAbsent(it, key) }
+            key.canonicalLink?.let { byCanonicalLink.putIfAbsent(it, key) }
+            byFingerprint.putIfAbsent(key.contentFingerprint, key)
+        }
+
+        val matchedIds = HashSet<Long>()
+        val toInsert = mutableListOf<Article>()
+
+        for (candidate in preparedCandidates) {
+            val existing = candidate.remoteId?.let { byRemoteId[it] }
+                ?: candidate.canonicalLink?.let { byCanonicalLink[it] }
+                ?: byFingerprint[candidate.contentFingerprint]
+
+            if (existing != null) {
+                if (matchedIds.add(existing.id)) {
+                    val effectiveDate = computeEffectiveDate(
+                        publishedAtEpochMillis = candidate.publishedAtEpochMillis,
+                        fetchedAtEpochMillis = existing.fetchedAtEpochMillis,
+                    )
+                    localDataSource.updateArticleSyncedContent(
+                        ArticleSyncedContentUpdate(
+                            articleId = existing.id,
+                            remoteId = candidate.remoteId ?: existing.remoteId,
+                            canonicalLink = candidate.canonicalLink ?: existing.canonicalLink,
+                            contentFingerprint = candidate.contentFingerprint,
+                            title = candidate.title,
+                            author = candidate.author,
+                            summary = candidate.summary,
+                            bodyHtml = candidate.bodyHtml,
+                            bodyPlainText = candidate.bodyPlainText,
+                            coverImageUrl = candidate.coverImageUrl,
+                            publishedAtEpochMillis = candidate.publishedAtEpochMillis,
+                            effectiveDateEpochMillis = effectiveDate,
+                            resetReadingProgress = existing.bodyHtml != candidate.bodyHtml,
+                        ),
+                    )
+                    updatedCount++
+                }
+            } else {
+                toInsert += candidate.toNewArticle(
+                    feedId = feedId,
+                    fetchedAtEpochMillis = fetchedAtEpochMillis,
+                )
+            }
+        }
+
+        if (toInsert.isNotEmpty()) {
+            localDataSource.insertArticles(toInsert)
+            insertedCount = toInsert.size
+        }
+
+        return ArticleMergeCounts(
+            insertedCount = insertedCount,
+            updatedCount = updatedCount,
+        )
+    }
+
+    private data class ArticleMergeCounts(
+        val insertedCount: Int,
+        val updatedCount: Int,
+    )
 
     private data class PreparedArticleCandidate(
         val remoteId: String?,

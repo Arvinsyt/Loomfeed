@@ -24,4 +24,7 @@ data class Article(
     val starredAtEpochMillis: Long? = null,
     val readingProgressBlockIndex: Int = 0,
     val readingProgressBlockOffset: Float = 0f,
-)
+) {
+    val isDetached: Boolean
+        get() = feedId == null
+}

@@ -12,4 +12,7 @@ data class ArticleListItem(
     val effectiveDateEpochMillis: Long,
     val isRead: Boolean,
     val isStarred: Boolean,
-)
+) {
+    val isDetached: Boolean
+        get() = feedId == null
+}

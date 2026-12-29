@@ -139,6 +139,7 @@ class FeedDiscoveryCoordinator(
 
     suspend fun subscribeDiscoveredFeeds(
         candidates: List<DiscoveredFeedCandidate>,
+        folderId: Long? = null,
     ): SubscribeBatchResult {
         val subscribed = mutableListOf<SubscribeResult.Subscribed>()
         val alreadySubscribed = mutableListOf<SubscribeResult.AlreadySubscribed>()
@@ -150,6 +151,7 @@ class FeedDiscoveryCoordinator(
                 syncCoordinator.subscribePreflightedFeed(
                     canonicalUrl = cached.canonicalUrl,
                     parsedFeed = cached.parsedFeed,
+                    folderId = folderId,
                     preferredFaviconUrl = candidate.faviconUrl,
                     etag = cached.etag,
                     lastModified = cached.lastModified,
@@ -158,6 +160,7 @@ class FeedDiscoveryCoordinator(
                 val faviconPlan = unpreflightedFaviconPlans[candidate.canonicalUrl]
                 syncCoordinator.subscribeFeed(
                     rawUrl = candidate.canonicalUrl,
+                    folderId = folderId,
                     preferredFaviconUrl = faviconPlan?.webpageBitmapIcon,
                     fallbackFaviconUrl = faviconPlan?.originFaviconUrl ?: candidate.faviconUrl,
                 )

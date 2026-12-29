@@ -64,6 +64,9 @@ interface ArticleDao {
     @Query("SELECT * FROM articles WHERE id = :articleId LIMIT 1")
     suspend fun getById(articleId: Long): ArticleEntity?
 
+    @Query("SELECT id FROM articles WHERE feed_id = :feedId AND is_starred = 0")
+    suspend fun getUnstarredIdsByFeedId(feedId: Long): List<Long>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(articles: List<ArticleEntity>): List<Long>
 
@@ -102,10 +105,51 @@ interface ArticleDao {
         resetReadingProgress: Boolean,
     )
 
+    @Query("DELETE FROM articles WHERE feed_id = :feedId AND is_starred = 0")
+    suspend fun deleteUnstarredByFeedId(feedId: Long): Int
+
+    @Query(
+        """
+        UPDATE articles
+        SET feed_id = NULL,
+            origin_feed_title = :originFeedTitle,
+            origin_canonical_url = :originCanonicalUrl,
+            origin_site_url = :originSiteUrl
+        WHERE feed_id = :feedId
+          AND is_starred = 1
+        """,
+    )
+    suspend fun detachStarredByFeedId(
+        feedId: Long,
+        originFeedTitle: String,
+        originCanonicalUrl: String,
+        originSiteUrl: String?,
+    ): Int
+
+    @Query(
+        """
+        UPDATE articles
+        SET feed_id = :feedId,
+            origin_feed_title = NULL,
+            origin_canonical_url = NULL,
+            origin_site_url = NULL
+        WHERE feed_id IS NULL
+          AND origin_canonical_url = :canonicalUrl
+        """,
+    )
+    suspend fun reattachDetachedByCanonicalUrl(
+        feedId: Long,
+        canonicalUrl: String,
+    ): Int
+
+    @Query("DELETE FROM articles WHERE id = :articleId AND feed_id IS NULL")
+    suspend fun deleteDetachedById(articleId: Long): Int
+
     @Query(
         """
         $ARTICLE_CARD_SELECT
-        WHERE a.is_read = 0
+        WHERE a.feed_id IS NOT NULL
+          AND a.is_read = 0
         ORDER BY a.effective_date DESC, a.id DESC
         """,
     )
@@ -114,7 +158,8 @@ interface ArticleDao {
     @Query(
         """
         $ARTICLE_CARD_SELECT
-        WHERE a.is_read = 0 OR a.id IN (:retainedArticleIds)
+        WHERE a.feed_id IS NOT NULL
+          AND (a.is_read = 0 OR a.id IN (:retainedArticleIds))
         ORDER BY a.effective_date DESC, a.id DESC
         """,
     )
@@ -123,10 +168,84 @@ interface ArticleDao {
     @Query(
         """
         $ARTICLE_CARD_SELECT
+        WHERE a.feed_id IS NOT NULL
         ORDER BY a.effective_date DESC, a.id DESC
         """,
     )
     fun pagingAllArticles(): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        $ARTICLE_CARD_SELECT
+        WHERE f.folder_id = :folderId
+          AND a.is_read = 0
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingFolderUnreadArticles(folderId: Long): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        $ARTICLE_CARD_SELECT
+        WHERE f.folder_id = :folderId
+          AND (a.is_read = 0 OR a.id IN (:retainedArticleIds))
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingFolderUnreadArticlesWithRetained(
+        folderId: Long,
+        retainedArticleIds: List<Long>,
+    ): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        $ARTICLE_CARD_SELECT
+        WHERE f.folder_id = :folderId
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingFolderAllArticles(folderId: Long): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        $ARTICLE_CARD_SELECT
+        WHERE a.feed_id = :feedId
+          AND a.is_read = 0
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingFeedUnreadArticles(feedId: Long): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        $ARTICLE_CARD_SELECT
+        WHERE a.feed_id = :feedId
+          AND (a.is_read = 0 OR a.id IN (:retainedArticleIds))
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingFeedUnreadArticlesWithRetained(
+        feedId: Long,
+        retainedArticleIds: List<Long>,
+    ): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        $ARTICLE_CARD_SELECT
+        WHERE a.feed_id = :feedId
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingFeedAllArticles(feedId: Long): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        $ARTICLE_CARD_SELECT
+        WHERE a.is_starred = 1
+        ORDER BY a.starred_at DESC, a.id DESC
+        """,
+    )
+    fun pagingStarredArticles(): PagingSource<Int, ArticleCardRow>
 
     @Query(
         """
@@ -161,7 +280,8 @@ interface ArticleDao {
         UPDATE articles
         SET is_read = 1,
             read_at = :readAt
-        WHERE is_read = 0
+        WHERE feed_id IS NOT NULL
+          AND is_read = 0
           AND fetched_at <= :cutoffEpochMillis
         """,
     )
@@ -202,11 +322,41 @@ interface ArticleDao {
         readAt: Long,
     ): Int
 
-    @Query("SELECT COUNT(*) FROM articles WHERE is_read = 0")
+    @Query("SELECT COUNT(*) FROM articles WHERE feed_id IS NOT NULL AND is_read = 0")
     fun observeUnreadCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM articles")
+    @Query("SELECT COUNT(*) FROM articles WHERE feed_id IS NOT NULL")
     fun observeTotalCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM articles a
+        INNER JOIN feeds f ON a.feed_id = f.id
+        WHERE f.folder_id = :folderId
+          AND a.is_read = 0
+        """,
+    )
+    fun observeFolderUnreadCount(folderId: Long): Flow<Int>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM articles a
+        INNER JOIN feeds f ON a.feed_id = f.id
+        WHERE f.folder_id = :folderId
+        """,
+    )
+    fun observeFolderTotalCount(folderId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM articles WHERE feed_id = :feedId AND is_read = 0")
+    fun observeFeedUnreadCount(feedId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM articles WHERE feed_id = :feedId")
+    fun observeFeedTotalCount(feedId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM articles WHERE is_starred = 1")
+    fun observeStarredCount(): Flow<Int>
 
     private companion object {
         const val ARTICLE_CARD_SELECT = """

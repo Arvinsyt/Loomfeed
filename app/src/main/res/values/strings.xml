@@ -5,6 +5,7 @@
     <string name="nav_feed">信息流</string>
     <string name="nav_starred">收藏</string>
     <string name="nav_subscriptions">订阅</string>
+    <string name="cd_navigate_back">返回</string>
 
     <!-- Zero-subscription empty state & actions -->
     <string name="empty_zero_subscriptions_title">还没有订阅任何内容</string>
@@ -24,6 +25,7 @@
     <string name="cd_mark_all_as_read">全部标为已读</string>
     <string name="cd_article_starred">已收藏</string>
     <string name="cd_article_unread">未读</string>
+    <string name="label_detached_feed">已退订</string>
     <string name="badge_overflow_99">99+</string>
 
     <!-- Article card swipe, context menu & Mark All as Read -->
@@ -38,12 +40,22 @@
     <string name="dialog_mark_all_read_message">将把当前 %1$d 篇未读文章标为已读，不会影响已收藏文章。</string>
     <string name="action_confirm_mark_all_read">全部已读</string>
     <string name="action_cancel">取消</string>
+    <string name="action_save">保存</string>
+    <string name="action_create">创建</string>
+    <string name="action_confirm_delete">删除</string>
+
+    <!-- Detached Article unstar confirmation -->
+    <string name="dialog_unstar_detached_title">取消收藏这篇已退订文章？</string>
+    <string name="dialog_unstar_detached_message">取消收藏将永久移除这篇来自已退订源的文章，且无法通过同步找回。</string>
+    <string name="action_confirm_remove_detached">永久移除</string>
+    <string name="snackbar_detached_article_removed">已取消收藏并移除脱钩文章</string>
 
     <!-- Add Feed sheet -->
     <string name="add_feed_sheet_title">添加订阅源</string>
     <string name="add_feed_sheet_subtitle">输入网站域名或 RSS、Atom、JSON Feed 地址，自动发现可订阅源</string>
     <string name="add_feed_url_label">网站或订阅地址</string>
     <string name="add_feed_url_placeholder">example.com 或 https://example.com/feed.xml</string>
+    <string name="add_feed_folder_heading">添加到分组</string>
     <string name="action_discover_feeds">查找订阅源</string>
     <string name="action_discovering_feeds">正在探测订阅源…</string>
     <string name="add_feed_candidates_heading">发现 %1$d 个订阅源</string>
@@ -52,6 +64,44 @@
     <string name="action_subscribing">正在订阅…</string>
     <string name="label_already_subscribed">已订阅</string>
     <string name="label_comment_feed">评论源</string>
+
+    <!-- Subscriptions directory, Folder management & Edit Feed -->
+    <string name="cd_create_folder">新建分组</string>
+    <string name="subscriptions_unfiled_heading">未分组</string>
+    <string name="subscriptions_folder_empty">暂无订阅源</string>
+    <string name="cd_folder_actions">管理分组</string>
+    <string name="cd_edit_feed">编辑订阅源</string>
+    <string name="subscriptions_feed_failing_status">同步失败（连续 %1$d 次）</string>
+    <string name="action_rename_folder">重命名分组</string>
+    <string name="action_delete_folder">删除分组</string>
+    <string name="dialog_create_folder_title">新建分组</string>
+    <string name="dialog_rename_folder_title">重命名分组</string>
+    <string name="folder_name_label">分组名称</string>
+    <string name="folder_name_placeholder">例如：技术深读、设计与产品</string>
+    <string name="error_folder_name_blank">请输入分组名称</string>
+    <string name="error_folder_name_duplicate">已存在同名分组</string>
+    <string name="dialog_delete_folder_title">删除分组「%1$s」？</string>
+    <string name="dialog_delete_folder_message_with_feeds">删除后仅解除分组归属，该分组下的 %1$d 个订阅源将移回「未分组」，不会删除任何订阅源或文章。</string>
+    <string name="dialog_delete_folder_message_empty">将删除该空分组，不会影响任何订阅源或文章。</string>
+
+    <string name="edit_feed_sheet_title">编辑订阅源</string>
+    <string name="edit_feed_custom_title_label">自定义标题（选填）</string>
+    <string name="edit_feed_custom_title_helper">留空将展示远端标题：%1$s</string>
+    <string name="edit_feed_folder_heading">归属分组</string>
+    <string name="edit_feed_url_label">规范订阅地址</string>
+    <string name="action_retry_sync">立即重试同步</string>
+    <string name="action_unsubscribe_feed">退订该订阅源</string>
+    <string name="dialog_unsubscribe_title">退订「%1$s」？</string>
+    <string name="dialog_unsubscribe_message">退订后将清理该源未收藏的文章；已收藏的文章会作为脱钩文章保留在「收藏」中。</string>
+    <string name="action_confirm_unsubscribe">确认退订</string>
+
+    <string name="snackbar_folder_created">已创建分组「%1$s」</string>
+    <string name="snackbar_folder_renamed">已将分组重命名为「%1$s」</string>
+    <string name="snackbar_folder_deleted">已删除分组「%1$s」，旗下订阅源已移回未分组</string>
+    <string name="snackbar_feed_updated">已更新「%1$s」</string>
+    <string name="snackbar_feed_unsubscribed">已退订「%1$s」</string>
+    <string name="snackbar_feed_retry_success">已同步「%1$s」</string>
+    <string name="snackbar_feed_retry_failed">「%1$s」同步仍然失败</string>
 
     <!-- Error & Snackbar messages -->
     <string name="error_invalid_url">请输入有效的 HTTP 或 HTTPS 订阅地址</string>

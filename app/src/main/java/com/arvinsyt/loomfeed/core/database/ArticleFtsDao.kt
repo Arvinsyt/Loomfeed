@@ -17,6 +17,12 @@ interface ArticleFtsDao {
     )
     suspend fun searchRowIds(matchQuery: String): List<Long>
 
+    @Query("DELETE FROM article_fts WHERE rowid = :rowId")
+    suspend fun deleteByRowId(rowId: Long)
+
+    @Query("DELETE FROM article_fts WHERE rowid IN (:rowIds)")
+    suspend fun deleteByRowIds(rowIds: List<Long>)
+
     @Query("SELECT sqlite_version()")
     suspend fun sqliteVersion(): String
 }

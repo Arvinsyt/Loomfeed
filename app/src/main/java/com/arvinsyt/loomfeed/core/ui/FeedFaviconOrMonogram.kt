@@ -1,0 +1,64 @@
+package com.arvinsyt.loomfeed.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+
+@Composable
+fun FeedFaviconOrMonogram(
+    faviconUrl: String?,
+    feedDisplayTitle: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+) {
+    var loadFailed by remember(faviconUrl) { mutableStateOf(false) }
+    val monogram = remember(feedDisplayTitle) {
+        feedDisplayTitle.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "R"
+    }
+    val shape = RoundedCornerShape(if (size >= 24.dp) 6.dp else 4.dp)
+
+    if (!faviconUrl.isNullOrBlank() && !loadFailed) {
+        AsyncImage(
+            model = faviconUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            onError = { loadFailed = true },
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = monogram,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+            )
+        }
+    }
+}

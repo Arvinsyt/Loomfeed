@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -135,6 +134,22 @@ fun ArticleCard(
                         modifier = Modifier.weight(1f, fill = false),
                     )
 
+                    if (article.isDetached) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = DetachedBadgeShape,
+                            color = colorScheme.surfaceContainerHigh,
+                            contentColor = colorScheme.onSurfaceVariant,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.label_detached_feed),
+                                style = typography.labelSmall,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+
                     Text(
                         text = " · ${formatRelativeTime(article.effectiveDateEpochMillis, nowEpochMillis)}",
                         style = typography.labelMedium,
@@ -199,48 +214,8 @@ fun ArticleCard(
     }
 }
 
-@Composable
-private fun FeedFaviconOrMonogram(
-    faviconUrl: String?,
-    feedDisplayTitle: String,
-) {
-    var loadFailed by remember(faviconUrl) { mutableStateOf(false) }
-    val monogram = remember(feedDisplayTitle) {
-        feedDisplayTitle.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "R"
-    }
-
-    if (!faviconUrl.isNullOrBlank() && !loadFailed) {
-        AsyncImage(
-            model = faviconUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            onError = { loadFailed = true },
-            modifier = Modifier
-                .size(18.dp)
-                .clip(FaviconShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(FaviconShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer)
-                .clearAndSetSemantics {},
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = monogram,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 private val CardShape = RoundedCornerShape(16.dp)
 private val ThumbnailShape = RoundedCornerShape(12.dp)
-private val FaviconShape = RoundedCornerShape(4.dp)
+private val DetachedBadgeShape = RoundedCornerShape(6.dp)
 private const val READ_THUMBNAIL_ALPHA = 0.72f
 private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f

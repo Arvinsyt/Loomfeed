@@ -4,16 +4,21 @@ import androidx.paging.PagingData
 import androidx.paging.testing.asSnapshot
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedDiscoveryResult
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.Folder
+import com.arvinsyt.loomfeed.core.model.FolderMutationResult
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncSingleResult
+import com.arvinsyt.loomfeed.core.model.UpdateFeedResult
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
 import com.arvinsyt.loomfeed.testing.TestAppContainer
@@ -474,10 +479,122 @@ class FeedViewModelTest {
         collector.cancel()
     }
 
+    @Test
+    fun scopedFeedViewModel_filtersFolderAndFeedArticlesAndMarksOnlyScopeAsRead() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val clock = FakeClock(Instant.ofEpochMilli(50_000L))
+        val local = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(
+            clock = clock,
+            dispatcherProvider = com.arvinsyt.loomfeed.testing.TestDispatcherProvider(dispatcher),
+            feedLocalDataSource = local,
+        )
+        val repo = container.feedRepository
+        val folder = (repo.createFolder("技术") as FolderMutationResult.Success).folder
+
+        val feedInFolder = local.insertFeed(
+            Feed(
+                canonicalUrl = "https://tech.example.com/feed.xml",
+                remoteTitle = "技术源原名",
+                customTitle = "我的技术源",
+                folderId = folder.id,
+                createdAtEpochMillis = 1_000L,
+            ),
+        )
+        val unfiledFeed = local.insertFeed(
+            Feed(
+                canonicalUrl = "https://other.example.com/feed.xml",
+                remoteTitle = "未分组源",
+                folderId = null,
+                createdAtEpochMillis = 1_000L,
+            ),
+        )
+        local.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedInFolder, title = "技术文章", fetchedAt = 10_000L, effectiveDate = 10_000L),
+                sampleArticle(feedId = unfiledFeed, title = "未分组文章", fetchedAt = 10_000L, effectiveDate = 10_000L),
+            ),
+        )
+
+        val folderVm = FeedViewModel(repo, clock, scope = ArticleListScope.Folder(folder.id))
+        val feedVm = FeedViewModel(repo, clock, scope = ArticleListScope.Feed(feedInFolder))
+        val c1 = backgroundScope.launch(dispatcher) { folderVm.uiState.collect {} }
+        val c2 = backgroundScope.launch(dispatcher) { feedVm.uiState.collect {} }
+        runCurrent()
+
+        assertEquals("技术", folderVm.uiState.value.scopeTitle)
+        assertEquals(1, folderVm.uiState.value.unreadCount)
+        assertEquals(listOf("技术文章"), folderVm.articles.asSnapshot().map { it.title })
+
+        assertEquals("我的技术源", feedVm.uiState.value.scopeTitle)
+        assertEquals(1, feedVm.uiState.value.unreadCount)
+        assertEquals(listOf("技术文章"), feedVm.articles.asSnapshot().map { it.title })
+
+        // Mark all as read in Folder scope leaves unfiled article unread
+        folderVm.openMarkAllAsReadDialog()
+        assertEquals(MarkAllAsReadScope.Folder(folder.id), folderVm.uiState.value.markAllAsReadDialog?.scope)
+        folderVm.confirmMarkAllAsRead()
+
+        assertEquals(0, folderVm.uiState.value.unreadCount)
+        val unfiledStored = local.snapshotArticles().single { it.feedId == unfiledFeed }
+        assertFalse("Unfiled article must remain unread after Folder Mark All as Read", unfiledStored.isRead)
+
+        c1.cancel()
+        c2.cancel()
+    }
+
+    @Test
+    fun addFeedSheet_passesSelectedFolderIdToSubscribeDiscoveredFeeds() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val folder = Folder(id = 42L, name = "精选", createdAtEpochMillis = 1_000L)
+        val candidate = DiscoveredFeedCandidate(
+            canonicalUrl = "https://example.com/rss.xml",
+            title = "精选源",
+            isPreselected = true,
+        )
+        val feed = Feed(
+            id = 1L,
+            canonicalUrl = candidate.canonicalUrl,
+            remoteTitle = candidate.title,
+            folderId = folder.id,
+            createdAtEpochMillis = 1_000L,
+        )
+        val repo = FakeFeedRepository(
+            folders = listOf(folder),
+            discoverResult = FeedDiscoveryResult.Discovered(listOf(candidate)),
+            batchSubscribeResult = SubscribeBatchResult(
+                subscribed = listOf(SubscribeResult.Subscribed(feed, insertedArticleCount = 2)),
+                alreadySubscribed = emptyList(),
+                failures = emptyList(),
+            ),
+        )
+        val viewModel = FeedViewModel(repo, FakeClock(Instant.parse("2026-12-29T04:00:00Z")))
+        val collector = backgroundScope.launch { viewModel.uiState.collect {} }
+        runCurrent()
+
+        viewModel.openAddFeedSheet()
+        viewModel.onAddFeedUrlChanged("example.com")
+        viewModel.discoverFeeds()
+        runCurrent()
+
+        viewModel.onAddFeedFolderSelected(folder.id)
+        runCurrent()
+        assertEquals(folder.id, viewModel.uiState.value.addFeedSheet.selectedFolderId)
+
+        viewModel.subscribeSelectedFeeds()
+        runCurrent()
+        assertEquals(folder.id, repo.lastSubscribedFolderId)
+
+        collector.cancel()
+    }
+
     private class FakeFeedRepository(
         unreadCount: Int = 0,
         totalCount: Int = 0,
         activeFeedCount: Int = 0,
+        folders: List<Folder> = emptyList(),
         private val syncAllResult: SyncBatchResult = SyncBatchResult.Completed(0, 0, 0),
         private val discoverResult: FeedDiscoveryResult = FeedDiscoveryResult.Failure(FeedErrorCode.NO_FEEDS_FOUND),
         private val batchSubscribeResult: SubscribeBatchResult = SubscribeBatchResult(emptyList(), emptyList(), emptyList()),
@@ -487,39 +604,76 @@ class FeedViewModelTest {
         private val unreadFlow = MutableStateFlow(unreadCount)
         private val totalFlow = MutableStateFlow(totalCount)
         private val activeFeedFlow = MutableStateFlow(activeFeedCount)
+        private val foldersFlow = MutableStateFlow(folders)
 
         var lastSubscribedCandidates: List<DiscoveredFeedCandidate> = emptyList()
             private set
 
+        var lastSubscribedFolderId: Long? = null
+            private set
+
+        override fun observeFolders(): Flow<List<Folder>> = foldersFlow
+
+        override fun observeFolder(folderId: Long): Flow<Folder?> = MutableStateFlow(null)
+
+        override fun observeFeed(feedId: Long): Flow<Feed?> = MutableStateFlow(null)
+
+        override fun observeFeedsWithUnreadCounts(): Flow<List<FeedDirectoryItem>> = MutableStateFlow(emptyList())
+
         override fun observePagedArticles(
+            scope: ArticleListScope,
             filter: FeedFilter,
             retainedReadArticleIds: StateFlow<Set<Long>>,
         ): Flow<PagingData<ArticleListItem>> = emptyFlow()
 
-        override fun observeUnreadCount(): Flow<Int> = unreadFlow
+        override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> = emptyFlow()
 
-        override fun observeTotalCount(): Flow<Int> = totalFlow
+        override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> = unreadFlow
+
+        override fun observeTotalCount(scope: ArticleListScope): Flow<Int> = totalFlow
+
+        override fun observeStarredCount(): Flow<Int> = MutableStateFlow(0)
 
         override fun observeActiveFeedCount(): Flow<Int> = activeFeedFlow
+
+        override suspend fun createFolder(name: String): FolderMutationResult = FolderMutationResult.BlankName
+
+        override suspend fun renameFolder(folderId: Long, newName: String): FolderMutationResult = FolderMutationResult.NotFound
+
+        override suspend fun deleteFolder(folderId: Long): Boolean = false
+
+        override suspend fun updateFeed(
+            feedId: Long,
+            customTitle: String?,
+            folderId: Long?,
+        ): UpdateFeedResult = UpdateFeedResult.NotFound
+
+        override suspend fun unsubscribeFeed(feedId: Long): Boolean = false
 
         override suspend fun discoverFeeds(rawInput: String): FeedDiscoveryResult = discoverResult
 
         override suspend fun subscribeDiscoveredFeeds(
             candidates: List<DiscoveredFeedCandidate>,
+            folderId: Long?,
         ): SubscribeBatchResult {
             lastSubscribedCandidates = candidates
+            lastSubscribedFolderId = folderId
             return batchSubscribeResult
         }
 
-        override suspend fun subscribeFeed(rawUrl: String): SubscribeResult = subscribeResult
+        override suspend fun subscribeFeed(rawUrl: String, folderId: Long?): SubscribeResult = subscribeResult
 
         override suspend fun syncAllFeeds(): SyncBatchResult = syncAllResult
+
+        override suspend fun syncFolder(folderId: Long): SyncBatchResult = syncAllResult
 
         override suspend fun syncFeed(feedId: Long): SyncSingleResult = SyncSingleResult.NotFound(feedId)
 
         override suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean = true
 
         override suspend fun setArticleStarredStatus(articleId: Long, isStarred: Boolean): Boolean = true
+
+        override suspend fun deleteDetachedArticle(articleId: Long): Boolean = true
 
         override suspend fun markAllAsRead(scope: MarkAllAsReadScope, cutoffEpochMillis: Long): Int = 0
     }

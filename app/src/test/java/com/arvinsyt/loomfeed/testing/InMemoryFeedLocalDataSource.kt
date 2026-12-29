@@ -11,8 +11,11 @@ import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.StoredArticleMatchKey
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,25 +31,112 @@ import kotlinx.coroutines.sync.withLock
 class InMemoryFeedLocalDataSource : FeedLocalDataSource {
 
     private val mutex = Mutex()
+    private var nextFolderId = 1L
     private var nextFeedId = 1L
     private var nextArticleId = 1L
 
+    private val foldersFlow = MutableStateFlow<List<Folder>>(emptyList())
     private val feedsFlow = MutableStateFlow<List<Feed>>(emptyList())
     private val articlesFlow = MutableStateFlow<List<Article>>(emptyList())
 
     override suspend fun <T> inTransaction(block: suspend () -> T): T = block()
 
+    override fun observeFolders(): Flow<List<Folder>> = foldersFlow.map { folders ->
+        folders.sortedWith(compareBy<Folder> { it.name.lowercase() }.thenBy { it.id })
+    }
+
+    override fun observeFolder(folderId: Long): Flow<Folder?> = foldersFlow.map { folders ->
+        folders.firstOrNull { it.id == folderId }
+    }
+
+    override suspend fun getAllFolders(): List<Folder> =
+        foldersFlow.value.sortedWith(compareBy<Folder> { it.name.lowercase() }.thenBy { it.id })
+
+    override suspend fun getFolderById(folderId: Long): Folder? =
+        foldersFlow.value.firstOrNull { it.id == folderId }
+
+    override suspend fun getFolderByNormalizedName(normalizedName: String): Folder? =
+        foldersFlow.value.firstOrNull { it.normalizedName == normalizedName }
+
+    override suspend fun insertFolder(folder: Folder): Long = mutex.withLock {
+        check(foldersFlow.value.none { it.normalizedName == folder.normalizedName }) {
+            "UNIQUE constraint failed: folders.normalized_name (${folder.normalizedName})"
+        }
+        val assignedId = if (folder.id > 0L) folder.id else nextFolderId++
+        foldersFlow.value = foldersFlow.value + folder.copy(id = assignedId)
+        assignedId
+    }
+
+    override suspend fun updateFolderName(
+        folderId: Long,
+        name: String,
+        normalizedName: String,
+    ): Boolean = mutex.withLock {
+        check(foldersFlow.value.none { it.id != folderId && it.normalizedName == normalizedName }) {
+            "UNIQUE constraint failed: folders.normalized_name ($normalizedName)"
+        }
+        var updated = false
+        foldersFlow.value = foldersFlow.value.map { existing ->
+            if (existing.id == folderId) {
+                updated = true
+                existing.copy(name = name)
+            } else {
+                existing
+            }
+        }
+        updated
+    }
+
+    override suspend fun deleteFolder(folderId: Long): Boolean = mutex.withLock {
+        val existed = foldersFlow.value.any { it.id == folderId }
+        if (!existed) return false
+        foldersFlow.value = foldersFlow.value.filterNot { it.id == folderId }
+        // Mirror SQLite ON DELETE SET NULL on feeds.folder_id
+        feedsFlow.value = feedsFlow.value.map { feed ->
+            if (feed.folderId == folderId) feed.copy(folderId = null) else feed
+        }
+        true
+    }
+
     override suspend fun getAllFeeds(): List<Feed> = feedsFlow.value
+
+    override suspend fun getFeedsByFolderId(folderId: Long): List<Feed> =
+        feedsFlow.value.filter { it.folderId == folderId }
 
     override suspend fun getFeedById(feedId: Long): Feed? =
         feedsFlow.value.firstOrNull { it.id == feedId }
 
+    override fun observeFeed(feedId: Long): Flow<Feed?> =
+        feedsFlow.map { feeds -> feeds.firstOrNull { it.id == feedId } }
+
     override suspend fun getFeedByCanonicalUrl(canonicalUrl: String): Feed? =
         feedsFlow.value.firstOrNull { it.canonicalUrl == canonicalUrl }
+
+    override fun observeFeedsWithUnreadCounts(): Flow<List<FeedDirectoryItem>> =
+        combine(feedsFlow, articlesFlow) { feeds, articles ->
+            val unreadByFeedId = articles
+                .asSequence()
+                .filter { !it.isRead && it.feedId != null }
+                .groupingBy { it.feedId!! }
+                .eachCount()
+            feeds
+                .sortedWith(compareBy<Feed> { it.displayTitle.lowercase() }.thenBy { it.id })
+                .map { feed ->
+                    FeedDirectoryItem(
+                        feed = feed,
+                        unreadCount = unreadByFeedId[feed.id] ?: 0,
+                    )
+                }
+        }
 
     override suspend fun insertFeed(feed: Feed): Long = mutex.withLock {
         check(feedsFlow.value.none { it.canonicalUrl == feed.canonicalUrl }) {
             "UNIQUE constraint failed: feeds.canonical_url (${feed.canonicalUrl})"
+        }
+        if (feed.folderId != null) {
+            check(foldersFlow.value.any { it.id == feed.folderId }) {
+                "FOREIGN KEY constraint failed: feeds.folder_id (${feed.folderId})"
+            }
         }
         val assignedId = if (feed.id > 0L) feed.id else nextFeedId++
         feedsFlow.value = feedsFlow.value + feed.copy(id = assignedId)
@@ -55,10 +145,60 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
 
     override suspend fun updateFeed(feed: Feed) {
         mutex.withLock {
+            if (feed.folderId != null) {
+                check(foldersFlow.value.any { it.id == feed.folderId }) {
+                    "FOREIGN KEY constraint failed: feeds.folder_id (${feed.folderId})"
+                }
+            }
             feedsFlow.value = feedsFlow.value.map { existing ->
                 if (existing.id == feed.id) feed else existing
             }
         }
+    }
+
+    override suspend fun updateFeedMetadata(
+        feedId: Long,
+        customTitle: String?,
+        folderId: Long?,
+    ): Boolean = mutex.withLock {
+        if (folderId != null) {
+            check(foldersFlow.value.any { it.id == folderId }) {
+                "FOREIGN KEY constraint failed: feeds.folder_id ($folderId)"
+            }
+        }
+        var updated = false
+        feedsFlow.value = feedsFlow.value.map { existing ->
+            if (existing.id == feedId) {
+                updated = true
+                existing.copy(
+                    customTitle = customTitle,
+                    folderId = folderId,
+                )
+            } else {
+                existing
+            }
+        }
+        updated
+    }
+
+    override suspend fun unsubscribeFeed(feedId: Long): Boolean = mutex.withLock {
+        val feed = feedsFlow.value.firstOrNull { it.id == feedId } ?: return false
+        articlesFlow.value = articlesFlow.value.mapNotNull { article ->
+            if (article.feedId != feedId) {
+                article
+            } else if (article.isStarred) {
+                article.copy(
+                    feedId = null,
+                    originFeedTitle = feed.displayTitle,
+                    originCanonicalUrl = feed.canonicalUrl,
+                    originSiteUrl = feed.siteUrl,
+                )
+            } else {
+                null
+            }
+        }
+        feedsFlow.value = feedsFlow.value.filterNot { it.id == feedId }
+        true
     }
 
     override suspend fun getArticleKeysForFeed(feedId: Long): List<StoredArticleMatchKey> =
@@ -110,6 +250,33 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
                 }
             }
         }
+    }
+
+    override suspend fun reattachDetachedArticles(
+        feedId: Long,
+        canonicalUrl: String,
+    ): Int = mutex.withLock {
+        var count = 0
+        articlesFlow.value = articlesFlow.value.map { existing ->
+            if (existing.feedId == null && existing.originCanonicalUrl == canonicalUrl) {
+                count += 1
+                existing.copy(
+                    feedId = feedId,
+                    originFeedTitle = null,
+                    originCanonicalUrl = null,
+                    originSiteUrl = null,
+                )
+            } else {
+                existing
+            }
+        }
+        count
+    }
+
+    override suspend fun deleteDetachedArticle(articleId: Long): Boolean = mutex.withLock {
+        val before = articlesFlow.value.size
+        articlesFlow.value = articlesFlow.value.filterNot { it.id == articleId && it.feedId == null }
+        articlesFlow.value.size < before
     }
 
     override suspend fun setArticleReadStatus(
@@ -166,7 +333,7 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
         var count = 0
         articlesFlow.value = articlesFlow.value.map { existing ->
             val matchesScope = when (scope) {
-                MarkAllAsReadScope.All -> true
+                MarkAllAsReadScope.All -> existing.feedId != null
                 is MarkAllAsReadScope.Feed -> existing.feedId == scope.feedId
                 is MarkAllAsReadScope.Folder -> existing.feedId != null && existing.feedId in folderFeedIds.orEmpty()
             }
@@ -184,11 +351,12 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
     }
 
     override fun observePagedArticles(
+        scope: ArticleListScope,
         filter: FeedFilter,
         retainedReadArticleIds: StateFlow<Set<Long>>,
     ): Flow<PagingData<ArticleListItem>> {
         val pagingSourceFactory = InvalidatingPagingSourceFactory {
-            val snapshot = buildArticleListItems(filter, retainedReadArticleIds.value)
+            val snapshot = buildArticleListItems(scope, filter, retainedReadArticleIds.value)
             InMemoryListPagingSource(snapshot)
         }
         return channelFlow {
@@ -219,40 +387,102 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
         }
     }
 
+    override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> {
+        val pagingSourceFactory = InvalidatingPagingSourceFactory {
+            val feedsById = feedsFlow.value.associateBy { it.id }
+            val snapshot = articlesFlow.value
+                .filter { it.isStarred }
+                .sortedWith(
+                    compareByDescending<Article> { it.starredAtEpochMillis ?: Long.MIN_VALUE }
+                        .thenByDescending { it.id },
+                )
+                .map { article -> article.toListItem(feedsById) }
+            InMemoryListPagingSource(snapshot)
+        }
+        return channelFlow {
+            val invalidator = launch {
+                combine(articlesFlow, feedsFlow) { _, _ -> Unit }
+                    .drop(1)
+                    .collect {
+                        pagingSourceFactory.invalidate()
+                    }
+            }
+            try {
+                Pager(
+                    config = PagingConfig(
+                        pageSize = 30,
+                        enablePlaceholders = false,
+                    ),
+                    pagingSourceFactory = pagingSourceFactory,
+                ).flow.collect { pagingData ->
+                    send(pagingData)
+                }
+            } finally {
+                invalidator.cancel()
+            }
+        }
+    }
+
     private fun buildArticleListItems(
+        scope: ArticleListScope,
         filter: FeedFilter,
         retainedReadArticleIds: Set<Long>,
     ): List<ArticleListItem> {
         val feedsById = feedsFlow.value.associateBy { it.id }
+        val folderFeedIds: Set<Long>? = (scope as? ArticleListScope.Folder)?.let { folderScope ->
+            feedsFlow.value.filter { it.folderId == folderScope.folderId }.map { it.id }.toSet()
+        }
         return articlesFlow.value
-            .filter { filter == FeedFilter.ALL || !it.isRead || it.id in retainedReadArticleIds }
-            .sortedWith(compareByDescending<Article> { it.effectiveDateEpochMillis }.thenByDescending { it.id })
-            .map { article ->
-                val feed = article.feedId?.let { feedsById[it] }
-                ArticleListItem(
-                    id = article.id,
-                    feedId = article.feedId,
-                    feedDisplayTitle = feed?.displayTitle ?: article.originFeedTitle.orEmpty(),
-                    feedFaviconUrl = feed?.faviconUrl,
-                    canonicalLink = article.canonicalLink,
-                    title = article.title,
-                    summary = article.summary,
-                    coverImageUrl = article.coverImageUrl,
-                    effectiveDateEpochMillis = article.effectiveDateEpochMillis,
-                    isRead = article.isRead,
-                    isStarred = article.isStarred,
-                )
+            .filter { article ->
+                val inScope = when (scope) {
+                    ArticleListScope.All -> article.feedId != null
+                    is ArticleListScope.Folder -> article.feedId != null && article.feedId in folderFeedIds.orEmpty()
+                    is ArticleListScope.Feed -> article.feedId == scope.feedId
+                }
+                inScope && (filter == FeedFilter.ALL || !article.isRead || article.id in retainedReadArticleIds)
             }
+            .sortedWith(compareByDescending<Article> { it.effectiveDateEpochMillis }.thenByDescending { it.id })
+            .map { article -> article.toListItem(feedsById) }
     }
 
-    override fun observeUnreadCount(): Flow<Int> =
-        articlesFlow.map { articles -> articles.count { !it.isRead } }
+    private fun Article.toListItem(feedsById: Map<Long, Feed>): ArticleListItem {
+        val feed = feedId?.let { feedsById[it] }
+        return ArticleListItem(
+            id = id,
+            feedId = feedId,
+            feedDisplayTitle = feed?.displayTitle ?: originFeedTitle.orEmpty(),
+            feedFaviconUrl = feed?.faviconUrl,
+            canonicalLink = canonicalLink,
+            title = title,
+            summary = summary,
+            coverImageUrl = coverImageUrl,
+            effectiveDateEpochMillis = effectiveDateEpochMillis,
+            isRead = isRead,
+            isStarred = isStarred,
+        )
+    }
 
-    override fun observeTotalCount(): Flow<Int> =
-        articlesFlow.map { it.size }
+    override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> =
+        combine(articlesFlow, feedsFlow) { articles, feeds ->
+            articles.count { !it.isRead && it.matchesScope(scope, feeds) }
+        }
+
+    override fun observeTotalCount(scope: ArticleListScope): Flow<Int> =
+        combine(articlesFlow, feedsFlow) { articles, feeds ->
+            articles.count { it.matchesScope(scope, feeds) }
+        }
+
+    override fun observeStarredCount(): Flow<Int> =
+        articlesFlow.map { articles -> articles.count { it.isStarred } }
 
     override fun observeActiveFeedCount(): Flow<Int> =
         feedsFlow.map { it.size }
+
+    private fun Article.matchesScope(scope: ArticleListScope, feeds: List<Feed>): Boolean = when (scope) {
+        ArticleListScope.All -> feedId != null
+        is ArticleListScope.Feed -> feedId == scope.feedId
+        is ArticleListScope.Folder -> feedId != null && feeds.any { it.id == feedId && it.folderId == scope.folderId }
+    }
 
     fun snapshotArticles(): List<Article> = articlesFlow.value
 

@@ -2,13 +2,17 @@ package com.arvinsyt.loomfeed.core.data
 
 import androidx.paging.testing.asSnapshot
 import androidx.room3.Room
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.arvinsyt.loomfeed.core.database.ArticleFtsEntity
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
 import com.arvinsyt.loomfeed.core.model.Article
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -18,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,13 +72,13 @@ class RoomFeedLocalDataSourceTest {
         assertEquals(3, localDataSource.observeUnreadCount().first())
         assertEquals(4, localDataSource.observeTotalCount().first())
 
-        val unreadItems = localDataSource.observePagedArticles(FeedFilter.UNREAD).asSnapshot {
+        val unreadItems = localDataSource.observePagedArticles(filter = FeedFilter.UNREAD).asSnapshot {
             scrollTo(index = 2)
         }
         assertEquals(listOf("最新未读", "居中未读", "最旧未读"), unreadItems.map { it.title })
         assertTrue(unreadItems.all { !it.isRead && it.feedDisplayTitle == "自定义展示名" })
 
-        val allItems = localDataSource.observePagedArticles(FeedFilter.ALL).asSnapshot {
+        val allItems = localDataSource.observePagedArticles(filter = FeedFilter.ALL).asSnapshot {
             scrollTo(index = 3)
         }
         assertEquals(listOf("最新未读", "最新已读", "居中未读", "最旧未读"), allItems.map { it.title })
@@ -173,7 +178,10 @@ class RoomFeedLocalDataSourceTest {
         assertTrue("Starred must survive read toggle", rowB.isStarred)
         assertEquals(5_000L, rowB.starredAt)
 
-        val unreadWithRetained = localDataSource.observePagedArticles(FeedFilter.UNREAD, retainedIds).asSnapshot {
+        val unreadWithRetained = localDataSource.observePagedArticles(
+            filter = FeedFilter.UNREAD,
+            retainedReadArticleIds = retainedIds,
+        ).asSnapshot {
             scrollTo(index = 2)
         }
         assertEquals(listOf("文章A", "文章B", "文章C"), unreadWithRetained.map { it.title })
@@ -191,11 +199,14 @@ class RoomFeedLocalDataSourceTest {
 
     @Test
     fun markAllAsRead_honorsAllFolderFeedScopesCutoffAndStarredStateInRoom() = runTest {
+        val folderId = localDataSource.insertFolder(
+            Folder(name = "分组七", createdAtEpochMillis = 500L),
+        )
         val feedFolder1A = localDataSource.insertFeed(
             Feed(
                 canonicalUrl = "https://a.example.com/feed.xml",
                 remoteTitle = "分组源A",
-                folderId = 7L,
+                folderId = folderId,
                 createdAtEpochMillis = 1_000L,
             ),
         )
@@ -203,7 +214,7 @@ class RoomFeedLocalDataSourceTest {
             Feed(
                 canonicalUrl = "https://b.example.com/feed.xml",
                 remoteTitle = "分组源B",
-                folderId = 7L,
+                folderId = folderId,
                 createdAtEpochMillis = 1_000L,
             ),
         )
@@ -245,7 +256,7 @@ class RoomFeedLocalDataSourceTest {
         assertEquals(
             1,
             localDataSource.markAllAsRead(
-                scope = MarkAllAsReadScope.Folder(7L),
+                scope = MarkAllAsReadScope.Folder(folderId),
                 cutoffEpochMillis = 1_000L,
                 readAtEpochMillis = 21_000L,
             ),
@@ -266,12 +277,203 @@ class RoomFeedLocalDataSourceTest {
         assertFalse("Post-cutoff article stays unread", database.articleDao().getById(ids[1])!!.isRead)
     }
 
+    @Test
+    fun folderUniquenessAndDeleteRollback_enforcesNormalizedNameAndMovesFeedsToUnfiled() = runTest {
+        val techId = localDataSource.insertFolder(Folder(name = "Tech", createdAtEpochMillis = 1_000L))
+        try {
+            localDataSource.insertFolder(Folder(name = "  tech  ", createdAtEpochMillis = 2_000L))
+            fail("Expected UNIQUE constraint violation for case-insensitive duplicate folder name")
+        } catch (_: SQLiteException) {
+            // expected
+        }
+
+        val feedId = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://tech.example.com/rss.xml",
+                remoteTitle = "技术周报",
+                folderId = techId,
+                createdAtEpochMillis = 1_500L,
+            ),
+        )
+        val articleId = localDataSource.insertArticles(
+            listOf(sampleArticle(feedId = feedId, title = "技术文章", effectiveDate = 2_000L, isRead = false)),
+        ).single()
+
+        assertTrue(localDataSource.deleteFolder(techId))
+
+        assertNull(localDataSource.getFolderById(techId))
+        val movedFeed = localDataSource.getFeedById(feedId)!!
+        assertNull("Deleting folder must move feeds back to Unfiled", movedFeed.folderId)
+        assertEquals("技术文章", database.articleDao().getById(articleId)!!.title)
+    }
+
+    @Test
+    fun unsubscribeDetachReattachAndDeleteDetached_preservesStarredSnapshotsAndCleansUnstarred() = runTest {
+        val folderId = localDataSource.insertFolder(Folder(name = "设计", createdAtEpochMillis = 500L))
+        val feedId = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://design.example.com/feed.xml",
+                siteUrl = "https://design.example.com",
+                remoteTitle = "远端设计源",
+                customTitle = "我的设计周刊",
+                folderId = folderId,
+                createdAtEpochMillis = 1_000L,
+            ),
+        )
+        val otherFeedId = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://other.example.com/feed.xml",
+                remoteTitle = "其他源",
+                createdAtEpochMillis = 1_000L,
+            ),
+        )
+
+        val ids = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedId, title = "未收藏文章", effectiveDate = 1_000L, isRead = false, isStarred = false),
+                sampleArticle(
+                    feedId = feedId,
+                    title = "已收藏文章一",
+                    effectiveDate = 2_000L,
+                    isRead = false,
+                    isStarred = true,
+                    starredAt = 5_000L,
+                ),
+                sampleArticle(
+                    feedId = otherFeedId,
+                    title = "他源收藏文章",
+                    effectiveDate = 1_500L,
+                    isRead = true,
+                    isStarred = true,
+                    starredAt = 6_000L,
+                ),
+            ),
+        )
+        database.articleFtsDao().upsert(
+            ArticleFtsEntity(
+                rowId = ids[0],
+                titleTokens = "未 收藏",
+                feedTitleTokens = "设计",
+                authorTokens = "",
+                bodyTokens = "正文",
+            ),
+        )
+
+        // Unsubscribe feedId -> deletes unstarred article + FTS row, detaches starred with Display Title snapshot
+        assertTrue(localDataSource.unsubscribeFeed(feedId))
+        assertNull(localDataSource.getFeedById(feedId))
+        assertNull("Unstarred article must be deleted on unsubscribe", database.articleDao().getById(ids[0]))
+        assertTrue(
+            "Unstarred FTS row must be removed",
+            database.articleFtsDao().searchRowIds("收藏").isEmpty(),
+        )
+
+        val detached = database.articleDao().getById(ids[1])!!
+        assertNull(detached.feedId)
+        assertEquals("我的设计周刊", detached.originFeedTitle)
+        assertEquals("https://design.example.com/feed.xml", detached.originCanonicalUrl)
+        assertEquals("https://design.example.com", detached.originSiteUrl)
+        assertTrue(detached.isStarred)
+
+        // Starred paging returns newest starredAt first, including Detached Articles
+        val starredItems = localDataSource.observePagedStarredArticles().asSnapshot { scrollTo(index = 1) }
+        assertEquals(listOf("他源收藏文章", "已收藏文章一"), starredItems.map { it.title })
+        assertTrue(starredItems[1].isDetached)
+        assertEquals("我的设计周刊", starredItems[1].feedDisplayTitle)
+
+        // Feed tab counts exclude Detached Articles
+        assertEquals(0, localDataSource.observeUnreadCount(ArticleListScope.All).first())
+        assertEquals(1, localDataSource.observeTotalCount(ArticleListScope.All).first())
+        assertEquals(2, localDataSource.observeStarredCount().first())
+
+        // Re-subscribing same canonical URL re-attaches Detached Articles in same transaction
+        val newFeedId = localDataSource.inTransaction {
+            val inserted = localDataSource.insertFeed(
+                Feed(
+                    canonicalUrl = "https://design.example.com/feed.xml",
+                    siteUrl = "https://design.example.com",
+                    remoteTitle = "远端设计源",
+                    createdAtEpochMillis = 9_000L,
+                ),
+            )
+            assertEquals(1, localDataSource.reattachDetachedArticles(inserted, "https://design.example.com/feed.xml"))
+            inserted
+        }
+        val reattached = database.articleDao().getById(ids[1])!!
+        assertEquals(newFeedId, reattached.feedId)
+        assertNull(reattached.originFeedTitle)
+        assertNull(reattached.originCanonicalUrl)
+        assertNull(reattached.originSiteUrl)
+        assertTrue(reattached.isStarred)
+
+        // Unsubscribe again and confirm deleting Detached Article removes it permanently
+        assertTrue(localDataSource.unsubscribeFeed(newFeedId))
+        assertTrue(localDataSource.deleteDetachedArticle(ids[1]))
+        assertNull(database.articleDao().getById(ids[1]))
+        // Active starred article is NOT deleted by deleteDetachedArticle
+        assertFalse(localDataSource.deleteDetachedArticle(ids[2]))
+        assertEquals("他源收藏文章", database.articleDao().getById(ids[2])!!.title)
+    }
+
+    @Test
+    fun scopedPagingAndDirectoryUnreadCounts_filterByFolderAndFeedAccurately() = runTest {
+        val folderA = localDataSource.insertFolder(Folder(name = "开发", createdAtEpochMillis = 100L))
+        val feedA = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://a.example.com/rss.xml",
+                remoteTitle = "源A",
+                customTitle = "自定义源A",
+                folderId = folderA,
+                createdAtEpochMillis = 200L,
+            ),
+        )
+        val feedB = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://b.example.com/rss.xml",
+                remoteTitle = "未分组源B",
+                folderId = null,
+                createdAtEpochMillis = 200L,
+            ),
+        )
+        localDataSource.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedA, title = "A未读", effectiveDate = 300L, isRead = false),
+                sampleArticle(feedId = feedA, title = "A已读", effectiveDate = 200L, isRead = true),
+                sampleArticle(feedId = feedB, title = "B未读", effectiveDate = 400L, isRead = false),
+            ),
+        )
+
+        val directory = localDataSource.observeFeedsWithUnreadCounts().first()
+        assertEquals(2, directory.size)
+        val dirById = directory.associateBy { it.feed.id }
+        assertEquals(1, dirById.getValue(feedA).unreadCount)
+        assertEquals(1, dirById.getValue(feedB).unreadCount)
+
+        assertEquals(1, localDataSource.observeUnreadCount(ArticleListScope.Folder(folderA)).first())
+        assertEquals(2, localDataSource.observeTotalCount(ArticleListScope.Folder(folderA)).first())
+        assertEquals(1, localDataSource.observeUnreadCount(ArticleListScope.Feed(feedA)).first())
+        assertEquals(2, localDataSource.observeTotalCount(ArticleListScope.Feed(feedA)).first())
+
+        val folderAll = localDataSource.observePagedArticles(
+            scope = ArticleListScope.Folder(folderA),
+            filter = FeedFilter.ALL,
+        ).asSnapshot { scrollTo(index = 1) }
+        assertEquals(listOf("A未读", "A已读"), folderAll.map { it.title })
+
+        val feedUnread = localDataSource.observePagedArticles(
+            scope = ArticleListScope.Feed(feedB),
+            filter = FeedFilter.UNREAD,
+        ).asSnapshot()
+        assertEquals(listOf("B未读"), feedUnread.map { it.title })
+    }
+
     private fun sampleArticle(
         feedId: Long,
         title: String,
         effectiveDate: Long,
         isRead: Boolean,
         isStarred: Boolean = false,
+        starredAt: Long? = if (isStarred) 950L else null,
         fetchedAt: Long = effectiveDate + 10L,
         remoteId: String? = "guid-$title",
         canonicalLink: String? = "https://example.com/$title",
@@ -292,7 +494,7 @@ class RoomFeedLocalDataSourceTest {
         isRead = isRead,
         readAtEpochMillis = if (isRead) 900L else null,
         isStarred = isStarred,
-        starredAtEpochMillis = if (isStarred) 950L else null,
+        starredAtEpochMillis = starredAt,
         readingProgressBlockIndex = progressBlockIndex,
         readingProgressBlockOffset = progressBlockOffset,
     )

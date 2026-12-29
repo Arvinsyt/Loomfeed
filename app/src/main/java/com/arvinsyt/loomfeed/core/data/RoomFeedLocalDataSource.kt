@@ -10,19 +10,25 @@ import androidx.room3.useWriterConnection
 import com.arvinsyt.loomfeed.core.database.ArticleCardRow
 import com.arvinsyt.loomfeed.core.database.ArticleEntity
 import com.arvinsyt.loomfeed.core.database.FeedEntity
+import com.arvinsyt.loomfeed.core.database.FeedWithUnreadCountRow
+import com.arvinsyt.loomfeed.core.database.FolderEntity
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
 import com.arvinsyt.loomfeed.core.database.StoredArticleKeyRow
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.FeedStatus
+import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class RoomFeedLocalDataSource(
@@ -30,8 +36,10 @@ class RoomFeedLocalDataSource(
     private val pageSize: Int = DEFAULT_PAGE_SIZE,
 ) : FeedLocalDataSource {
 
+    private val folderDao = database.folderDao()
     private val feedDao = database.feedDao()
     private val articleDao = database.articleDao()
+    private val articleFtsDao = database.articleFtsDao()
 
     override suspend fun <T> inTransaction(block: suspend () -> T): T =
         database.useWriterConnection { transactor ->
@@ -40,20 +48,88 @@ class RoomFeedLocalDataSource(
             }
         }
 
+    override fun observeFolders(): Flow<List<Folder>> =
+        folderDao.observeAll().map { entities -> entities.map { it.toDomain() } }
+
+    override fun observeFolder(folderId: Long): Flow<Folder?> =
+        folderDao.observeById(folderId).map { it?.toDomain() }
+
+    override suspend fun getAllFolders(): List<Folder> =
+        folderDao.getAll().map { it.toDomain() }
+
+    override suspend fun getFolderById(folderId: Long): Folder? =
+        folderDao.getById(folderId)?.toDomain()
+
+    override suspend fun getFolderByNormalizedName(normalizedName: String): Folder? =
+        folderDao.getByNormalizedName(normalizedName)?.toDomain()
+
+    override suspend fun insertFolder(folder: Folder): Long =
+        folderDao.insert(folder.toEntity())
+
+    override suspend fun updateFolderName(
+        folderId: Long,
+        name: String,
+        normalizedName: String,
+    ): Boolean = folderDao.updateName(
+        folderId = folderId,
+        name = name,
+        normalizedName = normalizedName,
+    ) > 0
+
+    override suspend fun deleteFolder(folderId: Long): Boolean =
+        folderDao.deleteById(folderId) > 0
+
     override suspend fun getAllFeeds(): List<Feed> =
         feedDao.getAll().map { it.toDomain() }
+
+    override suspend fun getFeedsByFolderId(folderId: Long): List<Feed> =
+        feedDao.getByFolderId(folderId).map { it.toDomain() }
 
     override suspend fun getFeedById(feedId: Long): Feed? =
         feedDao.getById(feedId)?.toDomain()
 
+    override fun observeFeed(feedId: Long): Flow<Feed?> =
+        feedDao.observeById(feedId).map { it?.toDomain() }
+
     override suspend fun getFeedByCanonicalUrl(canonicalUrl: String): Feed? =
         feedDao.getByCanonicalUrl(canonicalUrl)?.toDomain()
+
+    override fun observeFeedsWithUnreadCounts(): Flow<List<FeedDirectoryItem>> =
+        feedDao.observeAllWithUnreadCounts().map { rows -> rows.map { it.toDomain() } }
 
     override suspend fun insertFeed(feed: Feed): Long =
         feedDao.insert(feed.toEntity())
 
     override suspend fun updateFeed(feed: Feed) {
         feedDao.update(feed.toEntity())
+    }
+
+    override suspend fun updateFeedMetadata(
+        feedId: Long,
+        customTitle: String?,
+        folderId: Long?,
+    ): Boolean = feedDao.updateMetadata(
+        feedId = feedId,
+        customTitle = customTitle,
+        folderId = folderId,
+    ) > 0
+
+    override suspend fun unsubscribeFeed(feedId: Long): Boolean = inTransaction {
+        val feed = feedDao.getById(feedId)?.toDomain() ?: return@inTransaction false
+        val unstarredIds = articleDao.getUnstarredIdsByFeedId(feedId)
+        if (unstarredIds.isNotEmpty()) {
+            unstarredIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                articleFtsDao.deleteByRowIds(chunk)
+            }
+        }
+        articleDao.deleteUnstarredByFeedId(feedId)
+        articleDao.detachStarredByFeedId(
+            feedId = feedId,
+            originFeedTitle = feed.displayTitle,
+            originCanonicalUrl = feed.canonicalUrl,
+            originSiteUrl = feed.siteUrl,
+        )
+        feedDao.deleteById(feedId) > 0
     }
 
     override suspend fun getArticleKeysForFeed(feedId: Long): List<StoredArticleMatchKey> =
@@ -80,6 +156,24 @@ class RoomFeedLocalDataSource(
             effectiveDate = update.effectiveDateEpochMillis,
             resetReadingProgress = update.resetReadingProgress,
         )
+    }
+
+    override suspend fun reattachDetachedArticles(
+        feedId: Long,
+        canonicalUrl: String,
+    ): Int = articleDao.reattachDetachedByCanonicalUrl(
+        feedId = feedId,
+        canonicalUrl = canonicalUrl,
+    )
+
+    override suspend fun deleteDetachedArticle(articleId: Long): Boolean = inTransaction {
+        val deleted = articleDao.deleteDetachedById(articleId)
+        if (deleted > 0) {
+            articleFtsDao.deleteByRowId(articleId)
+            true
+        } else {
+            false
+        }
     }
 
     override suspend fun setArticleReadStatus(
@@ -126,21 +220,39 @@ class RoomFeedLocalDataSource(
     }
 
     override fun observePagedArticles(
+        scope: ArticleListScope,
         filter: FeedFilter,
         retainedReadArticleIds: StateFlow<Set<Long>>,
     ): Flow<PagingData<ArticleListItem>> {
         val pagingSourceFactory = InvalidatingPagingSourceFactory {
-            when (filter) {
-                FeedFilter.UNREAD -> {
-                    val retained = retainedReadArticleIds.value
-                    if (retained.isEmpty()) {
+            val retained = retainedReadArticleIds.value
+            when (scope) {
+                ArticleListScope.All -> when (filter) {
+                    FeedFilter.UNREAD -> if (retained.isEmpty()) {
                         articleDao.pagingUnreadArticles()
                     } else {
                         articleDao.pagingUnreadArticlesWithRetained(retained.toList())
                     }
+                    FeedFilter.ALL -> articleDao.pagingAllArticles()
                 }
 
-                FeedFilter.ALL -> articleDao.pagingAllArticles()
+                is ArticleListScope.Folder -> when (filter) {
+                    FeedFilter.UNREAD -> if (retained.isEmpty()) {
+                        articleDao.pagingFolderUnreadArticles(scope.folderId)
+                    } else {
+                        articleDao.pagingFolderUnreadArticlesWithRetained(scope.folderId, retained.toList())
+                    }
+                    FeedFilter.ALL -> articleDao.pagingFolderAllArticles(scope.folderId)
+                }
+
+                is ArticleListScope.Feed -> when (filter) {
+                    FeedFilter.UNREAD -> if (retained.isEmpty()) {
+                        articleDao.pagingFeedUnreadArticles(scope.feedId)
+                    } else {
+                        articleDao.pagingFeedUnreadArticlesWithRetained(scope.feedId, retained.toList())
+                    }
+                    FeedFilter.ALL -> articleDao.pagingFeedAllArticles(scope.feedId)
+                }
             }
         }
         return channelFlow {
@@ -170,16 +282,55 @@ class RoomFeedLocalDataSource(
         }
     }
 
-    override fun observeUnreadCount(): Flow<Int> = articleDao.observeUnreadCount()
+    override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> =
+        Pager(
+            config = PagingConfig(
+                pageSize = pageSize,
+                prefetchDistance = pageSize / 2,
+                enablePlaceholders = false,
+            ),
+            pagingSourceFactory = { articleDao.pagingStarredArticles() },
+        ).flow.map { pagingData -> pagingData.map { row -> row.toDomain() } }
 
-    override fun observeTotalCount(): Flow<Int> = articleDao.observeTotalCount()
+    override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> = when (scope) {
+        ArticleListScope.All -> articleDao.observeUnreadCount()
+        is ArticleListScope.Folder -> articleDao.observeFolderUnreadCount(scope.folderId)
+        is ArticleListScope.Feed -> articleDao.observeFeedUnreadCount(scope.feedId)
+    }
+
+    override fun observeTotalCount(scope: ArticleListScope): Flow<Int> = when (scope) {
+        ArticleListScope.All -> articleDao.observeTotalCount()
+        is ArticleListScope.Folder -> articleDao.observeFolderTotalCount(scope.folderId)
+        is ArticleListScope.Feed -> articleDao.observeFeedTotalCount(scope.feedId)
+    }
+
+    override fun observeStarredCount(): Flow<Int> = articleDao.observeStarredCount()
 
     override fun observeActiveFeedCount(): Flow<Int> = feedDao.observeCount()
 
     private companion object {
         const val DEFAULT_PAGE_SIZE = 30
+        const val SQLITE_BIND_CHUNK_SIZE = 500
     }
 }
+
+private fun FolderEntity.toDomain(): Folder = Folder(
+    id = id,
+    name = name,
+    createdAtEpochMillis = createdAt,
+)
+
+private fun Folder.toEntity(): FolderEntity = FolderEntity(
+    id = id,
+    name = name,
+    normalizedName = normalizedName,
+    createdAt = createdAtEpochMillis,
+)
+
+private fun FeedWithUnreadCountRow.toDomain(): FeedDirectoryItem = FeedDirectoryItem(
+    feed = feed.toDomain(),
+    unreadCount = unreadCount,
+)
 
 private fun FeedEntity.toDomain(): Feed = Feed(
     id = id,

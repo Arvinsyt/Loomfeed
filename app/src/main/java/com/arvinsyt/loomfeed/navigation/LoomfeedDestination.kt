@@ -17,6 +17,12 @@ sealed interface LoomfeedDestination : NavKey {
 
     @Serializable
     data object Subscriptions : LoomfeedDestination
+
+    @Serializable
+    data class FolderArticles(val folderId: Long) : LoomfeedDestination
+
+    @Serializable
+    data class FeedArticles(val feedId: Long) : LoomfeedDestination
 }
 
 internal enum class TopLevelTab(

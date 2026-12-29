@@ -33,6 +33,7 @@ import androidx.paging.compose.itemKey
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedEmptyState
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.ui.SwipeableArticleCard
 import com.arvinsyt.loomfeed.core.ui.ZeroSubscriptionsEmptyState
@@ -58,7 +59,7 @@ fun FeedScreen(
         return
     }
 
-    if (!uiState.hasActiveFeeds) {
+    if (uiState.scope == ArticleListScope.All && !uiState.hasActiveFeeds) {
         ZeroSubscriptionsEmptyState(
             onAddFeedClick = onAddFeedClick,
             onImportOpmlClick = onImportOpmlClick,

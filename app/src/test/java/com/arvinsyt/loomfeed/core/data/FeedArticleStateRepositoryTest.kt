@@ -3,6 +3,7 @@ package com.arvinsyt.loomfeed.core.data
 import androidx.paging.testing.asSnapshot
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
@@ -123,7 +124,10 @@ class FeedArticleStateRepositoryTest {
 
         assertEquals(2, repo.observeUnreadCount().first())
 
-        val unreadItems = repo.observePagedArticles(FeedFilter.UNREAD, retainedIds).asSnapshot()
+        val unreadItems = repo.observePagedArticles(
+            filter = FeedFilter.UNREAD,
+            retainedReadArticleIds = retainedIds,
+        ).asSnapshot()
         assertEquals(listOf("最新未读", "点开后留位", "较早未读"), unreadItems.map { it.title })
         assertTrue(unreadItems[1].isRead)
         assertEquals("https://example.com/点开后留位", unreadItems[1].canonicalLink)
@@ -136,11 +140,14 @@ class FeedArticleStateRepositoryTest {
         val container = TestAppContainer(clock = clock, feedLocalDataSource = localDataSource)
         val repo = container.feedRepository
 
+        val folder1Id = localDataSource.insertFolder(
+            Folder(name = "分组一", createdAtEpochMillis = 500L),
+        )
         val feedFolder1A = localDataSource.insertFeed(
             Feed(
                 canonicalUrl = "https://a.example.com/rss.xml",
                 remoteTitle = "分组一源A",
-                folderId = 10L,
+                folderId = folder1Id,
                 createdAtEpochMillis = 1_000L,
             ),
         )
@@ -148,7 +155,7 @@ class FeedArticleStateRepositoryTest {
             Feed(
                 canonicalUrl = "https://b.example.com/rss.xml",
                 remoteTitle = "分组一源B",
-                folderId = 10L,
+                folderId = folder1Id,
                 createdAtEpochMillis = 1_000L,
             ),
         )
@@ -223,9 +230,9 @@ class FeedArticleStateRepositoryTest {
         assertFalse("Other feed in same folder untouched", byId.getValue(ids[3]).isRead)
         assertFalse("Unfiled feed untouched", byId.getValue(ids[4]).isRead)
 
-        // 2. Single Folder scope (folder 10) with cutoff = 10_000L
+        // 2. Single Folder scope with cutoff = 10_000L
         clock.advanceByMillis(5_000L)
-        val folderMarked = repo.markAllAsRead(MarkAllAsReadScope.Folder(10L), cutoffEpochMillis = 10_000L)
+        val folderMarked = repo.markAllAsRead(MarkAllAsReadScope.Folder(folder1Id), cutoffEpochMillis = 10_000L)
         assertEquals(1, folderMarked)
 
         byId = localDataSource.snapshotArticles().associateBy { it.id }

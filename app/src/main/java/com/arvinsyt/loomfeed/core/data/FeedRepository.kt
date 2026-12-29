@@ -2,45 +2,88 @@ package com.arvinsyt.loomfeed.core.data
 
 import androidx.paging.PagingData
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
+import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedDiscoveryResult
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.Folder
+import com.arvinsyt.loomfeed.core.model.FolderMutationResult
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncSingleResult
+import com.arvinsyt.loomfeed.core.model.UpdateFeedResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 interface FeedRepository {
     val inFlightFeedIds: StateFlow<Set<Long>>
 
+    fun observeFolders(): Flow<List<Folder>>
+
+    fun observeFolder(folderId: Long): Flow<Folder?>
+
+    fun observeFeed(feedId: Long): Flow<Feed?>
+
+    fun observeFeedsWithUnreadCounts(): Flow<List<FeedDirectoryItem>>
+
     fun observePagedArticles(
+        scope: ArticleListScope = ArticleListScope.All,
         filter: FeedFilter,
         retainedReadArticleIds: StateFlow<Set<Long>> = EmptyArticleIdSetFlow,
     ): Flow<PagingData<ArticleListItem>>
 
-    fun observeUnreadCount(): Flow<Int>
+    fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>>
 
-    fun observeTotalCount(): Flow<Int>
+    fun observeUnreadCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
+
+    fun observeTotalCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
+
+    fun observeStarredCount(): Flow<Int>
 
     fun observeActiveFeedCount(): Flow<Int>
 
+    suspend fun createFolder(name: String): FolderMutationResult
+
+    suspend fun renameFolder(folderId: Long, newName: String): FolderMutationResult
+
+    suspend fun deleteFolder(folderId: Long): Boolean
+
+    suspend fun updateFeed(
+        feedId: Long,
+        customTitle: String?,
+        folderId: Long?,
+    ): UpdateFeedResult
+
+    suspend fun unsubscribeFeed(feedId: Long): Boolean
+
     suspend fun discoverFeeds(rawInput: String): FeedDiscoveryResult
 
-    suspend fun subscribeDiscoveredFeeds(candidates: List<DiscoveredFeedCandidate>): SubscribeBatchResult
+    suspend fun subscribeDiscoveredFeeds(
+        candidates: List<DiscoveredFeedCandidate>,
+        folderId: Long? = null,
+    ): SubscribeBatchResult
 
-    suspend fun subscribeFeed(rawUrl: String): SubscribeResult
+    suspend fun subscribeFeed(
+        rawUrl: String,
+        folderId: Long? = null,
+    ): SubscribeResult
 
     suspend fun syncAllFeeds(): SyncBatchResult
+
+    suspend fun syncFolder(folderId: Long): SyncBatchResult
 
     suspend fun syncFeed(feedId: Long): SyncSingleResult
 
     suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean
 
     suspend fun setArticleStarredStatus(articleId: Long, isStarred: Boolean): Boolean
+
+    suspend fun deleteDetachedArticle(articleId: Long): Boolean
 
     suspend fun markAllAsRead(
         scope: MarkAllAsReadScope,
@@ -57,33 +100,122 @@ class DefaultFeedRepository(
 
     override val inFlightFeedIds: StateFlow<Set<Long>> = syncCoordinator.inFlightFeedIds
 
+    override fun observeFolders(): Flow<List<Folder>> = localDataSource.observeFolders()
+
+    override fun observeFolder(folderId: Long): Flow<Folder?> = localDataSource.observeFolder(folderId)
+
+    override fun observeFeed(feedId: Long): Flow<Feed?> = localDataSource.observeFeed(feedId)
+
+    override fun observeFeedsWithUnreadCounts(): Flow<List<FeedDirectoryItem>> =
+        localDataSource.observeFeedsWithUnreadCounts()
+
     override fun observePagedArticles(
+        scope: ArticleListScope,
         filter: FeedFilter,
         retainedReadArticleIds: StateFlow<Set<Long>>,
     ): Flow<PagingData<ArticleListItem>> =
-        localDataSource.observePagedArticles(filter, retainedReadArticleIds)
+        localDataSource.observePagedArticles(scope, filter, retainedReadArticleIds)
 
-    override fun observeUnreadCount(): Flow<Int> = localDataSource.observeUnreadCount()
+    override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> =
+        localDataSource.observePagedStarredArticles()
 
-    override fun observeTotalCount(): Flow<Int> = localDataSource.observeTotalCount()
+    override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> =
+        localDataSource.observeUnreadCount(scope)
+
+    override fun observeTotalCount(scope: ArticleListScope): Flow<Int> =
+        localDataSource.observeTotalCount(scope)
+
+    override fun observeStarredCount(): Flow<Int> = localDataSource.observeStarredCount()
 
     override fun observeActiveFeedCount(): Flow<Int> = localDataSource.observeActiveFeedCount()
+
+    override suspend fun createFolder(name: String): FolderMutationResult {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return FolderMutationResult.BlankName
+        val normalized = Folder.normalizeName(trimmed)
+        return localDataSource.inTransaction {
+            if (localDataSource.getFolderByNormalizedName(normalized) != null) {
+                return@inTransaction FolderMutationResult.DuplicateName
+            }
+            val folder = Folder(
+                name = trimmed,
+                createdAtEpochMillis = clock.now().toEpochMilli(),
+            )
+            val id = localDataSource.insertFolder(folder)
+            FolderMutationResult.Success(folder.copy(id = id))
+        }
+    }
+
+    override suspend fun renameFolder(folderId: Long, newName: String): FolderMutationResult {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return FolderMutationResult.BlankName
+        val normalized = Folder.normalizeName(trimmed)
+        return localDataSource.inTransaction {
+            val existing = localDataSource.getFolderById(folderId)
+                ?: return@inTransaction FolderMutationResult.NotFound
+            val conflict = localDataSource.getFolderByNormalizedName(normalized)
+            if (conflict != null && conflict.id != folderId) {
+                return@inTransaction FolderMutationResult.DuplicateName
+            }
+            localDataSource.updateFolderName(
+                folderId = folderId,
+                name = trimmed,
+                normalizedName = normalized,
+            )
+            FolderMutationResult.Success(existing.copy(name = trimmed))
+        }
+    }
+
+    override suspend fun deleteFolder(folderId: Long): Boolean =
+        localDataSource.deleteFolder(folderId)
+
+    override suspend fun updateFeed(
+        feedId: Long,
+        customTitle: String?,
+        folderId: Long?,
+    ): UpdateFeedResult {
+        val normalizedCustomTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
+        return localDataSource.inTransaction {
+            val existing = localDataSource.getFeedById(feedId)
+                ?: return@inTransaction UpdateFeedResult.NotFound
+            if (folderId != null && localDataSource.getFolderById(folderId) == null) {
+                return@inTransaction UpdateFeedResult.FolderNotFound
+            }
+            localDataSource.updateFeedMetadata(
+                feedId = feedId,
+                customTitle = normalizedCustomTitle,
+                folderId = folderId,
+            )
+            UpdateFeedResult.Updated(
+                existing.copy(
+                    customTitle = normalizedCustomTitle,
+                    folderId = folderId,
+                ),
+            )
+        }
+    }
+
+    override suspend fun unsubscribeFeed(feedId: Long): Boolean =
+        localDataSource.unsubscribeFeed(feedId)
 
     override suspend fun discoverFeeds(rawInput: String): FeedDiscoveryResult =
         discoveryCoordinator.discoverFeeds(rawInput)
 
     override suspend fun subscribeDiscoveredFeeds(
         candidates: List<DiscoveredFeedCandidate>,
-    ): SubscribeBatchResult = discoveryCoordinator.subscribeDiscoveredFeeds(candidates)
+        folderId: Long?,
+    ): SubscribeBatchResult = discoveryCoordinator.subscribeDiscoveredFeeds(candidates, folderId)
 
-    override suspend fun subscribeFeed(rawUrl: String): SubscribeResult =
-        syncCoordinator.subscribeFeed(rawUrl)
+    override suspend fun subscribeFeed(
+        rawUrl: String,
+        folderId: Long?,
+    ): SubscribeResult = syncCoordinator.subscribeFeed(rawUrl = rawUrl, folderId = folderId)
 
-    override suspend fun syncAllFeeds(): SyncBatchResult =
-        syncCoordinator.syncAllFeeds()
+    override suspend fun syncAllFeeds(): SyncBatchResult = syncCoordinator.syncAllFeeds()
 
-    override suspend fun syncFeed(feedId: Long): SyncSingleResult =
-        syncCoordinator.syncFeed(feedId)
+    override suspend fun syncFolder(folderId: Long): SyncBatchResult = syncCoordinator.syncFolder(folderId)
+
+    override suspend fun syncFeed(feedId: Long): SyncSingleResult = syncCoordinator.syncFeed(feedId)
 
     override suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean =
         localDataSource.setArticleReadStatus(
@@ -98,6 +230,9 @@ class DefaultFeedRepository(
             isStarred = isStarred,
             starredAtEpochMillis = if (isStarred) clock.now().toEpochMilli() else null,
         )
+
+    override suspend fun deleteDetachedArticle(articleId: Long): Boolean =
+        localDataSource.deleteDetachedArticle(articleId)
 
     override suspend fun markAllAsRead(
         scope: MarkAllAsReadScope,

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
+import com.arvinsyt.loomfeed.core.model.Folder
 
 @Immutable
 data class AddFeedCandidateItem(
@@ -58,6 +59,7 @@ data class AddFeedCandidateItem(
 data class AddFeedSheetState(
     val isOpen: Boolean = false,
     val urlInput: String = "",
+    val selectedFolderId: Long? = null,
     val isDiscovering: Boolean = false,
     val isSubmitting: Boolean = false,
     val discoveredCandidates: List<AddFeedCandidateItem> = emptyList(),
@@ -84,6 +86,8 @@ fun AddFeedModalBottomSheet(
     onSubscribeSelected: () -> Unit,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    folders: List<Folder> = emptyList(),
+    onSelectFolder: (Long?) -> Unit = {},
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val errorText = state.errorCode?.let { mapFeedErrorToMessage(it, state.errorDetail) }
@@ -170,7 +174,8 @@ fun AddFeedModalBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp),
+                        .weight(1f, fill = false)
+                        .heightIn(max = 200.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(
@@ -184,7 +189,17 @@ fun AddFeedModalBottomSheet(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                if (folders.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FolderPickerChips(
+                        heading = stringResource(R.string.add_feed_folder_heading),
+                        folders = folders,
+                        selectedFolderId = state.selectedFolderId,
+                        enabled = !state.isBusy,
+                        onSelectFolder = onSelectFolder,
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = onSubscribeSelected,
                     enabled = !state.isBusy && state.selectedCount > 0,
