@@ -62,9 +62,13 @@ function Invoke-ColdLaunchCheck([string]$ApkPath) {
     }
 }
 
-function Invoke-InstrumentedTests {
+function Invoke-InstrumentedTests([bool]$IncludeReleaseBuild = $false) {
     & $adb uninstall $ApplicationId 2>$null | Out-Null
-    & .\gradlew.bat :app:connectedDebugAndroidTest
+    $gradleTasks = @(":app:connectedDebugAndroidTest")
+    if ($IncludeReleaseBuild) {
+        $gradleTasks += ":app:assembleRelease"
+    }
+    & .\gradlew.bat @gradleTasks --no-daemon
     if ($LASTEXITCODE -ne 0) { throw "connectedDebugAndroidTest failed" }
     Get-ChildItem "app\build\outputs\androidTest-results\connected\debug" -Filter "*.xml" |
         ForEach-Object {
@@ -112,7 +116,7 @@ try {
         "debug-launch" { Invoke-DebugLaunch }
         "release-launch" { Invoke-ReleaseLaunch }
         "all" {
-            Invoke-InstrumentedTests
+            Invoke-InstrumentedTests -IncludeReleaseBuild $true
             Invoke-DebugLaunch
             Invoke-ReleaseLaunch
         }

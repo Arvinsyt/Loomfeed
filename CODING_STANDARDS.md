@@ -15,6 +15,12 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Mark screen and section titles with `heading()`, ignore decorative graphics (`contentDescription = null`), preserve `48.dp` touch targets, and never hard-lock `fontScale`.
 - When a thumbnail slot is specified to collapse when absent, handle `AsyncImage.onError` so load failures and offline cache misses collapse cleanly instead of leaving an empty placeholder box.
 
+## Compose Gestures & Expressive Motion
+
+- Wrap custom `pointerInput` (`awaitEachGesture`) drag loops in `try { ... } finally { ... }` so pointer cancellation (e.g., OS `ACTION_CANCEL` or key restart) always returns translated content to its resting offset.
+- Update active drag offsets synchronously on a `MutableFloatState` (cancelling any in-flight spring job on re-grab and anchoring from the current offset) rather than launching `Animatable.snapTo` coroutines per move event; latch single-shot threshold haptics per gesture so boundary jitter cannot re-fire them.
+- When snapping back with underdamped `MotionScheme.expressive()` spatial springs, gate directional reveal backgrounds on the active gesture direction so spring overshoot past `0f` cannot flash the opposite edge's reveal content.
+
 ## Navigation 3 State Preservation
 
 - Keep independent per-tab `NavBackStack` instances with `rememberDecoratedNavEntries` (`rememberSaveableStateHolderNavEntryDecorator` + `rememberViewModelStoreNavEntryDecorator`) so switching top-level tabs preserves UI state and `ViewModelStore`s rather than clearing the stack.

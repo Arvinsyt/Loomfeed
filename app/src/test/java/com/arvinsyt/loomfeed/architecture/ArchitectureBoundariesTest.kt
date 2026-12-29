@@ -139,6 +139,68 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun productionCode_doesNotSetSystemGestureExclusionRects() {
+        val bannedPattern = Regex("""\bsystemGestureExclusion(?:Rects)?\b""")
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            file.readLines().mapIndexedNotNull { index, rawLine ->
+                val codeLine = rawLine.substringBefore("//")
+                if (bannedPattern.containsMatchIn(codeLine)) {
+                    "${file.relativeTo(repoRoot)}:${index + 1} uses forbidden gesture exclusion: ${rawLine.trim()}"
+                } else {
+                    null
+                }
+            }
+        }
+
+        assertTrue(
+            "System gesture exclusion violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun productionCode_disablesFadeInOnLazyListAnimateItem() {
+        val animateItemStartRegex = Regex("""\banimateItem\s*\(""")
+        val fadeInNullRegex = Regex("""\bfadeInSpec\s*=\s*null\b""")
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            val content = file.readText()
+            animateItemStartRegex.findAll(content).mapNotNull { match ->
+                val openParenIndex = match.range.last
+                val args = extractParenthesizedArgs(content, openParenIndex)
+                if (!fadeInNullRegex.containsMatchIn(args)) {
+                    val lineNumber = content.substring(0, match.range.first).count { it == '\n' } + 1
+                    "${file.relativeTo(repoRoot)}:$lineNumber calls animateItem without fadeInSpec = null"
+                } else {
+                    null
+                }
+            }.toList()
+        }
+
+        assertTrue(
+            "Lazy list per-item fade-in animation violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    private fun extractParenthesizedArgs(content: String, openParenIndex: Int): String {
+        var depth = 0
+        var index = openParenIndex
+        while (index < content.length) {
+            when (content[index]) {
+                '(' -> depth += 1
+                ')' -> {
+                    depth -= 1
+                    if (depth == 0) {
+                        return content.substring(openParenIndex + 1, index)
+                    }
+                }
+            }
+            index += 1
+        }
+        return content.substring(openParenIndex + 1)
+    }
+
     private fun kotlinFilesIn(dir: File): List<File> =
         if (!dir.exists()) {
             emptyList()

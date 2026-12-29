@@ -11,9 +11,14 @@ Non-obvious API differences from Room 2.x and Material 3 1.3.x that do not show 
 
 ## Material 3 Expressive (`material3:1.5.0`)
 
-- **`ModalBottomSheet` state**: `rememberModalBottomSheetState` is deprecated (`-Werror` fails the build). Use `rememberBottomSheetState(initialValue = SheetValue.Hidden)`—note `skipPartiallyExpanded` is removed from `rememberBottomSheetState`.
+- **`ModalBottomSheet` state**: `rememberModalBottomSheetState` is deprecated (`-Werror` fails the build). Use `rememberBottomSheetState(initialValue = SheetValue.Hidden)`—note `skipPartiallyExpanded` is removed from `rememberBottomSheetState`. When a sheet must open fully expanded, expand reactively via `LaunchedEffect(sheetState.currentValue) { if (sheetState.currentValue == SheetValue.PartiallyExpanded) sheetState.expand() }` instead of calling `expand()` on initial composition (which races with `ModalBottomSheet`'s internal `show()`).
+- **Dialog / Sheet clicks in Compose UI tests**: Call `composeRule.waitForIdle()` after `performClick()` inside a `ModalBottomSheet` or `AlertDialog` before asserting plain JUnit state flags so the dialog frame finishes dispatching clicks on software-rendered emulators.
 - **Connected segmented toggles**: Use `ToggleButton` with `ButtonGroupDefaults.connectedLeadingButtonShapes()` / `connectedTrailingButtonShapes()` and `Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)`.
 - **Navigation badges in Compose UI tests**: `NavigationBarItem` merges descendants; assert `Badge` text via `useUnmergedTree = true`.
+
+## Paging 3 Host JVM Testing (`androidx.paging:3.5.3`)
+
+- **`asSnapshot()` on Host JVM**: Set `Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))` (reset in `@After`) and back in-memory fakes with a real `Pager` + `PagingSource` + `InvalidatingPagingSourceFactory` rather than a hot `StateFlow`/`combine` emitting `PagingData.from(...)`, which never completes `LoadStates` and hangs `asSnapshot()` for 60s.
 
 ## OkHttp & MockWebServer (`4.12.1`)
 
