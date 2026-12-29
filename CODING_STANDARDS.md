@@ -6,6 +6,8 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 
 - Model transient `Snackbar` prompts and persistent errors inside immutable `UiState` with a unique `id` and explicit `onMessageShown(id)` consumption.
 - Trigger `SnackbarHostState.showSnackbar` from `LaunchedEffect(message?.id)` rather than fire-and-forget `scope.launch` inside click handlers or `SharedFlow(replay = 0)`.
+- When hiding a top-level `SnackbarHost` on secondary routes, gate top-level snackbar `LaunchedEffect`s on route visibility and forward cross-screen `ViewModel` messages to the active mounted `SnackbarHost` so `showSnackbar` never suspends on an unmounted host.
+- Inside `ViewModel` submit actions that rely on state sanitized by `combine` (such as a selected `Folder` ID validated against live folders), read from `uiState.value` rather than raw `localState.value` so concurrent deletions cannot wedge submission.
 - Return structured `sealed interface` results for expected domain failures; keep user-facing Chinese copy in `strings.xml` and map errors in the UI layer.
 
 ## Compose Accessibility, TalkBack & Image Fallbacks
@@ -14,6 +16,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Inside `mergeDescendants = true` cards, silence purely decorative text/monograms with `clearAndSetSemantics {}` and expose explicit `contentDescription` on visual-only status indicators (such as unread dots) so TalkBack preserves state distinctions.
 - Mark screen and section titles with `heading()`, ignore decorative graphics (`contentDescription = null`), preserve `48.dp` touch targets, and never hard-lock `fontScale`.
 - When a thumbnail slot is specified to collapse when absent, handle `AsyncImage.onError` so load failures and offline cache misses collapse cleanly instead of leaving an empty placeholder box.
+- In `ModalBottomSheet`s combining a variable-length list with a bottom primary action button, bound the list with `weight(1f, fill = false)` (and use a single-row `LazyRow` for chip pickers) so small viewports and large `fontScale` keep the primary button visible and clickable.
 
 ## Compose Gestures & Expressive Motion
 
@@ -24,6 +27,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 ## Navigation 3 State Preservation
 
 - Keep independent per-tab `NavBackStack` instances with `rememberDecoratedNavEntries` (`rememberSaveableStateHolderNavEntryDecorator` + `rememberViewModelStoreNavEntryDecorator`) so switching top-level tabs preserves UI state and `ViewModelStore`s rather than clearing the stack.
+- Guard `NavBackStack.add(target)` with `backStack.lastOrNull() != target` so rapid double-taps cannot push duplicate `NavKey` entries.
 - Cross-feature navigation passes through `@Serializable` `NavKey` destinations in `navigation/`.
 
 ## Coroutines, Concurrency & Text Safety
