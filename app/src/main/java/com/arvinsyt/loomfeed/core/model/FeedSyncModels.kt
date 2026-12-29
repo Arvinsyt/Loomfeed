@@ -7,7 +7,6 @@ enum class FeedErrorCode {
     NETWORK_ERROR,
     RESPONSE_TOO_LARGE,
     PARSE_ERROR,
-    ALREADY_SUBSCRIBED,
     REDIRECT_COLLISION,
 }
 

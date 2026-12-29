@@ -6,7 +6,7 @@ import java.util.Locale
 
 object UrlNormalizer {
 
-    private val SCHEME_PREFIX_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+    private val EXPLICIT_SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:(?://|(?![0-9]+(?:/|\\?|#|$)))")
 
     fun normalize(rawUrl: String): String? {
         val trimmed = rawUrl.trim()
@@ -37,7 +37,7 @@ object UrlNormalizer {
     fun normalizeUserInput(rawInput: String): String? {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return null
-        val candidate = if (SCHEME_PREFIX_REGEX.containsMatchIn(trimmed)) {
+        val candidate = if (EXPLICIT_SCHEME_REGEX.containsMatchIn(trimmed)) {
             trimmed
         } else {
             "https://$trimmed"
@@ -56,7 +56,7 @@ object UrlNormalizer {
             return normalize("$baseScheme:$trimmed")
         }
 
-        if (SCHEME_PREFIX_REGEX.containsMatchIn(trimmed)) {
+        if (EXPLICIT_SCHEME_REGEX.containsMatchIn(trimmed)) {
             return normalize(trimmed)
         }
 

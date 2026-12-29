@@ -1,0 +1,23 @@
+package com.arvinsyt.loomfeed.feature.feed
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.arvinsyt.loomfeed.R
+
+@Composable
+fun formatFeedSnackbarMessage(message: FeedSnackbarMessage): String = when (message) {
+    is FeedSnackbarMessage.OfflineSyncBlocked ->
+        stringResource(R.string.snackbar_offline_sync)
+
+    is FeedSnackbarMessage.SyncPartialFailure ->
+        stringResource(R.string.snackbar_sync_partial_failure, message.failedCount)
+
+    is FeedSnackbarMessage.FeedSubscribed ->
+        stringResource(R.string.snackbar_feed_subscribed, message.feedTitle, message.insertedCount)
+
+    is FeedSnackbarMessage.FeedAlreadySubscribed ->
+        stringResource(R.string.snackbar_feed_already_subscribed, message.feedTitle)
+
+    is FeedSnackbarMessage.ImportOpmlComingSoon ->
+        stringResource(R.string.placeholder_import_opml_hint)
+}

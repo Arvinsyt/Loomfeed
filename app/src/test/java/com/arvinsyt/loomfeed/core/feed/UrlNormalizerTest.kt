@@ -44,15 +44,24 @@ class UrlNormalizerTest {
     }
 
     @Test
-    fun normalizeUserInput_prependsHttpsForBareHostAndNormalizes() {
+    fun normalizeUserInput_prependsHttpsForBareHostAndHostWithPort() {
         assertEquals(
             "https://example.com/feed.xml",
             UrlNormalizer.normalizeUserInput("Example.COM/feed.xml#hash"),
         )
         assertEquals(
+            "https://localhost:8080/rss.xml",
+            UrlNormalizer.normalizeUserInput("localhost:8080/rss.xml"),
+        )
+        assertEquals(
+            "https://example.com:8443/atom.xml",
+            UrlNormalizer.normalizeUserInput("Example.COM:8443/atom.xml"),
+        )
+        assertEquals(
             "http://localhost:8080/rss.xml",
             UrlNormalizer.normalizeUserInput("http://LOCALHOST:8080/rss.xml"),
         )
+        assertNull(UrlNormalizer.normalizeUserInput("javascript:alert(1)"))
     }
 
     @Test

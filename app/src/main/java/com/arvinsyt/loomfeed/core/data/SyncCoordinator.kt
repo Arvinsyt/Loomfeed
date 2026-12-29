@@ -19,8 +19,10 @@ import com.arvinsyt.loomfeed.core.network.FeedFetchResult
 import com.arvinsyt.loomfeed.core.network.FeedFetcher
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -47,11 +49,12 @@ class SyncCoordinator(
     private val maxConcurrentPerHost: Int = DEFAULT_MAX_CONCURRENT_PER_HOST,
 ) {
 
+    private val syncScope = CoroutineScope(SupervisorJob() + dispatcherProvider.io)
     private val globalSemaphore = Semaphore(maxConcurrentRequests)
     private val hostSemaphores = ConcurrentHashMap<String, Semaphore>()
 
     private val inFlightMutex = Mutex()
-    private val inFlightJobs = mutableMapOf<Long, CompletableDeferred<SyncSingleResult>>()
+    private val inFlightJobs = mutableMapOf<Long, Deferred<SyncSingleResult>>()
     private val _inFlightFeedIds = MutableStateFlow<Set<Long>>(emptySet())
     val inFlightFeedIds: StateFlow<Set<Long>> = _inFlightFeedIds.asStateFlow()
 
@@ -111,7 +114,7 @@ class SyncCoordinator(
 
         val now = clock.now().toEpochMilli()
         val preparedCandidates = withContext(dispatcherProvider.default) {
-            prepareUniqueBatch(parsedFeed.entries, fallbackBaseUrl = finalCanonicalUrl)
+            prepareUniqueBatch(parsedFeed.articles, fallbackBaseUrl = finalCanonicalUrl)
         }
 
         return localDataSource.inTransaction {
@@ -200,62 +203,58 @@ class SyncCoordinator(
             return SyncSingleResult.Offline(feedId)
         }
 
-        var existingDeferred: CompletableDeferred<SyncSingleResult>? = null
-        var ownedDeferred: CompletableDeferred<SyncSingleResult>? = null
-
-        inFlightMutex.withLock {
-            val active = inFlightJobs[feedId]
-            if (active != null) {
-                existingDeferred = active
-            } else {
-                val created = CompletableDeferred<SyncSingleResult>()
-                inFlightJobs[feedId] = created
-                _inFlightFeedIds.value = inFlightJobs.keys.toSet()
-                ownedDeferred = created
-            }
-        }
-
-        existingDeferred?.let { return it.await() }
-
-        val deferred = checkNotNull(ownedDeferred)
-        try {
-            val outcome = executeSingleFeedSync(feedId)
-            deferred.complete(outcome)
-            return outcome
-        } catch (ce: CancellationException) {
-            deferred.cancel(ce)
-            throw ce
-        } catch (t: Throwable) {
-            val fallback = SyncSingleResult.Failed(
-                feedId = feedId,
-                code = FeedErrorCode.NETWORK_ERROR,
-                detail = t.message,
-            )
-            deferred.complete(fallback)
-            return fallback
-        } finally {
-            withContext(NonCancellable) {
-                inFlightMutex.withLock {
-                    if (inFlightJobs[feedId] === deferred) {
-                        inFlightJobs.remove(feedId)
-                        _inFlightFeedIds.value = inFlightJobs.keys.toSet()
+        val sharedDeferred: Deferred<SyncSingleResult> = inFlightMutex.withLock {
+            inFlightJobs[feedId] ?: run {
+                val created = syncScope.async {
+                    try {
+                        executeSingleFeedSync(feedId)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        SyncSingleResult.Failed(
+                            feedId = feedId,
+                            code = FeedErrorCode.NETWORK_ERROR,
+                            detail = t.message,
+                        )
                     }
                 }
+                inFlightJobs[feedId] = created
+                _inFlightFeedIds.value = inFlightJobs.keys.toSet()
+                created.invokeOnCompletion {
+                    syncScope.async(NonCancellable) {
+                        inFlightMutex.withLock {
+                            if (inFlightJobs[feedId] === created) {
+                                inFlightJobs.remove(feedId)
+                                _inFlightFeedIds.value = inFlightJobs.keys.toSet()
+                            }
+                        }
+                    }
+                }
+                created
             }
         }
+
+        val outcome = sharedDeferred.await()
+        inFlightMutex.withLock {
+            if (inFlightJobs[feedId] === sharedDeferred && sharedDeferred.isCompleted) {
+                inFlightJobs.remove(feedId)
+                _inFlightFeedIds.value = inFlightJobs.keys.toSet()
+            }
+        }
+        return outcome
     }
 
     private suspend fun executeSingleFeedSync(feedId: Long): SyncSingleResult {
-        val feed = localDataSource.getFeedById(feedId) ?: return SyncSingleResult.NotFound(feedId)
+        val snapshotFeed = localDataSource.getFeedById(feedId) ?: return SyncSingleResult.NotFound(feedId)
         if (!networkMonitor.currentStatus().isOnline) {
             return SyncSingleResult.Offline(feedId)
         }
 
-        val fetchResult = withConcurrencyPermit(feed.canonicalUrl) {
+        val fetchResult = withConcurrencyPermit(snapshotFeed.canonicalUrl) {
             feedFetcher.fetch(
-                url = feed.canonicalUrl,
-                etag = feed.etag,
-                lastModified = feed.lastModified,
+                url = snapshotFeed.canonicalUrl,
+                etag = snapshotFeed.etag,
+                lastModified = snapshotFeed.lastModified,
             )
         }
 
@@ -263,20 +262,15 @@ class SyncCoordinator(
         return when (fetchResult) {
             is FeedFetchResult.NotModified -> {
                 val finalCanonicalUrl = UrlNormalizer.normalize(fetchResult.canonicalUrlAfterPermanentRedirects)
-                    ?: feed.canonicalUrl
-                val collision = findRedirectCollision(feed, finalCanonicalUrl)
-                if (collision != null) {
-                    recordFailure(
-                        feed = feed,
-                        code = FeedErrorCode.REDIRECT_COLLISION,
-                        summary = "Redirect collision with feed #${collision.id}",
-                        detail = finalCanonicalUrl,
-                        syncedAtEpochMillis = now,
-                    )
-                    SyncSingleResult.Failed(feedId, FeedErrorCode.REDIRECT_COLLISION, finalCanonicalUrl)
-                } else {
+                    ?: snapshotFeed.canonicalUrl
+                localDataSource.inTransaction {
+                    val currentFeed = localDataSource.getFeedById(feedId)
+                        ?: return@inTransaction SyncSingleResult.NotFound(feedId)
+                    recordRedirectCollisionIfAny(currentFeed, finalCanonicalUrl, now)?.let {
+                        return@inTransaction it
+                    }
                     localDataSource.updateFeed(
-                        feed.copy(
+                        currentFeed.copy(
                             canonicalUrl = finalCanonicalUrl,
                             etag = fetchResult.etag,
                             lastModified = fetchResult.lastModified,
@@ -285,6 +279,7 @@ class SyncCoordinator(
                             lastErrorCode = null,
                             lastErrorSummary = null,
                             lastErrorDetail = null,
+                            backoffUntilEpochMillis = null,
                             lastSyncedAtEpochMillis = now,
                             lastSuccessSyncAtEpochMillis = now,
                         ),
@@ -294,55 +289,41 @@ class SyncCoordinator(
             }
 
             is FeedFetchResult.HttpError -> {
-                recordFailure(
-                    feed = feed,
+                recordFailureTransactional(
+                    feedId = feedId,
                     code = FeedErrorCode.HTTP_ERROR,
                     summary = "HTTP ${fetchResult.statusCode}",
                     detail = fetchResult.message,
                     syncedAtEpochMillis = now,
                 )
-                SyncSingleResult.Failed(feedId, FeedErrorCode.HTTP_ERROR, "HTTP ${fetchResult.statusCode}")
             }
 
             is FeedFetchResult.NetworkError -> {
                 if (!networkMonitor.currentStatus().isOnline) {
                     return SyncSingleResult.Offline(feedId)
                 }
-                recordFailure(
-                    feed = feed,
+                recordFailureTransactional(
+                    feedId = feedId,
                     code = FeedErrorCode.NETWORK_ERROR,
                     summary = fetchResult.message,
                     detail = fetchResult.message,
                     syncedAtEpochMillis = now,
                 )
-                SyncSingleResult.Failed(feedId, FeedErrorCode.NETWORK_ERROR, fetchResult.message)
             }
 
             FeedFetchResult.TooLarge -> {
-                recordFailure(
-                    feed = feed,
+                recordFailureTransactional(
+                    feedId = feedId,
                     code = FeedErrorCode.RESPONSE_TOO_LARGE,
                     summary = "Feed exceeds 5 MB limit",
                     detail = null,
                     syncedAtEpochMillis = now,
                 )
-                SyncSingleResult.Failed(feedId, FeedErrorCode.RESPONSE_TOO_LARGE)
             }
 
             is FeedFetchResult.Success -> {
                 val finalCanonicalUrl = UrlNormalizer.normalize(fetchResult.canonicalUrlAfterPermanentRedirects)
-                    ?: feed.canonicalUrl
-                val collision = findRedirectCollision(feed, finalCanonicalUrl)
-                if (collision != null) {
-                    recordFailure(
-                        feed = feed,
-                        code = FeedErrorCode.REDIRECT_COLLISION,
-                        summary = "Redirect collision with feed #${collision.id}",
-                        detail = finalCanonicalUrl,
-                        syncedAtEpochMillis = now,
-                    )
-                    return SyncSingleResult.Failed(feedId, FeedErrorCode.REDIRECT_COLLISION, finalCanonicalUrl)
-                }
+                    ?: snapshotFeed.canonicalUrl
 
                 val parsed = withContext(dispatcherProvider.default) {
                     feedParser.parse(
@@ -355,25 +336,30 @@ class SyncCoordinator(
                 val parsedFeed = when (parsed) {
                     is FeedParseResult.Success -> parsed.feed
                     is FeedParseResult.Failure -> {
-                        recordFailure(
-                            feed = feed,
+                        return recordFailureTransactional(
+                            feedId = feedId,
                             code = FeedErrorCode.PARSE_ERROR,
                             summary = parsed.reason,
                             detail = parsed.reason,
                             syncedAtEpochMillis = now,
                         )
-                        return SyncSingleResult.Failed(feedId, FeedErrorCode.PARSE_ERROR, parsed.reason)
                     }
                 }
 
                 val preparedCandidates = withContext(dispatcherProvider.default) {
-                    prepareUniqueBatch(parsedFeed.entries, fallbackBaseUrl = finalCanonicalUrl)
+                    prepareUniqueBatch(parsedFeed.articles, fallbackBaseUrl = finalCanonicalUrl)
                 }
 
-                var insertedCount = 0
-                var updatedCount = 0
-
                 localDataSource.inTransaction {
+                    val currentFeed = localDataSource.getFeedById(feedId)
+                        ?: return@inTransaction SyncSingleResult.NotFound(feedId)
+                    recordRedirectCollisionIfAny(currentFeed, finalCanonicalUrl, now)?.let {
+                        return@inTransaction it
+                    }
+
+                    var insertedCount = 0
+                    var updatedCount = 0
+
                     val existingKeys = localDataSource.getArticleKeysForFeed(feedId)
                     val byRemoteId = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
                     val byCanonicalLink = HashMap<String, StoredArticleMatchKey>(existingKeys.size)
@@ -429,11 +415,11 @@ class SyncCoordinator(
                     }
 
                     localDataSource.updateFeed(
-                        feed.copy(
+                        currentFeed.copy(
                             canonicalUrl = finalCanonicalUrl,
-                            siteUrl = parsedFeed.siteUrl ?: feed.siteUrl,
+                            siteUrl = parsedFeed.siteUrl ?: currentFeed.siteUrl,
                             remoteTitle = parsedFeed.title,
-                            faviconUrl = feed.faviconUrl ?: parsedFeed.iconUrl,
+                            faviconUrl = currentFeed.faviconUrl ?: parsedFeed.iconUrl,
                             etag = fetchResult.etag,
                             lastModified = fetchResult.lastModified,
                             status = FeedStatus.HEALTHY,
@@ -441,25 +427,57 @@ class SyncCoordinator(
                             lastErrorCode = null,
                             lastErrorSummary = null,
                             lastErrorDetail = null,
+                            backoffUntilEpochMillis = null,
                             lastSyncedAtEpochMillis = now,
                             lastSuccessSyncAtEpochMillis = now,
                         ),
                     )
-                }
 
-                SyncSingleResult.Updated(
-                    feedId = feedId,
-                    insertedCount = insertedCount,
-                    updatedCount = updatedCount,
-                )
+                    SyncSingleResult.Updated(
+                        feedId = feedId,
+                        insertedCount = insertedCount,
+                        updatedCount = updatedCount,
+                    )
+                }
             }
         }
     }
 
-    private suspend fun findRedirectCollision(feed: Feed, finalCanonicalUrl: String): Feed? {
+    private suspend fun recordRedirectCollisionIfAny(
+        feed: Feed,
+        finalCanonicalUrl: String,
+        syncedAtEpochMillis: Long,
+    ): SyncSingleResult.Failed? {
         if (finalCanonicalUrl == feed.canonicalUrl) return null
         val other = localDataSource.getFeedByCanonicalUrl(finalCanonicalUrl) ?: return null
-        return if (other.id != feed.id) other else null
+        if (other.id == feed.id) return null
+        recordFailure(
+            feed = feed,
+            code = FeedErrorCode.REDIRECT_COLLISION,
+            summary = "Redirect collision with feed #${other.id}",
+            detail = finalCanonicalUrl,
+            syncedAtEpochMillis = syncedAtEpochMillis,
+        )
+        return SyncSingleResult.Failed(feed.id, FeedErrorCode.REDIRECT_COLLISION, finalCanonicalUrl)
+    }
+
+    private suspend fun recordFailureTransactional(
+        feedId: Long,
+        code: FeedErrorCode,
+        summary: String,
+        detail: String?,
+        syncedAtEpochMillis: Long,
+    ): SyncSingleResult = localDataSource.inTransaction {
+        val currentFeed = localDataSource.getFeedById(feedId)
+            ?: return@inTransaction SyncSingleResult.NotFound(feedId)
+        recordFailure(
+            feed = currentFeed,
+            code = code,
+            summary = summary,
+            detail = detail,
+            syncedAtEpochMillis = syncedAtEpochMillis,
+        )
+        SyncSingleResult.Failed(feedId, code, detail ?: summary)
     }
 
     private suspend fun recordFailure(
@@ -473,7 +491,7 @@ class SyncCoordinator(
             feed.copy(
                 status = FeedStatus.FAILING,
                 consecutiveFailures = feed.consecutiveFailures + 1,
-                lastErrorCode = code.name,
+                lastErrorCode = code,
                 lastErrorSummary = summary,
                 lastErrorDetail = detail,
                 lastSyncedAtEpochMillis = syncedAtEpochMillis,
@@ -492,24 +510,24 @@ class SyncCoordinator(
     }
 
     private fun prepareUniqueBatch(
-        entries: List<ParsedArticle>,
+        articles: List<ParsedArticle>,
         fallbackBaseUrl: String,
     ): List<PreparedArticleCandidate> {
         val seenRemoteIds = HashSet<String>()
         val seenCanonicalLinks = HashSet<String>()
         val seenFingerprints = HashSet<String>()
-        val result = ArrayList<PreparedArticleCandidate>(entries.size)
+        val result = ArrayList<PreparedArticleCandidate>(articles.size)
 
-        for (entry in entries) {
+        for (article in articles) {
             val sanitized = ArticleContentSanitizer.sanitize(
-                rawHtml = entry.rawBodyHtml,
-                rawSummary = entry.rawSummary,
-                baseUrl = entry.baseUrl ?: entry.canonicalLink ?: fallbackBaseUrl,
-                mediaCoverUrl = entry.mediaCoverUrl,
+                rawHtml = article.rawBodyHtml,
+                rawSummary = article.rawSummary,
+                baseUrl = article.baseUrl ?: article.canonicalLink ?: fallbackBaseUrl,
+                mediaCoverUrl = article.mediaCoverUrl,
             )
-            val normalizedRemoteId = entry.remoteId?.trim()?.takeIf { it.isNotEmpty() }
-            val normalizedLink = entry.canonicalLink?.let { UrlNormalizer.normalize(it) }
-            val effectiveTitle = entry.title.trim().ifEmpty {
+            val normalizedRemoteId = article.remoteId?.trim()?.takeIf { it.isNotEmpty() }
+            val normalizedLink = article.canonicalLink?.let { UrlNormalizer.normalize(it) }
+            val effectiveTitle = article.title.trim().ifEmpty {
                 sanitized.summary.take(60).ifEmpty { normalizedLink ?: fallbackBaseUrl }
             }
             val fingerprint = ArticleFingerprint.compute(
@@ -533,16 +551,37 @@ class SyncCoordinator(
                 canonicalLink = normalizedLink,
                 contentFingerprint = fingerprint,
                 title = effectiveTitle,
-                author = entry.author?.trim()?.takeIf { it.isNotEmpty() },
+                author = article.author?.trim()?.takeIf { it.isNotEmpty() },
                 summary = sanitized.summary,
                 bodyHtml = sanitized.bodyHtml,
                 bodyPlainText = sanitized.bodyPlainText,
                 coverImageUrl = sanitized.coverImageUrl,
-                publishedAtEpochMillis = entry.publishedAtEpochMillis,
+                publishedAtEpochMillis = article.publishedAtEpochMillis,
             )
         }
         return result
     }
+
+    private fun PreparedArticleCandidate.toNewArticle(
+        feedId: Long,
+        fetchedAtEpochMillis: Long,
+    ): Article = Article(
+        feedId = feedId,
+        remoteId = remoteId,
+        canonicalLink = canonicalLink,
+        contentFingerprint = contentFingerprint,
+        title = title,
+        author = author,
+        summary = summary,
+        bodyHtml = bodyHtml,
+        bodyPlainText = bodyPlainText,
+        coverImageUrl = coverImageUrl,
+        publishedAtEpochMillis = publishedAtEpochMillis,
+        fetchedAtEpochMillis = fetchedAtEpochMillis,
+        effectiveDateEpochMillis = computeEffectiveDate(publishedAtEpochMillis, fetchedAtEpochMillis),
+        isRead = false,
+        isStarred = false,
+    )
 
     private fun computeEffectiveDate(
         publishedAtEpochMillis: Long?,
@@ -560,28 +599,7 @@ class SyncCoordinator(
         val bodyPlainText: String,
         val coverImageUrl: String?,
         val publishedAtEpochMillis: Long?,
-    ) {
-        fun toNewArticle(feedId: Long, fetchedAtEpochMillis: Long): Article {
-            val effectiveDate = publishedAtEpochMillis?.coerceAtMost(fetchedAtEpochMillis) ?: fetchedAtEpochMillis
-            return Article(
-                feedId = feedId,
-                remoteId = remoteId,
-                canonicalLink = canonicalLink,
-                contentFingerprint = contentFingerprint,
-                title = title,
-                author = author,
-                summary = summary,
-                bodyHtml = bodyHtml,
-                bodyPlainText = bodyPlainText,
-                coverImageUrl = coverImageUrl,
-                publishedAtEpochMillis = publishedAtEpochMillis,
-                fetchedAtEpochMillis = fetchedAtEpochMillis,
-                effectiveDateEpochMillis = effectiveDate,
-                isRead = false,
-                isStarred = false,
-            )
-        }
-    }
+    )
 
     companion object {
         const val DEFAULT_MAX_CONCURRENT_REQUESTS = 6

@@ -12,6 +12,7 @@ import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
+import com.arvinsyt.loomfeed.core.ui.AddFeedSheetState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -19,54 +20,66 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class FeedSnackbarKind {
-    OFFLINE_SYNC_BLOCKED,
-    SYNC_PARTIAL_FAILURE,
-    FEED_SUBSCRIBED,
-    FEED_ALREADY_SUBSCRIBED,
-    IMPORT_OPML_COMING_SOON,
+@Immutable
+sealed interface FeedSnackbarMessage {
+    val id: Long
+
+    @Immutable
+    data class OfflineSyncBlocked(
+        override val id: Long,
+    ) : FeedSnackbarMessage
+
+    @Immutable
+    data class SyncPartialFailure(
+        override val id: Long,
+        val failedCount: Int,
+    ) : FeedSnackbarMessage
+
+    @Immutable
+    data class FeedSubscribed(
+        override val id: Long,
+        val feedTitle: String,
+        val insertedCount: Int,
+    ) : FeedSnackbarMessage
+
+    @Immutable
+    data class FeedAlreadySubscribed(
+        override val id: Long,
+        val feedTitle: String,
+    ) : FeedSnackbarMessage
+
+    @Immutable
+    data class ImportOpmlComingSoon(
+        override val id: Long,
+    ) : FeedSnackbarMessage
 }
 
 @Immutable
-data class FeedSnackbarMessage(
-    val id: Long,
-    val kind: FeedSnackbarKind,
-    val failedCount: Int = 0,
-    val feedTitle: String? = null,
-    val insertedCount: Int = 0,
-)
-
-@Immutable
 data class FeedUiState(
+    val isInitialLoadComplete: Boolean = true,
     val selectedFilter: FeedFilter = FeedFilter.UNREAD,
     val unreadCount: Int = 0,
     val totalCount: Int = 0,
     val activeFeedCount: Int = 0,
-    val isRefreshing: Boolean = false,
-    val isAddFeedSheetOpen: Boolean = false,
-    val addFeedUrlInput: String = "",
-    val isSubmittingFeed: Boolean = false,
-    val addFeedError: FeedErrorCode? = null,
-    val addFeedErrorDetail: String? = null,
+    val isSyncing: Boolean = false,
+    val addFeedSheet: AddFeedSheetState = AddFeedSheetState(),
     val pendingMessage: FeedSnackbarMessage? = null,
 ) {
     val hasActiveFeeds: Boolean
         get() = activeFeedCount > 0
 }
 
-private data class LocalFeedState(
+private data class LocalFeedInteractionState(
     val selectedFilter: FeedFilter = FeedFilter.UNREAD,
-    val isRefreshing: Boolean = false,
-    val isAddFeedSheetOpen: Boolean = false,
-    val addFeedUrlInput: String = "",
-    val isSubmittingFeed: Boolean = false,
-    val addFeedError: FeedErrorCode? = null,
-    val addFeedErrorDetail: String? = null,
+    val isSyncing: Boolean = false,
+    val addFeedSheet: AddFeedSheetState = AddFeedSheetState(),
     val pendingMessage: FeedSnackbarMessage? = null,
 )
 
@@ -77,10 +90,11 @@ class FeedViewModel(
 ) : ViewModel() {
 
     private var nextMessageId = 0L
-    private val selectedFilterFlow = MutableStateFlow(FeedFilter.UNREAD)
-    private val localState = MutableStateFlow(LocalFeedState())
+    private val localState = MutableStateFlow(LocalFeedInteractionState())
 
-    val articles: Flow<PagingData<ArticleListItem>> = selectedFilterFlow
+    val articles: Flow<PagingData<ArticleListItem>> = localState
+        .map { it.selectedFilter }
+        .distinctUntilChanged()
         .flatMapLatest { filter -> feedRepository.observePagedArticles(filter) }
         .cachedIn(viewModelScope)
 
@@ -91,64 +105,57 @@ class FeedViewModel(
         feedRepository.observeActiveFeedCount(),
     ) { local, unreadCount, totalCount, activeFeedCount ->
         FeedUiState(
+            isInitialLoadComplete = true,
             selectedFilter = local.selectedFilter,
             unreadCount = unreadCount,
             totalCount = totalCount,
             activeFeedCount = activeFeedCount,
-            isRefreshing = local.isRefreshing,
-            isAddFeedSheetOpen = local.isAddFeedSheetOpen,
-            addFeedUrlInput = local.addFeedUrlInput,
-            isSubmittingFeed = local.isSubmittingFeed,
-            addFeedError = local.addFeedError,
-            addFeedErrorDetail = local.addFeedErrorDetail,
+            isSyncing = local.isSyncing,
+            addFeedSheet = local.addFeedSheet,
             pendingMessage = local.pendingMessage,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = FeedUiState(),
+        initialValue = FeedUiState(isInitialLoadComplete = false),
     )
 
     fun selectFilter(filter: FeedFilter) {
-        selectedFilterFlow.value = filter
         localState.update { it.copy(selectedFilter = filter) }
     }
 
-    fun onPullToRefresh() {
-        if (localState.value.isRefreshing) return
+    fun onManualSync() {
+        if (localState.value.isSyncing) return
         viewModelScope.launch {
-            localState.update { it.copy(isRefreshing = true) }
+            localState.update { it.copy(isSyncing = true) }
             val startedAtMs = clock.now().toEpochMilli()
+            var failureMessage: FeedSnackbarMessage? = null
+            try {
+                when (val result = feedRepository.syncAllFeeds()) {
+                    SyncBatchResult.Offline -> {
+                        failureMessage = FeedSnackbarMessage.OfflineSyncBlocked(nextMessageId())
+                    }
 
-            when (val result = feedRepository.syncAllFeeds()) {
-                SyncBatchResult.Offline -> {
-                    localState.update {
-                        it.copy(
-                            isRefreshing = false,
-                            pendingMessage = nextMessage(FeedSnackbarKind.OFFLINE_SYNC_BLOCKED),
-                        )
+                    is SyncBatchResult.Completed -> {
+                        val elapsedMs = (clock.now().toEpochMilli() - startedAtMs).coerceAtLeast(0L)
+                        val remainingMs = MIN_SYNC_INDICATOR_MILLIS - elapsedMs
+                        if (remainingMs > 0L) {
+                            delay(remainingMs)
+                        }
+                        if (result.failedFeedCount > 0) {
+                            failureMessage = FeedSnackbarMessage.SyncPartialFailure(
+                                id = nextMessageId(),
+                                failedCount = result.failedFeedCount,
+                            )
+                        }
                     }
                 }
-
-                is SyncBatchResult.Completed -> {
-                    val elapsedMs = (clock.now().toEpochMilli() - startedAtMs).coerceAtLeast(0L)
-                    val remainingMs = MIN_REFRESH_INDICATOR_MILLIS - elapsedMs
-                    if (remainingMs > 0L) {
-                        delay(remainingMs)
-                    }
-                    localState.update { current ->
-                        current.copy(
-                            isRefreshing = false,
-                            pendingMessage = if (result.failedFeedCount > 0) {
-                                nextMessage(
-                                    kind = FeedSnackbarKind.SYNC_PARTIAL_FAILURE,
-                                    failedCount = result.failedFeedCount,
-                                )
-                            } else {
-                                current.pendingMessage
-                            },
-                        )
-                    }
+            } finally {
+                localState.update { current ->
+                    current.copy(
+                        isSyncing = false,
+                        pendingMessage = failureMessage ?: current.pendingMessage,
+                    )
                 }
             }
         }
@@ -157,20 +164,24 @@ class FeedViewModel(
     fun openAddFeedSheet() {
         localState.update {
             it.copy(
-                isAddFeedSheetOpen = true,
-                addFeedError = null,
-                addFeedErrorDetail = null,
+                addFeedSheet = it.addFeedSheet.copy(
+                    isOpen = true,
+                    errorCode = null,
+                    errorDetail = null,
+                ),
             )
         }
     }
 
     fun dismissAddFeedSheet() {
-        if (localState.value.isSubmittingFeed) return
+        if (localState.value.addFeedSheet.isSubmitting) return
         localState.update {
             it.copy(
-                isAddFeedSheetOpen = false,
-                addFeedError = null,
-                addFeedErrorDetail = null,
+                addFeedSheet = it.addFeedSheet.copy(
+                    isOpen = false,
+                    errorCode = null,
+                    errorDetail = null,
+                ),
             )
         }
     }
@@ -178,73 +189,91 @@ class FeedViewModel(
     fun onAddFeedUrlChanged(value: String) {
         localState.update {
             it.copy(
-                addFeedUrlInput = value,
-                addFeedError = null,
-                addFeedErrorDetail = null,
+                addFeedSheet = it.addFeedSheet.copy(
+                    urlInput = value,
+                    errorCode = null,
+                    errorDetail = null,
+                ),
             )
         }
     }
 
     fun submitAddFeed() {
-        val snapshot = localState.value
-        if (snapshot.isSubmittingFeed) return
+        val sheet = localState.value.addFeedSheet
+        if (sheet.isSubmitting) return
 
-        val rawUrl = snapshot.addFeedUrlInput.trim()
+        val rawUrl = sheet.urlInput.trim()
         if (rawUrl.isEmpty()) {
-            localState.update { it.copy(addFeedError = FeedErrorCode.INVALID_URL, addFeedErrorDetail = null) }
+            localState.update {
+                it.copy(
+                    addFeedSheet = it.addFeedSheet.copy(
+                        errorCode = FeedErrorCode.INVALID_URL,
+                        errorDetail = null,
+                    ),
+                )
+            }
             return
         }
 
         viewModelScope.launch {
             localState.update {
                 it.copy(
-                    isSubmittingFeed = true,
-                    addFeedError = null,
-                    addFeedErrorDetail = null,
+                    addFeedSheet = it.addFeedSheet.copy(
+                        isSubmitting = true,
+                        errorCode = null,
+                        errorDetail = null,
+                    ),
                 )
             }
 
-            when (val result = feedRepository.subscribeFeed(rawUrl)) {
-                is SubscribeResult.Subscribed -> {
-                    localState.update {
-                        it.copy(
-                            isAddFeedSheetOpen = false,
-                            addFeedUrlInput = "",
-                            isSubmittingFeed = false,
-                            addFeedError = null,
-                            addFeedErrorDetail = null,
-                            pendingMessage = nextMessage(
-                                kind = FeedSnackbarKind.FEED_SUBSCRIBED,
-                                feedTitle = result.feed.displayTitle,
-                                insertedCount = result.insertedArticleCount,
-                            ),
-                        )
+            var completedResult: SubscribeResult? = null
+            try {
+                completedResult = feedRepository.subscribeFeed(rawUrl)
+            } finally {
+                when (val result = completedResult) {
+                    is SubscribeResult.Subscribed -> {
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = AddFeedSheetState(),
+                                pendingMessage = FeedSnackbarMessage.FeedSubscribed(
+                                    id = nextMessageId(),
+                                    feedTitle = result.feed.displayTitle,
+                                    insertedCount = result.insertedArticleCount,
+                                ),
+                            )
+                        }
                     }
-                }
 
-                is SubscribeResult.AlreadySubscribed -> {
-                    localState.update {
-                        it.copy(
-                            isAddFeedSheetOpen = false,
-                            addFeedUrlInput = "",
-                            isSubmittingFeed = false,
-                            addFeedError = null,
-                            addFeedErrorDetail = null,
-                            pendingMessage = nextMessage(
-                                kind = FeedSnackbarKind.FEED_ALREADY_SUBSCRIBED,
-                                feedTitle = result.existingFeed.displayTitle,
-                            ),
-                        )
+                    is SubscribeResult.AlreadySubscribed -> {
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = AddFeedSheetState(),
+                                pendingMessage = FeedSnackbarMessage.FeedAlreadySubscribed(
+                                    id = nextMessageId(),
+                                    feedTitle = result.existingFeed.displayTitle,
+                                ),
+                            )
+                        }
                     }
-                }
 
-                is SubscribeResult.Failure -> {
-                    localState.update {
-                        it.copy(
-                            isSubmittingFeed = false,
-                            addFeedError = result.code,
-                            addFeedErrorDetail = result.detail,
-                        )
+                    is SubscribeResult.Failure -> {
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = it.addFeedSheet.copy(
+                                    isSubmitting = false,
+                                    errorCode = result.code,
+                                    errorDetail = result.detail,
+                                ),
+                            )
+                        }
+                    }
+
+                    null -> {
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = it.addFeedSheet.copy(isSubmitting = false),
+                            )
+                        }
                     }
                 }
             }
@@ -253,7 +282,7 @@ class FeedViewModel(
 
     fun onImportOpmlClick() {
         localState.update {
-            it.copy(pendingMessage = nextMessage(FeedSnackbarKind.IMPORT_OPML_COMING_SOON))
+            it.copy(pendingMessage = FeedSnackbarMessage.ImportOpmlComingSoon(nextMessageId()))
         }
     }
 
@@ -267,23 +296,12 @@ class FeedViewModel(
         }
     }
 
-    private fun nextMessage(
-        kind: FeedSnackbarKind,
-        failedCount: Int = 0,
-        feedTitle: String? = null,
-        insertedCount: Int = 0,
-    ): FeedSnackbarMessage {
+    private fun nextMessageId(): Long {
         nextMessageId += 1L
-        return FeedSnackbarMessage(
-            id = nextMessageId,
-            kind = kind,
-            failedCount = failedCount,
-            feedTitle = feedTitle,
-            insertedCount = insertedCount,
-        )
+        return nextMessageId
     }
 
     companion object {
-        const val MIN_REFRESH_INDICATOR_MILLIS = 400L
+        const val MIN_SYNC_INDICATOR_MILLIS = 400L
     }
 }

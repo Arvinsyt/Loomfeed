@@ -81,7 +81,7 @@ class FeedScreenUiTest {
                     feedArticles = pagingItems,
                     nowEpochMillis = nowMs,
                     onSelectFilter = { selectedFilter = it },
-                    onPullToRefresh = {},
+                    onManualSync = {},
                     onOpenAddFeedSheet = {},
                     onDismissAddFeedSheet = {},
                     onAddFeedUrlChanged = {},

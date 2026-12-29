@@ -1,6 +1,7 @@
 package com.arvinsyt.loomfeed.feature.feed
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,12 +43,17 @@ fun FeedScreen(
     articles: LazyPagingItems<ArticleListItem>,
     nowEpochMillis: Long,
     onSelectFilter: (FeedFilter) -> Unit,
-    onPullToRefresh: () -> Unit,
+    onManualSync: () -> Unit,
     onAddFeedClick: () -> Unit,
     onImportOpmlClick: () -> Unit,
     onArticleClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (!uiState.isInitialLoadComplete) {
+        Box(modifier = modifier.fillMaxSize())
+        return
+    }
+
     if (!uiState.hasActiveFeeds) {
         ZeroSubscriptionsEmptyState(
             onAddFeedClick = onAddFeedClick,
@@ -66,8 +72,8 @@ fun FeedScreen(
         )
 
         PullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = onPullToRefresh,
+            isRefreshing = uiState.isSyncing,
+            onRefresh = onManualSync,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),

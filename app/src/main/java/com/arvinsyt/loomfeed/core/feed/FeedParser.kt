@@ -72,7 +72,7 @@ class FeedParser(
         var channelTitle: String? = null
         var siteUrl: String? = null
         var iconUrl: String? = null
-        val entries = mutableListOf<ParsedArticle>()
+        val articles = mutableListOf<ParsedArticle>()
 
         var eventType = parser.next()
         while (eventType != XmlPullParser.END_DOCUMENT) {
@@ -80,6 +80,7 @@ class FeedParser(
                 XmlPullParser.START_TAG -> {
                     pushXmlBase(parser, baseStack)
                     val localName = parser.name.lowercase(Locale.ROOT)
+                    val currentBase = baseStack.lastOrNull()
                     when (localName) {
                         "channel" -> {
                             // Descend into <channel>
@@ -91,7 +92,7 @@ class FeedParser(
                         }
                         "link" -> if (siteUrl == null) {
                             val linkText = readTextAndPop(parser, baseStack).trim()
-                            siteUrl = UrlNormalizer.resolveUrl(baseStack.lastOrNull(), linkText)
+                            siteUrl = UrlNormalizer.resolveUrl(currentBase, linkText)
                         } else {
                             skipTagAndPop(parser, baseStack)
                         }
@@ -100,7 +101,7 @@ class FeedParser(
                             if (iconUrl == null) iconUrl = parsedIcon
                         }
                         "item" -> {
-                            entries += parseRssItem(parser, baseStack)
+                            articles += parseRssItem(parser, baseStack)
                         }
                         else -> skipTagAndPop(parser, baseStack)
                     }
@@ -118,7 +119,7 @@ class FeedParser(
                 title = effectiveTitle,
                 siteUrl = siteUrl,
                 iconUrl = iconUrl,
-                entries = entries,
+                articles = articles,
             ),
         )
     }
@@ -135,8 +136,9 @@ class FeedParser(
                     pushXmlBase(parser, baseStack)
                     depth++
                     if (parser.name.equals("url", ignoreCase = true) && url == null) {
+                        val currentBase = baseStack.lastOrNull()
                         val rawUrl = readTextAndPop(parser, baseStack).trim()
-                        url = UrlNormalizer.resolveUrl(baseStack.lastOrNull(), rawUrl)
+                        url = UrlNormalizer.resolveUrl(currentBase, rawUrl)
                         depth--
                     }
                 }
@@ -182,11 +184,11 @@ class FeedParser(
                             remoteId = readTextAndPop(parser, baseStack).trim().takeIf { it.isNotEmpty() }
                             depth--
                         }
-                        name == "title" && ns.isEmpty() -> {
+                        name == "title" && isRssCoreNamespace(ns) -> {
                             title = readTextAndPop(parser, baseStack).trim()
                             depth--
                         }
-                        name == "link" && ns.isEmpty() -> {
+                        name == "link" && isRssCoreNamespace(ns) -> {
                             val rawLink = readTextAndPop(parser, baseStack).trim()
                             if (link == null) {
                                 link = UrlNormalizer.resolveUrl(currentBase, rawLink)
@@ -197,7 +199,7 @@ class FeedParser(
                             dcCreator = readTextAndPop(parser, baseStack).trim().takeIf { it.isNotEmpty() }
                             depth--
                         }
-                        name == "author" && ns.isEmpty() -> {
+                        name == "author" && isRssCoreNamespace(ns) -> {
                             author = readTextAndPop(parser, baseStack).trim().takeIf { it.isNotEmpty() }
                             depth--
                         }
@@ -205,11 +207,11 @@ class FeedParser(
                             contentEncoded = readTextAndPop(parser, baseStack).trim().takeIf { it.isNotEmpty() }
                             depth--
                         }
-                        name == "description" && ns.isEmpty() -> {
+                        name == "description" && isRssCoreNamespace(ns) -> {
                             description = readTextAndPop(parser, baseStack).trim().takeIf { it.isNotEmpty() }
                             depth--
                         }
-                        (name == "pubdate" && ns.isEmpty()) || (name == "date" && ns.contains("dc")) -> {
+                        (name == "pubdate" && isRssCoreNamespace(ns)) || (name == "date" && ns.contains("dc")) -> {
                             val rawDate = readTextAndPop(parser, baseStack).trim()
                             if (publishedAt == null) {
                                 publishedAt = FeedDateParser.parseToEpochMillis(rawDate)
@@ -228,10 +230,7 @@ class FeedParser(
                             val rawUrl = parser.getAttributeValue(null, "url")
                             val medium = parser.getAttributeValue(null, "medium")
                             val type = parser.getAttributeValue(null, "type")
-                            val isImage = medium.equals("image", ignoreCase = true) ||
-                                type?.startsWith("image/", ignoreCase = true) == true ||
-                                (medium == null && type == null)
-                            if (mediaCoverUrl == null && isImage && rawUrl != null) {
+                            if (mediaCoverUrl == null && isImageMediaContent(medium, type) && rawUrl != null) {
                                 mediaCoverUrl = UrlNormalizer.resolveUrl(currentBase, rawUrl)
                             }
                             skipTagAndPop(parser, baseStack)
@@ -288,7 +287,7 @@ class FeedParser(
         var siteUrl: String? = null
         var iconUrl: String? = null
         var logoUrl: String? = null
-        val entries = mutableListOf<ParsedArticle>()
+        val articles = mutableListOf<ParsedArticle>()
 
         var eventType = parser.next()
         while (eventType != XmlPullParser.END_DOCUMENT) {
@@ -320,7 +319,7 @@ class FeedParser(
                             if (logoUrl == null) logoUrl = UrlNormalizer.resolveUrl(currentBase, rawLogo)
                         }
                         "entry" -> {
-                            entries += parseAtomEntry(parser, baseStack)
+                            articles += parseAtomEntry(parser, baseStack)
                         }
                         else -> skipTagAndPop(parser, baseStack)
                     }
@@ -338,7 +337,7 @@ class FeedParser(
                 title = effectiveTitle,
                 siteUrl = siteUrl,
                 iconUrl = iconUrl ?: logoUrl,
-                entries = entries,
+                articles = articles,
             ),
         )
     }
@@ -411,12 +410,14 @@ class FeedParser(
                         }
                         name == "summary" -> {
                             val type = parser.getAttributeValue(null, "type")
-                            summary = readAtomTextOrXhtml(parser, baseStack, type).trim().takeIf { it.isNotEmpty() }
+                            val raw = readAtomTextOrXhtml(parser, baseStack, type).trim()
+                            summary = normalizeAtomBodyByType(raw, type)
                             depth--
                         }
                         name == "content" && !isMediaNamespace(ns) -> {
                             val type = parser.getAttributeValue(null, "type")
-                            content = readAtomTextOrXhtml(parser, baseStack, type).trim().takeIf { it.isNotEmpty() }
+                            val raw = readAtomTextOrXhtml(parser, baseStack, type).trim()
+                            content = normalizeAtomBodyByType(raw, type)
                             depth--
                         }
                         name == "published" -> {
@@ -441,10 +442,7 @@ class FeedParser(
                             val rawUrl = parser.getAttributeValue(null, "url")
                             val medium = parser.getAttributeValue(null, "medium")
                             val type = parser.getAttributeValue(null, "type")
-                            val isImage = medium.equals("image", ignoreCase = true) ||
-                                type?.startsWith("image/", ignoreCase = true) == true ||
-                                (medium == null && type == null)
-                            if (mediaCoverUrl == null && isImage && rawUrl != null) {
+                            if (mediaCoverUrl == null && isImageMediaContent(medium, type) && rawUrl != null) {
                                 mediaCoverUrl = UrlNormalizer.resolveUrl(currentBase, rawUrl)
                             }
                             skipTagAndPop(parser, baseStack)
@@ -534,7 +532,7 @@ class FeedParser(
                     builder.append('>')
                 }
                 XmlPullParser.TEXT, XmlPullParser.CDSECT -> {
-                    builder.append(parser.text.orEmpty())
+                    builder.append(escapeHtmlText(parser.text.orEmpty()))
                 }
                 XmlPullParser.END_TAG -> {
                     popXmlBase(baseStack)
@@ -708,7 +706,7 @@ class FeedParser(
                 title = title,
                 siteUrl = siteUrl,
                 iconUrl = iconUrl,
-                entries = entries,
+                articles = entries,
             ),
         )
     }
@@ -728,7 +726,7 @@ class FeedParser(
             .firstOrNull { it.tagName().equals("icon", ignoreCase = true) || it.tagName().equals("logo", ignoreCase = true) }
             ?.text()?.trim()?.let { UrlNormalizer.resolveUrl(feedBase, it) }
 
-        val entries = root.children()
+        val articles = root.children()
             .filter { it.tagName().equals("entry", ignoreCase = true) }
             .map { entry ->
                 val entryBase = resolveJsoupXmlBase(entry, feedBase)
@@ -747,10 +745,10 @@ class FeedParser(
                     ?.text()?.trim()?.takeIf { it.isNotEmpty() }
                 val summary = entry.children()
                     .firstOrNull { it.tagName().equals("summary", ignoreCase = true) }
-                    ?.let { extractJsoupContent(it) }
+                    ?.let { el -> normalizeAtomBodyByType(extractJsoupContent(el).orEmpty(), el.attr("type")) }
                 val content = entry.children()
                     .firstOrNull { it.tagName().equals("content", ignoreCase = true) }
-                    ?.let { extractJsoupContent(it) }
+                    ?.let { el -> normalizeAtomBodyByType(extractJsoupContent(el).orEmpty(), el.attr("type")) }
                 val publishedRaw = entry.children()
                     .firstOrNull { it.tagName().equals("published", ignoreCase = true) }?.text()
                     ?: entry.children().firstOrNull { it.tagName().equals("updated", ignoreCase = true) }?.text()
@@ -778,7 +776,7 @@ class FeedParser(
                 title = title,
                 siteUrl = siteUrl,
                 iconUrl = iconUrl,
-                entries = entries,
+                articles = articles,
             ),
         )
     }
@@ -798,11 +796,10 @@ class FeedParser(
             val tag = child.tagName().lowercase(Locale.ROOT)
             val url = when {
                 tag == "media:thumbnail" -> child.attr("url")
-                tag == "media:content" && (
-                    child.attr("medium").equals("image", ignoreCase = true) ||
-                        child.attr("type").startsWith("image/", ignoreCase = true) ||
-                        (child.attr("medium").isBlank() && child.attr("type").isBlank())
-                    ) -> child.attr("url")
+                tag == "media:content" && isImageMediaContent(
+                    medium = child.attr("medium").ifBlank { null },
+                    type = child.attr("type").ifBlank { null },
+                ) -> child.attr("url")
                 tag == "enclosure" && child.attr("type").startsWith("image/", ignoreCase = true) -> child.attr("url")
                 else -> ""
             }
@@ -818,6 +815,32 @@ class FeedParser(
 
     private fun isMediaNamespace(ns: String): Boolean =
         ns.contains("mrss", ignoreCase = true) || ns.contains("media", ignoreCase = true)
+
+    private fun isRssCoreNamespace(ns: String): Boolean =
+        ns.isEmpty() || ns.equals(RSS10_NAMESPACE, ignoreCase = true)
+
+    private fun isImageMediaContent(medium: String?, type: String?): Boolean =
+        medium.equals("image", ignoreCase = true) ||
+            type?.startsWith("image/", ignoreCase = true) == true ||
+            (medium == null && type == null)
+
+    private fun normalizeAtomBodyByType(raw: String, type: String?): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val isPlainText = type.isNullOrBlank() || type.equals("text", ignoreCase = true)
+        return if (isPlainText) escapeHtmlText(trimmed) else trimmed
+    }
+
+    private fun escapeHtmlText(text: String): String = buildString(text.length) {
+        for (ch in text) {
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                else -> append(ch)
+            }
+        }
+    }
 
     private fun decodeBytes(bytes: ByteArray, contentTypeCharset: String?): String {
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
@@ -850,11 +873,19 @@ class FeedParser(
 
     private fun preprocessXml(input: String): String {
         val cleaned = buildString(input.length) {
-            for (ch in input) {
-                val code = ch.code
-                val valid = code == 0x09 || code == 0x0A || code == 0x0D ||
-                    (code in 0x20..0xD7FF) || (code in 0xE000..0xFFFD)
-                if (valid) append(ch)
+            var index = 0
+            while (index < input.length) {
+                val codePoint = input.codePointAt(index)
+                val valid = codePoint == 0x09 ||
+                    codePoint == 0x0A ||
+                    codePoint == 0x0D ||
+                    (codePoint in 0x20..0xD7FF) ||
+                    (codePoint in 0xE000..0xFFFD) ||
+                    (codePoint in 0x10000..0x10FFFF)
+                if (valid) {
+                    appendCodePoint(codePoint)
+                }
+                index += Character.charCount(codePoint)
             }
         }
         return escapeStrayAmpersandsOutsideCdata(cleaned)
@@ -886,6 +917,7 @@ class FeedParser(
 
     private companion object {
         const val XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace"
+        const val RSS10_NAMESPACE = "http://purl.org/rss/1.0/"
         val XML_ENCODING_REGEX = Regex("""<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         val STRAY_AMPERSAND_REGEX = Regex("""&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)""")
     }

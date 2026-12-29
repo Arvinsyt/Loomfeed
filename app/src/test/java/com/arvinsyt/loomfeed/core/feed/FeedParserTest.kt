@@ -57,9 +57,9 @@ class FeedParserTest {
         assertEquals("织语周刊", feed.title)
         assertEquals("https://example.com/blog", feed.siteUrl)
         assertEquals("https://example.com/assets/logo.png", feed.iconUrl)
-        assertEquals(2, feed.entries.size)
+        assertEquals(2, feed.articles.size)
 
-        val first = feed.entries[0]
+        val first = feed.articles[0]
         assertEquals("post-101", first.remoteId)
         assertEquals("https://example.com/posts/101?ref=rss", first.canonicalLink)
         assertEquals("Android Room 3 实践", first.title)
@@ -69,7 +69,7 @@ class FeedParserTest {
         assertEquals("https://cdn.example.com/thumb/101.jpg", first.mediaCoverUrl)
         assertEquals(Instant.parse("2026-12-28T00:30:00Z").toEpochMilli(), first.publishedAtEpochMillis)
 
-        val second = feed.entries[1]
+        val second = feed.articles[1]
         assertEquals("https://example.com/posts/102", second.remoteId)
         assertEquals("https://example.com/posts/102", second.canonicalLink)
         assertEquals("editor@example.com", second.author)
@@ -112,9 +112,9 @@ class FeedParserTest {
         assertEquals("纸感随笔", feed.title)
         assertEquals("https://journal.example.org/home", feed.siteUrl)
         assertEquals("https://journal.example.org/issue/icon.png", feed.iconUrl)
-        assertEquals(1, feed.entries.size)
+        assertEquals(1, feed.articles.size)
 
-        val entry = feed.entries.single()
+        val entry = feed.articles.single()
         assertEquals("urn:uuid:atom-entry-1", entry.remoteId)
         assertEquals("https://journal.example.org/issue/2026/typography.html", entry.canonicalLink)
         assertEquals("https://journal.example.org/issue/2026/cover.png", entry.mediaCoverUrl)
@@ -143,8 +143,8 @@ class FeedParserTest {
         assertTrue("Expected Success, got $result", result is FeedParseResult.Success)
         val feed = (result as FeedParseResult.Success).feed
         assertEquals("中文与编码 & 测试", feed.title)
-        assertEquals("标题含控制符 & 符号", feed.entries.single().title)
-        assertEquals("https://example.com/gbk?a=1&b=2", feed.entries.single().canonicalLink)
+        assertEquals("标题含控制符 & 符号", feed.articles.single().title)
+        assertEquals("https://example.com/gbk?a=1&b=2", feed.articles.single().canonicalLink)
     }
 
     @Test
@@ -170,9 +170,43 @@ class FeedParserTest {
         assertTrue("Expected Success via Jsoup fallback, got $result", result is FeedParseResult.Success)
         val feed = (result as FeedParseResult.Success).feed
         assertEquals("宽容回退源", feed.title)
-        assertEquals(1, feed.entries.size)
-        assertEquals("broken-1", feed.entries.single().remoteId)
-        assertEquals("未闭合标签抢救", feed.entries.single().title)
+        assertEquals(1, feed.articles.size)
+        assertEquals("broken-1", feed.articles.single().remoteId)
+        assertEquals("未闭合标签抢救", feed.articles.single().title)
+    }
+
+    @Test
+    fun parse_preservesEmojisAndEscapesAtomXhtmlAndPlainTextAngleBrackets() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <title>🚀 织语发布</title>
+              <entry>
+                <id>emoji-1</id>
+                <title>Kotlin List&lt;String&gt; 实战 🎉</title>
+                <summary type="text">泛型示例 List&lt;Int&gt; &amp; Map</summary>
+                <content type="xhtml">
+                  <div xmlns="http://www.w3.org/1999/xhtml"><pre>if (a &lt; b &amp;&amp; b &gt; 0) 🚀</pre></div>
+                </content>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val result = parser.parse(xml.toByteArray(Charsets.UTF_8), "https://example.com/atom.xml")
+        assertTrue("Expected Success, got $result", result is FeedParseResult.Success)
+        val feed = (result as FeedParseResult.Success).feed
+        assertEquals("🚀 织语发布", feed.title)
+        val article = feed.articles.single()
+        assertEquals("Kotlin List<String> 实战 🎉", article.title)
+
+        val sanitized = ArticleContentSanitizer.sanitize(
+            rawHtml = article.rawBodyHtml,
+            rawSummary = article.rawSummary,
+            baseUrl = article.baseUrl,
+            mediaCoverUrl = article.mediaCoverUrl,
+        )
+        assertEquals("泛型示例 List<Int> & Map", sanitized.summary)
+        assertTrue(sanitized.bodyPlainText.contains("if (a < b && b > 0) 🚀"))
     }
 
     @Test

@@ -54,13 +54,14 @@ import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
 import com.arvinsyt.loomfeed.di.LoomfeedApplication
 import com.arvinsyt.loomfeed.di.loomfeedViewModelFactory
 import com.arvinsyt.loomfeed.feature.feed.FeedScreen
-import com.arvinsyt.loomfeed.feature.feed.FeedSnackbarKind
-import com.arvinsyt.loomfeed.feature.feed.FeedSnackbarMessage
 import com.arvinsyt.loomfeed.feature.feed.FeedUiState
 import com.arvinsyt.loomfeed.feature.feed.FeedViewModel
+import com.arvinsyt.loomfeed.feature.feed.formatFeedSnackbarMessage
 import com.arvinsyt.loomfeed.feature.starred.StarredScreen
 import com.arvinsyt.loomfeed.feature.subscriptions.SubscriptionsScreen
 import kotlinx.coroutines.flow.flowOf
+
+private const val PREVIEW_NOW_EPOCH_MILLIS = 1_767_000_000_000L
 
 @Composable
 fun LoomfeedApp(
@@ -71,9 +72,9 @@ fun LoomfeedApp(
         LoomfeedAppContent(
             feedUiState = FeedUiState(),
             feedArticles = emptyItems,
-            nowEpochMillis = System.currentTimeMillis(),
+            nowEpochMillis = PREVIEW_NOW_EPOCH_MILLIS,
             onSelectFilter = {},
-            onPullToRefresh = {},
+            onManualSync = {},
             onOpenAddFeedSheet = {},
             onDismissAddFeedSheet = {},
             onAddFeedUrlChanged = {},
@@ -106,7 +107,7 @@ fun LoomfeedApp(
         feedArticles = feedArticles,
         nowEpochMillis = clock.now().toEpochMilli(),
         onSelectFilter = feedViewModel::selectFilter,
-        onPullToRefresh = feedViewModel::onPullToRefresh,
+        onManualSync = feedViewModel::onManualSync,
         onOpenAddFeedSheet = feedViewModel::openAddFeedSheet,
         onDismissAddFeedSheet = feedViewModel::dismissAddFeedSheet,
         onAddFeedUrlChanged = feedViewModel::onAddFeedUrlChanged,
@@ -125,7 +126,7 @@ internal fun LoomfeedAppContent(
     feedArticles: LazyPagingItems<ArticleListItem>,
     nowEpochMillis: Long,
     onSelectFilter: (FeedFilter) -> Unit,
-    onPullToRefresh: () -> Unit,
+    onManualSync: () -> Unit,
     onOpenAddFeedSheet: () -> Unit,
     onDismissAddFeedSheet: () -> Unit,
     onAddFeedUrlChanged: (String) -> Unit,
@@ -153,7 +154,7 @@ internal fun LoomfeedAppContent(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val pendingMessage = feedUiState.pendingMessage
-    val pendingMessageText = pendingMessage?.let { formatSnackbarMessage(it) }
+    val pendingMessageText = pendingMessage?.let { formatFeedSnackbarMessage(it) }
     LaunchedEffect(pendingMessage?.id) {
         if (pendingMessage != null && pendingMessageText != null) {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -173,7 +174,7 @@ internal fun LoomfeedAppContent(
                 articles = feedArticles,
                 nowEpochMillis = nowEpochMillis,
                 onSelectFilter = onSelectFilter,
-                onPullToRefresh = onPullToRefresh,
+                onManualSync = onManualSync,
                 onAddFeedClick = onOpenAddFeedSheet,
                 onImportOpmlClick = onImportOpmlClick,
                 onArticleClick = onArticleClick,
@@ -307,31 +308,12 @@ internal fun LoomfeedAppContent(
         )
     }
 
-    if (feedUiState.isAddFeedSheetOpen) {
+    if (feedUiState.addFeedSheet.isOpen) {
         AddFeedModalBottomSheet(
-            urlInput = feedUiState.addFeedUrlInput,
-            isSubmitting = feedUiState.isSubmittingFeed,
-            errorCode = feedUiState.addFeedError,
-            errorDetail = feedUiState.addFeedErrorDetail,
+            state = feedUiState.addFeedSheet,
             onUrlInputChange = onAddFeedUrlChanged,
             onSubmit = onSubmitAddFeed,
             onDismissRequest = onDismissAddFeedSheet,
         )
     }
-}
-
-@Composable
-private fun formatSnackbarMessage(message: FeedSnackbarMessage): String = when (message.kind) {
-    FeedSnackbarKind.OFFLINE_SYNC_BLOCKED -> stringResource(R.string.snackbar_offline_sync)
-    FeedSnackbarKind.SYNC_PARTIAL_FAILURE -> stringResource(R.string.snackbar_sync_partial_failure, message.failedCount)
-    FeedSnackbarKind.FEED_SUBSCRIBED -> stringResource(
-        R.string.snackbar_feed_subscribed,
-        message.feedTitle.orEmpty(),
-        message.insertedCount,
-    )
-    FeedSnackbarKind.FEED_ALREADY_SUBSCRIBED -> stringResource(
-        R.string.snackbar_feed_already_subscribed,
-        message.feedTitle.orEmpty(),
-    )
-    FeedSnackbarKind.IMPORT_OPML_COMING_SOON -> stringResource(R.string.placeholder_import_opml_hint)
 }

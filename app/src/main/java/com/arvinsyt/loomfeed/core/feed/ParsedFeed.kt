@@ -4,7 +4,7 @@ data class ParsedFeed(
     val title: String,
     val siteUrl: String?,
     val iconUrl: String?,
-    val entries: List<ParsedArticle>,
+    val articles: List<ParsedArticle>,
 )
 
 data class ParsedArticle(

@@ -32,6 +32,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,8 @@ fun ArticleCard(
     val thumbnailAlpha = if (article.isRead) READ_THUMBNAIL_ALPHA else 1f
     val titleMaxLines = if (isLargeFont) 3 else 2
     val summaryMaxLines = if (isLargeFont) 1 else 2
+    val unreadLabel = stringResource(R.string.cd_article_unread)
+    var coverLoadFailed by remember(article.coverImageUrl) { mutableStateOf(false) }
 
     Surface(
         modifier = modifier
@@ -89,40 +93,44 @@ fun ArticleCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!article.isRead) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(colorScheme.primary),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!article.isRead) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.primary)
+                                .semantics { contentDescription = unreadLabel },
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+
+                    FeedFaviconOrMonogram(
+                        faviconUrl = article.feedFaviconUrl,
+                        feedDisplayTitle = article.feedDisplayTitle,
                     )
+
                     Spacer(modifier = Modifier.width(6.dp))
+
+                    Text(
+                        text = article.feedDisplayTitle,
+                        style = typography.labelMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+
+                    Text(
+                        text = " · ${formatRelativeTime(article.effectiveDateEpochMillis, nowEpochMillis)}",
+                        style = typography.labelMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
-
-                FeedFaviconOrMonogram(
-                    faviconUrl = article.feedFaviconUrl,
-                    feedDisplayTitle = article.feedDisplayTitle,
-                )
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Text(
-                    text = article.feedDisplayTitle,
-                    style = typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-
-                Text(
-                    text = " · ${formatRelativeTime(article.effectiveDateEpochMillis, nowEpochMillis)}",
-                    style = typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-
-                Spacer(modifier = Modifier.weight(1f))
 
                 if (article.isStarred) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -162,11 +170,12 @@ fun ArticleCard(
                     }
                 }
 
-                if (!article.coverImageUrl.isNullOrBlank()) {
+                if (!article.coverImageUrl.isNullOrBlank() && !coverLoadFailed) {
                     AsyncImage(
                         model = article.coverImageUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        onError = { coverLoadFailed = true },
                         modifier = Modifier
                             .size(82.dp)
                             .clip(ThumbnailShape)
@@ -205,7 +214,8 @@ private fun FeedFaviconOrMonogram(
             modifier = Modifier
                 .size(18.dp)
                 .clip(FaviconShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
             Text(

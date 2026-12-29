@@ -26,7 +26,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,6 +49,7 @@ class FeedViewModelTest {
         val collector = backgroundScope.launch { viewModel.uiState.collect {} }
         runCurrent()
 
+        assertTrue(viewModel.uiState.value.isInitialLoadComplete)
         assertEquals(FeedFilter.UNREAD, viewModel.uiState.value.selectedFilter)
         assertEquals(5, viewModel.uiState.value.unreadCount)
         assertEquals(12, viewModel.uiState.value.totalCount)
@@ -63,7 +63,7 @@ class FeedViewModelTest {
     }
 
     @Test
-    fun onPullToRefresh_holdsIndicatorForMinimum400msOnFastOnlineSync() = runTest {
+    fun onManualSync_holdsIndicatorForMinimum400msOnFastOnlineSync() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val repo = FakeFeedRepository(
@@ -75,24 +75,24 @@ class FeedViewModelTest {
         val collector = backgroundScope.launch { viewModel.uiState.collect {} }
         runCurrent()
 
-        viewModel.onPullToRefresh()
+        viewModel.onManualSync()
         runCurrent()
-        assertTrue("Indicator should stay visible for at least 400ms", viewModel.uiState.value.isRefreshing)
+        assertTrue("Indicator should stay visible for at least 400ms", viewModel.uiState.value.isSyncing)
 
         advanceTimeBy(399L)
         runCurrent()
-        assertTrue("Indicator should still be visible at 399ms", viewModel.uiState.value.isRefreshing)
+        assertTrue("Indicator should still be visible at 399ms", viewModel.uiState.value.isSyncing)
 
         advanceTimeBy(1L)
         runCurrent()
-        assertFalse("Indicator should clear at 400ms", viewModel.uiState.value.isRefreshing)
+        assertFalse("Indicator should clear at 400ms", viewModel.uiState.value.isSyncing)
         assertNull("Successful sync should stay silent without snackbar", viewModel.uiState.value.pendingMessage)
 
         collector.cancel()
     }
 
     @Test
-    fun onPullToRefresh_whenOfflineCollapsesIndicatorImmediatelyAndEmitsConsumableSnackbar() = runTest {
+    fun onManualSync_whenOfflineCollapsesIndicatorImmediatelyAndEmitsConsumableSnackbar() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val repo = FakeFeedRepository(
@@ -104,15 +104,14 @@ class FeedViewModelTest {
         val collector = backgroundScope.launch { viewModel.uiState.collect {} }
         runCurrent()
 
-        viewModel.onPullToRefresh()
+        viewModel.onManualSync()
         runCurrent()
 
-        assertFalse("Offline refresh must collapse immediately without 400ms wait", viewModel.uiState.value.isRefreshing)
+        assertFalse("Offline sync must collapse immediately without 400ms wait", viewModel.uiState.value.isSyncing)
         val message = viewModel.uiState.value.pendingMessage
-        assertNotNull(message)
-        assertEquals(FeedSnackbarKind.OFFLINE_SYNC_BLOCKED, message!!.kind)
+        assertTrue("Expected OfflineSyncBlocked, got $message", message is FeedSnackbarMessage.OfflineSyncBlocked)
 
-        viewModel.onMessageShown(message.id)
+        viewModel.onMessageShown(message!!.id)
         runCurrent()
         assertNull(viewModel.uiState.value.pendingMessage)
 
@@ -140,21 +139,21 @@ class FeedViewModelTest {
         viewModel.openAddFeedSheet()
         viewModel.submitAddFeed()
         runCurrent()
-        assertEquals(FeedErrorCode.INVALID_URL, viewModel.uiState.value.addFeedError)
-        assertTrue(viewModel.uiState.value.isAddFeedSheetOpen)
+        assertEquals(FeedErrorCode.INVALID_URL, viewModel.uiState.value.addFeedSheet.errorCode)
+        assertTrue(viewModel.uiState.value.addFeedSheet.isOpen)
 
         viewModel.onAddFeedUrlChanged("https://example.com/rss.xml")
         viewModel.submitAddFeed()
         runCurrent()
 
-        assertFalse(viewModel.uiState.value.isAddFeedSheetOpen)
-        assertEquals("", viewModel.uiState.value.addFeedUrlInput)
-        assertNull(viewModel.uiState.value.addFeedError)
+        assertFalse(viewModel.uiState.value.addFeedSheet.isOpen)
+        assertEquals("", viewModel.uiState.value.addFeedSheet.urlInput)
+        assertNull(viewModel.uiState.value.addFeedSheet.errorCode)
         val message = viewModel.uiState.value.pendingMessage
-        assertNotNull(message)
-        assertEquals(FeedSnackbarKind.FEED_SUBSCRIBED, message!!.kind)
-        assertEquals("织物周刊", message.feedTitle)
-        assertEquals(4, message.insertedCount)
+        assertTrue("Expected FeedSubscribed, got $message", message is FeedSnackbarMessage.FeedSubscribed)
+        val subscribed = message as FeedSnackbarMessage.FeedSubscribed
+        assertEquals("织物周刊", subscribed.feedTitle)
+        assertEquals(4, subscribed.insertedCount)
 
         collector.cancel()
     }

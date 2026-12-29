@@ -303,6 +303,79 @@ class SyncCoordinatorTest {
         val feedAfter = local.getFeedById(subscribed.feed.id)!!
         assertEquals(FeedStatus.FAILING, feedAfter.status)
         assertEquals(1, feedAfter.consecutiveFailures)
+        assertEquals(FeedErrorCode.HTTP_ERROR, feedAfter.lastErrorCode)
+    }
+
+    @Test
+    fun syncFeed_handles304NotModifiedAndPinsCanonicalUrlBeforeTemporaryRedirect() = runTest {
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = FakeClock(Instant.parse("2026-12-29T04:00:00Z")),
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = TestDispatcherProvider(StandardTestDispatcher(testScheduler)),
+        )
+
+        val canonicalBeforeTemp = server.url("/pinned/feed.xml").toString()
+        // 302 temporary -> 301 permanent must NOT overwrite canonicalUrl
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/temp-hop"))
+        server.enqueue(MockResponse().setResponseCode(301).addHeader("Location", "/after-temp/feed.xml"))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("ETag", "\"etag-304\"")
+                .setBody("<rss version=\"2.0\"><channel><title>条件请求源</title></channel></rss>"),
+        )
+
+        val subscribed = coordinator.subscribeFeed(canonicalBeforeTemp) as SubscribeResult.Subscribed
+        assertEquals(canonicalBeforeTemp, subscribed.feed.canonicalUrl)
+
+        server.enqueue(MockResponse().setResponseCode(304))
+        val notModified = coordinator.syncFeed(subscribed.feed.id)
+        assertEquals(SyncSingleResult.NotModified(subscribed.feed.id), notModified)
+
+        // Verify Conditional GET sent If-None-Match
+        repeat(3) { server.takeRequest() } // consume subscribe requests
+        val conditionalReq = server.takeRequest()
+        assertEquals("\"etag-304\"", conditionalReq.getHeader("If-None-Match"))
+    }
+
+    @Test
+    fun syncFeed_isolatesSharedInFlightSyncWhenFirstCallerCancels() = runTest {
+        val requestCounter = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val count = requestCounter.incrementAndGet()
+                return MockResponse()
+                    .setBodyDelay(if (count == 1) 0L else 180L, TimeUnit.MILLISECONDS)
+                    .setBody(
+                        """
+                        <rss version="2.0"><channel><title>取消隔离源</title>
+                          <item><guid>iso-$count</guid><title>文章 $count</title></item>
+                        </channel></rss>
+                        """.trimIndent(),
+                    )
+            }
+        }
+
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = FakeClock(Instant.parse("2026-12-29T04:00:00Z")),
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = DefaultDispatcherProvider(),
+        )
+
+        val subscribed = coordinator.subscribeFeed(server.url("/isolate.xml").toString()) as SubscribeResult.Subscribed
+
+        val callerA = async { coordinator.syncFeed(subscribed.feed.id) }
+        val callerB = async { coordinator.syncFeed(subscribed.feed.id) }
+        kotlinx.coroutines.yield()
+        callerA.cancel()
+
+        val resultB = callerB.await()
+        assertTrue("Caller B should still succeed when Caller A cancels, got $resultB", resultB is SyncSingleResult.Updated)
+        assertEquals(2, requestCounter.get())
     }
 
     private fun createCoordinator(

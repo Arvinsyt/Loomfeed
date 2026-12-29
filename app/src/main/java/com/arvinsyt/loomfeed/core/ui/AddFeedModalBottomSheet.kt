@@ -21,6 +21,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -31,20 +32,26 @@ import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 
+@Immutable
+data class AddFeedSheetState(
+    val isOpen: Boolean = false,
+    val urlInput: String = "",
+    val isSubmitting: Boolean = false,
+    val errorCode: FeedErrorCode? = null,
+    val errorDetail: String? = null,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddFeedModalBottomSheet(
-    urlInput: String,
-    isSubmitting: Boolean,
-    errorCode: FeedErrorCode?,
-    errorDetail: String?,
+    state: AddFeedSheetState,
     onUrlInputChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-    val errorText = errorCode?.let { mapFeedErrorToMessage(it, errorDetail) }
+    val errorText = state.errorCode?.let { mapFeedErrorToMessage(it, state.errorDetail) }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -73,9 +80,9 @@ fun AddFeedModalBottomSheet(
             )
             Spacer(modifier = Modifier.height(16.dp))
             OutlinedTextField(
-                value = urlInput,
+                value = state.urlInput,
                 onValueChange = onUrlInputChange,
-                enabled = !isSubmitting,
+                enabled = !state.isSubmitting,
                 singleLine = true,
                 isError = errorText != null,
                 label = { Text(text = stringResource(R.string.add_feed_url_label)) },
@@ -88,17 +95,17 @@ fun AddFeedModalBottomSheet(
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(
-                    onDone = { if (!isSubmitting) onSubmit() },
+                    onDone = { if (!state.isSubmitting) onSubmit() },
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(16.dp))
             Button(
                 onClick = onSubmit,
-                enabled = !isSubmitting && urlInput.isNotBlank(),
+                enabled = !state.isSubmitting && state.urlInput.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                if (isSubmitting) {
+                if (state.isSubmitting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
@@ -125,6 +132,5 @@ private fun mapFeedErrorToMessage(
     FeedErrorCode.NETWORK_ERROR -> stringResource(R.string.error_network_failed)
     FeedErrorCode.RESPONSE_TOO_LARGE -> stringResource(R.string.error_response_too_large)
     FeedErrorCode.PARSE_ERROR -> stringResource(R.string.error_parse_failed)
-    FeedErrorCode.ALREADY_SUBSCRIBED -> stringResource(R.string.snackbar_feed_already_subscribed, detail.orEmpty())
     FeedErrorCode.REDIRECT_COLLISION -> stringResource(R.string.error_redirect_collision)
 }

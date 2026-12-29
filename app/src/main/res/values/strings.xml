@@ -59,6 +59,5 @@
     <string name="empty_starred_subtitle">左滑文章卡片或在阅读页点亮星标即可收藏，退订后也会为你保留</string>
 
     <!-- Placeholder entry feedback for later slices -->
-    <string name="placeholder_add_feed_hint">添加订阅功能将在下一阶段接入</string>
     <string name="placeholder_import_opml_hint">导入 OPML 功能将在下一阶段接入</string>
 </resources>

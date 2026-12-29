@@ -14,6 +14,7 @@ import com.arvinsyt.loomfeed.core.database.StoredArticleKeyRow
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.FeedStatus
 import kotlinx.coroutines.flow.Flow
@@ -116,7 +117,7 @@ private fun FeedEntity.toDomain(): Feed = Feed(
     lastModified = lastModified,
     status = runCatching { FeedStatus.valueOf(feedStatus) }.getOrDefault(FeedStatus.HEALTHY),
     consecutiveFailures = consecutiveFailures,
-    lastErrorCode = lastErrorCode,
+    lastErrorCode = lastErrorCode?.let { raw -> runCatching { FeedErrorCode.valueOf(raw) }.getOrNull() },
     lastErrorSummary = lastErrorSummary,
     lastErrorDetail = lastErrorDetail,
     backoffUntilEpochMillis = backoffUntil,
@@ -137,7 +138,7 @@ private fun Feed.toEntity(): FeedEntity = FeedEntity(
     lastModified = lastModified,
     feedStatus = status.name,
     consecutiveFailures = consecutiveFailures,
-    lastErrorCode = lastErrorCode,
+    lastErrorCode = lastErrorCode?.name,
     lastErrorSummary = lastErrorSummary,
     lastErrorDetail = lastErrorDetail,
     backoffUntil = backoffUntilEpochMillis,

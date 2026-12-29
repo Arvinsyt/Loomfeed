@@ -83,6 +83,7 @@ class OkHttpFeedFetcher(
         var currentUrl = UrlNormalizer.normalize(url)
             ?: return@withContext FeedFetchResult.NetworkError("Invalid URL: $url")
         var canonicalUrl = currentUrl
+        var seenTemporaryRedirect = false
         var redirects = 0
 
         while (true) {
@@ -118,7 +119,11 @@ class OkHttpFeedFetcher(
                     val nextUrl = UrlNormalizer.resolveUrl(currentUrl, location)
                         ?: return@withContext FeedFetchResult.NetworkError("Invalid redirect target: $location")
                     if (code == 301 || code == 308) {
-                        canonicalUrl = nextUrl
+                        if (!seenTemporaryRedirect) {
+                            canonicalUrl = nextUrl
+                        }
+                    } else {
+                        seenTemporaryRedirect = true
                     }
                     currentUrl = nextUrl
                     redirects++

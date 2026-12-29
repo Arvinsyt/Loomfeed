@@ -12,7 +12,7 @@ data class Feed(
     val lastModified: String? = null,
     val status: FeedStatus = FeedStatus.HEALTHY,
     val consecutiveFailures: Int = 0,
-    val lastErrorCode: String? = null,
+    val lastErrorCode: FeedErrorCode? = null,
     val lastErrorSummary: String? = null,
     val lastErrorDetail: String? = null,
     val backoffUntilEpochMillis: Long? = null,
