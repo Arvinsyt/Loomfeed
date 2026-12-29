@@ -41,6 +41,9 @@ android {
         compose = true
         buildConfig = true
     }
+    lint {
+        error += "UnusedResources"
+    }
 }
 
 kotlin {

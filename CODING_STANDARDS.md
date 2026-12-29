@@ -1,6 +1,6 @@
 # Coding Standards
 
-Judgement-based review standards for Loomfeed. Mechanical rules (package import boundaries, banned libraries, compiler warnings, and Android Lint) are enforced automatically by `ArchitectureBoundariesTest`, Kotlin `allWarningsAsErrors`, and `:app:lintDebug`.
+Judgement-based review standards for Loomfeed. Mechanical rules (package import boundaries, banned libraries, direct system clock calls, compiler warnings, and Android Lint including `UnusedResources`) are enforced automatically by `ArchitectureBoundariesTest`, Kotlin `allWarningsAsErrors`, and `:app:lintDebug`.
 
 ## State-Driven UI & UDF
 
@@ -8,21 +8,25 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Trigger `SnackbarHostState.showSnackbar` from `LaunchedEffect(message?.id)` rather than fire-and-forget `scope.launch` inside click handlers or `SharedFlow(replay = 0)`.
 - Return structured `sealed interface` results for expected domain failures; keep user-facing Chinese copy in `strings.xml` and map errors in the UI layer.
 
-## Compose Accessibility & TalkBack
+## Compose Accessibility, TalkBack & Image Fallbacks
 
 - Avoid repeating visible `Text` labels in `Modifier.semantics { contentDescription = ... }` on merged nodes (such as `NavigationBarItem` or merged cards); disambiguate UI tests with semantic matchers like `hasText(...) and isSelectable()` or `testTag`.
+- Inside `mergeDescendants = true` cards, silence purely decorative text/monograms with `clearAndSetSemantics {}` and expose explicit `contentDescription` on visual-only status indicators (such as unread dots) so TalkBack preserves state distinctions.
 - Mark screen and section titles with `heading()`, ignore decorative graphics (`contentDescription = null`), preserve `48.dp` touch targets, and never hard-lock `fontScale`.
+- When a thumbnail slot is specified to collapse when absent, handle `AsyncImage.onError` so load failures and offline cache misses collapse cleanly instead of leaving an empty placeholder box.
 
 ## Navigation 3 State Preservation
 
 - Keep independent per-tab `NavBackStack` instances with `rememberDecoratedNavEntries` (`rememberSaveableStateHolderNavEntryDecorator` + `rememberViewModelStoreNavEntryDecorator`) so switching top-level tabs preserves UI state and `ViewModelStore`s rather than clearing the stack.
 - Cross-feature navigation passes through `@Serializable` `NavKey` destinations in `navigation/`.
 
-## Coroutines, Concurrency & Testability
+## Coroutines, Concurrency & Text Safety
 
 - Never swallow `CancellationException` inside `suspend` `catch` blocks; rethrow it or catch narrower exceptions.
+- Run shared in-flight `Deferred` jobs (such as `SyncCoordinator` per-feed syncs) in an independent `SupervisorJob` scope so cancelling one caller does not abort attached callers; reset `ViewModel` busy flags (`isSyncing`, `isSubmitting`) inside `finally`.
 - Inject `DispatcherProvider` and `Clock` into every database builder, DataStore factory, repository, coordinator, and `ViewModel`—including `TestAppContainer`—so unit tests execute deterministically.
 - Wire `ConnectivityManager.registerDefaultNetworkCallback` so `onLost` emits `NetworkStatus.OFFLINE` directly instead of re-reading `activeNetwork`, and require both `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_VALIDATED`.
+- Iterate by Unicode code points (`codePointAt` + `Character.charCount`), not UTF-16 `Char`, whenever filtering or sanitizing feed or user text so emojis and supplementary CJK characters survive intact.
 
 ## API Surface & Domain Vocabulary
 

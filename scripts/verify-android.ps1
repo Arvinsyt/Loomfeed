@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("test", "debug-launch", "release-launch")]
+    [ValidateSet("test", "debug-launch", "release-launch", "all")]
     [string]$Mode,
 
     [string]$ApplicationId = "com.arvinsyt.loomfeed",
@@ -62,48 +62,59 @@ function Invoke-ColdLaunchCheck([string]$ApkPath) {
     }
 }
 
+function Invoke-InstrumentedTests {
+    & $adb uninstall $ApplicationId 2>$null | Out-Null
+    & .\gradlew.bat :app:connectedDebugAndroidTest
+    if ($LASTEXITCODE -ne 0) { throw "connectedDebugAndroidTest failed" }
+    Get-ChildItem "app\build\outputs\androidTest-results\connected\debug" -Filter "*.xml" |
+        ForEach-Object {
+            Write-Host "=== $($_.Name) ==="
+            Get-Content $_.FullName
+        }
+}
+
+function Invoke-DebugLaunch {
+    $apk = Join-Path $repoRoot "app\build\outputs\apk\debug\app-debug.apk"
+    if (-not (Test-Path $apk)) { throw "Missing $apk; build :app:assembleDebug first" }
+    Invoke-ColdLaunchCheck -ApkPath $apk
+}
+
+function Invoke-ReleaseLaunch {
+    $unsignedApk = Join-Path $repoRoot "app\build\outputs\apk\release\app-release-unsigned.apk"
+    if (-not (Test-Path $unsignedApk)) { throw "Missing $unsignedApk; build :app:assembleRelease first" }
+    $apksigner = (Get-ChildItem -Recurse (Join-Path $sdkDir "build-tools") -Filter "apksigner.bat" |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1).FullName
+    if (-not $apksigner) { throw "apksigner.bat not found under $sdkDir\build-tools" }
+
+    $tmpRelease = Join-Path $env:TEMP "loomfeed-release-verify-signed.apk"
+    Copy-Item $unsignedApk $tmpRelease -Force
+    try {
+        & $apksigner sign `
+            --ks "$env:USERPROFILE\.android\debug.keystore" `
+            --ks-pass pass:android `
+            --key-pass pass:android `
+            --ks-key-alias androiddebugkey `
+            $tmpRelease
+        if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
+        Invoke-ColdLaunchCheck -ApkPath $tmpRelease
+    } finally {
+        Remove-Item $tmpRelease -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Push-Location $repoRoot
 try {
     Wait-EmulatorReady
 
     switch ($Mode) {
-        "test" {
-            & $adb uninstall $ApplicationId 2>$null | Out-Null
-            & .\gradlew.bat :app:connectedDebugAndroidTest
-            if ($LASTEXITCODE -ne 0) { throw "connectedDebugAndroidTest failed" }
-            Get-ChildItem "app\build\outputs\androidTest-results\connected\debug" -Filter "*.xml" |
-                ForEach-Object {
-                    Write-Host "=== $($_.Name) ==="
-                    Get-Content $_.FullName
-                }
-        }
-        "debug-launch" {
-            $apk = Join-Path $repoRoot "app\build\outputs\apk\debug\app-debug.apk"
-            if (-not (Test-Path $apk)) { throw "Missing $apk; build :app:assembleDebug first" }
-            Invoke-ColdLaunchCheck -ApkPath $apk
-        }
-        "release-launch" {
-            $unsignedApk = Join-Path $repoRoot "app\build\outputs\apk\release\app-release-unsigned.apk"
-            if (-not (Test-Path $unsignedApk)) { throw "Missing $unsignedApk; build :app:assembleRelease first" }
-            $apksigner = (Get-ChildItem -Recurse (Join-Path $sdkDir "build-tools") -Filter "apksigner.bat" |
-                Sort-Object FullName -Descending |
-                Select-Object -First 1).FullName
-            if (-not $apksigner) { throw "apksigner.bat not found under $sdkDir\build-tools" }
-
-            $tmpRelease = Join-Path $env:TEMP "loomfeed-release-verify-signed.apk"
-            Copy-Item $unsignedApk $tmpRelease -Force
-            try {
-                & $apksigner sign `
-                    --ks "$env:USERPROFILE\.android\debug.keystore" `
-                    --ks-pass pass:android `
-                    --key-pass pass:android `
-                    --ks-key-alias androiddebugkey `
-                    $tmpRelease
-                if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
-                Invoke-ColdLaunchCheck -ApkPath $tmpRelease
-            } finally {
-                Remove-Item $tmpRelease -Force -ErrorAction SilentlyContinue
-            }
+        "test" { Invoke-InstrumentedTests }
+        "debug-launch" { Invoke-DebugLaunch }
+        "release-launch" { Invoke-ReleaseLaunch }
+        "all" {
+            Invoke-InstrumentedTests
+            Invoke-DebugLaunch
+            Invoke-ReleaseLaunch
         }
     }
 } finally {

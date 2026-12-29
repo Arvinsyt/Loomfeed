@@ -115,6 +115,30 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun productionCode_usesInjectedClockInsteadOfSystemTimeCalls() {
+        val allowedFile = mainJavaRoot.resolve("core/model/Clock.kt").canonicalFile
+        val forbiddenClockPattern = Regex("""\b(?:System\.currentTimeMillis|Instant\.now)\s*\(""")
+
+        val violations = kotlinFilesIn(mainJavaRoot)
+            .filter { it.canonicalFile != allowedFile }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val codeLine = rawLine.substringBefore("//")
+                    if (forbiddenClockPattern.containsMatchIn(codeLine)) {
+                        "${file.relativeTo(repoRoot)}:${index + 1} calls system clock directly: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }
+            }
+
+        assertTrue(
+            "Direct system clock calls found (inject Clock instead):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun kotlinFilesIn(dir: File): List<File> =
         if (!dir.exists()) {
             emptyList()
