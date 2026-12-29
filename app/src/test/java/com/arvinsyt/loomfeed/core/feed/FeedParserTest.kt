@@ -360,11 +360,37 @@ class FeedParserTest {
         val rdfFeed = (rdfResult as FeedParseResult.Success).feed
         assertEquals("RDF 1.0 站点", rdfFeed.title)
         assertEquals("https://rdf.example.org/logo.png", rdfFeed.iconUrl)
-        val rdfItem = rdfFeed.articles.single()
-        assertEquals("https://rdf.example.org/item/1", rdfItem.remoteId)
-        assertEquals("https://rdf.example.org/item/1", rdfItem.canonicalLink)
-        assertEquals("周原", rdfItem.author)
-        assertEquals("<p>RDF 完整正文</p>", rdfItem.rawBodyHtml)
+        val rdfArticle = rdfFeed.articles.single()
+        assertEquals("https://rdf.example.org/item/1", rdfArticle.remoteId)
+        assertEquals("https://rdf.example.org/item/1", rdfArticle.canonicalLink)
+        assertEquals("周原", rdfArticle.author)
+        assertEquals("<p>RDF 完整正文</p>", rdfArticle.rawBodyHtml)
+
+        val rss090 = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rdf:RDF
+              xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+              xmlns="http://my.netscape.com/rdf/simple/0.9/">
+              <channel>
+                <title>RSS 0.90 复古站点</title>
+                <link>https://retro.example.org/</link>
+              </channel>
+              <item>
+                <title>0.90 命名空间文章</title>
+                <link>https://retro.example.org/story-090</link>
+                <description>复古正文摘要</description>
+              </item>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val rss090Result = parser.parse(rss090.toByteArray(Charsets.UTF_8), "https://retro.example.org/rss090.rdf")
+        assertTrue("Expected RSS 0.90 Success, got $rss090Result", rss090Result is FeedParseResult.Success)
+        val retroFeed = (rss090Result as FeedParseResult.Success).feed
+        assertEquals("RSS 0.90 复古站点", retroFeed.title)
+        val retroArticle = retroFeed.articles.single()
+        assertEquals("0.90 命名空间文章", retroArticle.title)
+        assertEquals("https://retro.example.org/story-090", retroArticle.canonicalLink)
+        assertEquals("复古正文摘要", retroArticle.rawBodyHtml)
 
         val rss091 = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -391,7 +417,7 @@ class FeedParserTest {
     }
 
     @Test
-    fun parse_encodingSniffingPrioritizesBomThenHttpCharsetThenXmlProlog() {
+    fun parse_encodingDetectionPrioritizesBomThenHttpCharsetThenXmlProlog() {
         val utf16Xml = """
             <?xml version="1.0" encoding="ISO-8859-1"?>
             <rss version="2.0"><channel><title>BOM 优先中文</title>
@@ -424,38 +450,62 @@ class FeedParserTest {
     }
 
     @Test
-    fun parse_resolvesNestedContentXmlBaseAndJsoupFallbackLeadingGarbageAndMediaGroup() {
-        val atomWithContentBase = """
+    fun parse_resolvesInheritedAndContentXmlBaseSkipsInvalidMediaAndHandlesLeadingGarbage() {
+        val atomWithBasesAndMedia = """
             <?xml version="1.0" encoding="utf-8"?>
             <feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:base="https://cdn.example.org/root/">
               <title>多层 Base 源</title>
+              <icon>vector.svg</icon>
+              <logo>logo-128.png</logo>
               <entry xml:base="2026/12/">
                 <id>base-1</id>
                 <title>内容级 xml:base</title>
                 <link rel="alternate" href="article.html"/>
                 <media:group>
                   <media:thumbnail url="tiny.png" width="48" height="48"/>
+                  <media:content url="clip.mp4"/>
+                  <media:thumbnail url="vector-thumb.svg" width="400" height="300"/>
                   <media:thumbnail url="hero.jpg" width="640" height="360"/>
                 </media:group>
                 <content type="html" xml:base="assets/">&lt;p&gt;&lt;img src="diagram.png" width="400" height="300"/&gt;&lt;/p&gt;</content>
               </entry>
+              <entry xml:base="https://media.example.org/posts/">
+                <id>base-2</id>
+                <title>继承 xml:base 优先于外部链接</title>
+                <link rel="alternate" href="https://external.example.net/read/2"/>
+                <content type="html">&lt;p&gt;&lt;img src="chart.png" width="500" height="300"/&gt;&lt;/p&gt;</content>
+              </entry>
             </feed>
         """.trimIndent()
 
-        val result = parser.parse(atomWithContentBase.toByteArray(Charsets.UTF_8), "https://origin.example.org/atom.xml")
+        val result = parser.parse(atomWithBasesAndMedia.toByteArray(Charsets.UTF_8), "https://origin.example.org/atom.xml")
         assertTrue("Expected Success, got $result", result is FeedParseResult.Success)
-        val entry = (result as FeedParseResult.Success).feed.articles.single()
-        assertEquals("https://cdn.example.org/root/2026/12/article.html", entry.canonicalLink)
-        assertEquals("https://cdn.example.org/root/2026/12/hero.jpg", entry.mediaCoverUrl)
-        assertEquals("https://cdn.example.org/root/2026/12/assets/", entry.baseUrl)
+        val parsedFeed = (result as FeedParseResult.Success).feed
+        assertEquals("https://cdn.example.org/root/logo-128.png", parsedFeed.iconUrl)
+
+        val firstArticle = parsedFeed.articles[0]
+        assertEquals("https://cdn.example.org/root/2026/12/article.html", firstArticle.canonicalLink)
+        assertEquals("https://cdn.example.org/root/2026/12/hero.jpg", firstArticle.mediaCoverUrl)
+        assertEquals("https://cdn.example.org/root/2026/12/assets/", firstArticle.baseUrl)
 
         val sanitized = ArticleContentSanitizer.sanitize(
-            rawHtml = entry.rawBodyHtml,
-            rawSummary = entry.rawSummary,
-            baseUrl = entry.baseUrl,
+            rawHtml = firstArticle.rawBodyHtml,
+            rawSummary = firstArticle.rawSummary,
+            baseUrl = firstArticle.baseUrl,
             mediaCoverUrl = null,
         )
         assertEquals("https://cdn.example.org/root/2026/12/assets/diagram.png", sanitized.coverImageUrl)
+
+        val secondArticle = parsedFeed.articles[1]
+        assertEquals("https://external.example.net/read/2", secondArticle.canonicalLink)
+        assertEquals("https://media.example.org/posts/", secondArticle.baseUrl)
+        val sanitizedSecond = ArticleContentSanitizer.sanitize(
+            rawHtml = secondArticle.rawBodyHtml,
+            rawSummary = secondArticle.rawSummary,
+            baseUrl = secondArticle.baseUrl,
+            mediaCoverUrl = null,
+        )
+        assertEquals("https://media.example.org/posts/chart.png", sanitizedSecond.coverImageUrl)
 
         val dirtyLeadingGarbage = """
             Warning: PHP Deprecated notice in /var/www/feed.php on line 12

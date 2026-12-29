@@ -41,12 +41,7 @@ class SyncCoordinator(
     private val networkMonitor: NetworkMonitor,
     private val clock: Clock,
     private val dispatcherProvider: DispatcherProvider,
-    maxConcurrentRequests: Int = DEFAULT_MAX_CONCURRENT_REQUESTS,
-    maxConcurrentPerHost: Int = DEFAULT_MAX_CONCURRENT_PER_HOST,
-    private val concurrencyLimiter: RequestConcurrencyLimiter = RequestConcurrencyLimiter(
-        maxConcurrentRequests = maxConcurrentRequests,
-        maxConcurrentPerHost = maxConcurrentPerHost,
-    ),
+    private val concurrencyLimiter: RequestConcurrencyLimiter = RequestConcurrencyLimiter(),
 ) {
 
     private val syncScope = CoroutineScope(SupervisorJob() + dispatcherProvider.io)
@@ -59,6 +54,7 @@ class SyncCoordinator(
     suspend fun subscribeFeed(
         rawUrl: String,
         preferredFaviconUrl: String? = null,
+        fallbackFaviconUrl: String? = null,
     ): SubscribeResult {
         val normalizedInput = UrlNormalizer.normalizeUserInput(rawUrl)
             ?: return SubscribeResult.Failure(FeedErrorCode.INVALID_URL)
@@ -71,7 +67,7 @@ class SyncCoordinator(
             return SubscribeResult.Failure(FeedErrorCode.OFFLINE)
         }
 
-        val fetchResult = withConcurrencyPermit(normalizedInput) {
+        val fetchResult = concurrencyLimiter.withPermit(normalizedInput) {
             feedFetcher.fetch(normalizedInput)
         }
 
@@ -116,7 +112,7 @@ class SyncCoordinator(
         return subscribePreflightedFeed(
             canonicalUrl = finalCanonicalUrl,
             parsedFeed = parsedFeed,
-            preferredFaviconUrl = preferredFaviconUrl,
+            preferredFaviconUrl = preferredFaviconUrl ?: parsedFeed.iconUrl ?: fallbackFaviconUrl,
             etag = success.etag,
             lastModified = success.lastModified,
         )
@@ -269,7 +265,7 @@ class SyncCoordinator(
             return SyncSingleResult.Offline(feedId)
         }
 
-        val fetchResult = withConcurrencyPermit(snapshotFeed.canonicalUrl) {
+        val fetchResult = concurrencyLimiter.withPermit(snapshotFeed.canonicalUrl) {
             feedFetcher.fetch(
                 url = snapshotFeed.canonicalUrl,
                 etag = snapshotFeed.etag,
@@ -438,7 +434,6 @@ class SyncCoordinator(
                             canonicalUrl = finalCanonicalUrl,
                             siteUrl = parsedFeed.siteUrl ?: currentFeed.siteUrl,
                             remoteTitle = parsedFeed.title,
-                            faviconUrl = currentFeed.faviconUrl ?: parsedFeed.iconUrl,
                             etag = fetchResult.etag,
                             lastModified = fetchResult.lastModified,
                             status = FeedStatus.HEALTHY,
@@ -517,9 +512,6 @@ class SyncCoordinator(
             ),
         )
     }
-
-    private suspend fun <T> withConcurrencyPermit(url: String, block: suspend () -> T): T =
-        concurrencyLimiter.withPermit(url, block)
 
     private fun prepareUniqueBatch(
         articles: List<ParsedArticle>,
@@ -612,9 +604,4 @@ class SyncCoordinator(
         val coverImageUrl: String?,
         val publishedAtEpochMillis: Long?,
     )
-
-    companion object {
-        const val DEFAULT_MAX_CONCURRENT_REQUESTS = 6
-        const val DEFAULT_MAX_CONCURRENT_PER_HOST = 2
-    }
 }

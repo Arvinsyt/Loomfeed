@@ -112,9 +112,9 @@ class HttpClientAndFetcherTest {
         val headResult = fetcher.fetchResource(server.url("/").toString())
         assertTrue("Expected Content, got $headResult", headResult is DiscoveryFetchResult.Content)
         val content = headResult as DiscoveryFetchResult.Content
-        assertTrue("Expected early stop at </head>", content.stoppedAtHeadEnd)
+        assertTrue(content.isHtml)
         val decoded = content.bytes.toString(Charsets.UTF_8)
-        assertTrue(decoded.endsWith("</HEAD>"))
+        assertTrue("Expected early stop at </HEAD>, got suffix: ${decoded.takeLast(32)}", decoded.endsWith("</HEAD>"))
         assertFalse("Must not read trailing body after </head>", decoded.contains("AAAA"))
 
         // HTML without </head> exceeding maxHtmlHeadBytes stops at the 1 KB test cap
@@ -128,7 +128,6 @@ class HttpClientAndFetcherTest {
         val cappedResult = fetcher.fetchResource(server.url("/no-head-close").toString())
         assertTrue("Expected Content capped at maxHtmlHeadBytes, got $cappedResult", cappedResult is DiscoveryFetchResult.Content)
         val capped = cappedResult as DiscoveryFetchResult.Content
-        assertFalse(capped.stoppedAtHeadEnd)
         assertEquals(1024, capped.bytes.size)
     }
 

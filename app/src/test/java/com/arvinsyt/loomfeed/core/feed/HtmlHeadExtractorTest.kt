@@ -35,7 +35,6 @@ class HtmlHeadExtractorTest {
             pageUrl = "https://blog.example.com/",
         )
 
-        assertEquals("织物博客", result.pageTitle)
         assertEquals(4, result.feedLinks.size)
         assertEquals("https://blog.example.com/site/feed.xml", result.feedLinks[0].url)
         assertFalse(result.feedLinks[0].isCommentFeed)
@@ -104,7 +103,6 @@ class HtmlHeadExtractorTest {
             pageUrl = "https://gbk.example.cn/",
         )
 
-        assertEquals("中文编码站点", result.pageTitle)
         assertEquals("科技资讯", result.feedLinks.single().title)
     }
 

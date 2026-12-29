@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import java.net.URI
 import java.util.Locale
 
 internal object JsonFeedParser {
@@ -33,7 +32,8 @@ internal object JsonFeedParser {
 
         val siteUrl = root.stringOrNull("home_page_url")?.let { UrlNormalizer.resolveUrl(sourceUrl, it) }
         val baseUrl = siteUrl ?: sourceUrl
-        val title = root.stringOrNull("title")?.takeIf { it.isNotBlank() } ?: fallbackFeedTitle(sourceUrl)
+        val title = root.stringOrNull("title")?.takeIf { it.isNotBlank() }
+            ?: FeedParsingSupport.fallbackHostTitle(sourceUrl)
         val iconUrl = selectFeedIcon(root, baseUrl)
         val feedAuthor = extractAuthors(root)
 
@@ -66,7 +66,9 @@ internal object JsonFeedParser {
         val summary = item.stringOrNull("summary")
         val contentHtml = item.stringOrNull("content_html")
         val contentText = item.stringOrNull("content_text")
-        val bodyHtml = contentHtml ?: contentText?.let { plainTextToHtml(it) } ?: summary
+        val bodyHtml = contentHtml
+            ?: contentText?.let { plainTextToHtml(it) }
+            ?: summary?.let { plainTextToHtml(it) }
         val mediaCoverUrl = selectItemCover(item, baseUrl)
         val publishedAt = FeedDateParser.parseToEpochMillis(
             item.stringOrNull("date_published") ?: item.stringOrNull("date_modified"),
@@ -92,7 +94,7 @@ internal object JsonFeedParser {
         )
         for (candidate in candidates) {
             val resolved = UrlNormalizer.resolveUrl(baseUrl, candidate) ?: continue
-            if (!isSvgOrDataUri(resolved)) return resolved
+            if (FeedParsingSupport.isAcceptableBitmapUrl(resolved)) return resolved
         }
         return null
     }
@@ -104,7 +106,7 @@ internal object JsonFeedParser {
         )
         for (candidate in directCandidates) {
             val resolved = UrlNormalizer.resolveUrl(baseUrl, candidate) ?: continue
-            if (!isSvgOrDataUri(resolved)) return resolved
+            if (ArticleContentSanitizer.isAcceptableCoverUrl(resolved)) return resolved
         }
 
         val attachments = item["attachments"] as? JsonArray ?: return null
@@ -114,7 +116,7 @@ internal object JsonFeedParser {
             if (!mimeType.startsWith("image/") || mimeType == "image/svg+xml") continue
             val resolved = attachment.stringOrNull("url")?.let { UrlNormalizer.resolveUrl(baseUrl, it) }
                 ?: continue
-            if (!isSvgOrDataUri(resolved)) return resolved
+            if (ArticleContentSanitizer.isAcceptableCoverUrl(resolved)) return resolved
         }
         return null
     }
@@ -134,31 +136,12 @@ internal object JsonFeedParser {
     }
 
     private fun plainTextToHtml(text: String): String {
-        val escaped = buildString(text.length) {
-            for (ch in text) {
-                when (ch) {
-                    '&' -> append("&amp;")
-                    '<' -> append("&lt;")
-                    '>' -> append("&gt;")
-                    else -> append(ch)
-                }
-            }
-        }
+        val escaped = FeedParsingSupport.escapeHtmlText(text)
         val paragraphs = escaped.split(Regex("""\r?\n\s*\r?\n"""))
             .map { it.trim().replace(Regex("""\r?\n"""), "<br/>") }
             .filter { it.isNotEmpty() }
         return if (paragraphs.isEmpty()) "" else paragraphs.joinToString("") { "<p>$it</p>" }
     }
-
-    private fun isSvgOrDataUri(url: String): Boolean {
-        val lower = url.lowercase(Locale.ROOT)
-        if (lower.startsWith("data:")) return true
-        val path = runCatching { URI(url).path?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-        return path.endsWith(".svg") || path.endsWith(".svgz")
-    }
-
-    private fun fallbackFeedTitle(sourceUrl: String): String =
-        runCatching { URI(sourceUrl).host?.takeIf { it.isNotBlank() } }.getOrNull() ?: sourceUrl
 
     private fun JsonObject.stringOrNull(key: String): String? =
         (this[key] as? JsonPrimitive)

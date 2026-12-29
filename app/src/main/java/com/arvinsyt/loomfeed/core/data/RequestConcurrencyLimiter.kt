@@ -16,8 +16,10 @@ class RequestConcurrencyLimiter(
     suspend fun <T> withPermit(url: String, block: suspend () -> T): T {
         val hostKey = runCatching { URI(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
         val hostSemaphore = hostSemaphores.computeIfAbsent(hostKey) { Semaphore(maxConcurrentPerHost) }
-        return globalSemaphore.withPermit {
-            hostSemaphore.withPermit {
+        // Acquire per-host permit BEFORE global permit so queued requests for one host
+        // never occupy global slots and starve requests targeting other hosts.
+        return hostSemaphore.withPermit {
+            globalSemaphore.withPermit {
                 block()
             }
         }

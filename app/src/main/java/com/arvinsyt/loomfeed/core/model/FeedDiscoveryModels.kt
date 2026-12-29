@@ -3,12 +3,10 @@ package com.arvinsyt.loomfeed.core.model
 data class DiscoveredFeedCandidate(
     val canonicalUrl: String,
     val title: String,
-    val siteUrl: String? = null,
     val faviconUrl: String? = null,
     val isCommentFeed: Boolean = false,
     val isAlreadySubscribed: Boolean = false,
     val isPreselected: Boolean = false,
-    val isPreflighted: Boolean = false,
 )
 
 sealed interface FeedDiscoveryResult {

@@ -51,14 +51,17 @@ object UrlNormalizer {
     fun normalizeUserInput(rawInput: String): String? =
         normalizeWithDefaultScheme(rawInput, "https")
 
-    fun originFaviconUrl(rawUrl: String): String? {
+    fun originUrl(rawUrl: String): String? {
         val normalized = normalize(rawUrl) ?: return null
         val uri = runCatching { URI(normalized) }.getOrNull() ?: return null
         val scheme = uri.scheme ?: return null
         val host = uri.host ?: return null
         val portSuffix = if (uri.port != -1) ":${uri.port}" else ""
-        return "$scheme://$host$portSuffix/favicon.ico"
+        return "$scheme://$host$portSuffix"
     }
+
+    fun originFaviconUrl(rawUrl: String): String? =
+        originUrl(rawUrl)?.let { "$it/favicon.ico" }
 
     fun resolveUrl(baseUrl: String?, candidate: String?): String? {
         val trimmed = candidate?.trim().orEmpty()

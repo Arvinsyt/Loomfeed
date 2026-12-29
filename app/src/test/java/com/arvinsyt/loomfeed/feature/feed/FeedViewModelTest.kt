@@ -131,21 +131,18 @@ class FeedViewModelTest {
             title = "已订阅源",
             isAlreadySubscribed = true,
             isPreselected = false,
-            isPreflighted = true,
         )
         val candidateMain = DiscoveredFeedCandidate(
             canonicalUrl = "https://example.com/rss.xml",
             title = "织物周刊",
             isAlreadySubscribed = false,
             isPreselected = true,
-            isPreflighted = true,
         )
         val candidateJson = DiscoveredFeedCandidate(
             canonicalUrl = "https://example.com/feed.json",
             title = "织物快讯",
             isAlreadySubscribed = false,
             isPreselected = false,
-            isPreflighted = true,
         )
         val candidateComment = DiscoveredFeedCandidate(
             canonicalUrl = "https://example.com/comments/feed/",
@@ -153,7 +150,6 @@ class FeedViewModelTest {
             isCommentFeed = true,
             isAlreadySubscribed = false,
             isPreselected = false,
-            isPreflighted = false,
         )
 
         val feed1 = Feed(id = 1L, canonicalUrl = candidateMain.canonicalUrl, remoteTitle = candidateMain.title, createdAtEpochMillis = 1_000L)

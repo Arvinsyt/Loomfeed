@@ -1,12 +1,10 @@
 package com.arvinsyt.loomfeed.core.network
 
-import com.arvinsyt.loomfeed.core.feed.UrlNormalizer
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -61,7 +59,6 @@ interface FeedFetcher {
         url: String,
         etag: String? = null,
         lastModified: String? = null,
-        callTimeoutMillis: Long? = null,
     ): FeedFetchResult
 }
 
@@ -80,108 +77,79 @@ class OkHttpFeedFetcher(
         url: String,
         etag: String?,
         lastModified: String?,
-        callTimeoutMillis: Long?,
     ): FeedFetchResult = withContext(dispatcherProvider.io) {
-        var currentUrl = UrlNormalizer.normalize(url)
-            ?: return@withContext FeedFetchResult.NetworkError("Invalid URL: $url")
-        var canonicalUrl = currentUrl
-        var seenTemporaryRedirect = false
-        var redirects = 0
-        val effectiveClient = if (callTimeoutMillis != null) {
-            client.newBuilder()
-                .callTimeout(callTimeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
-                .build()
-        } else {
-            client
-        }
-
-        while (true) {
-            val requestBuilder = Request.Builder()
-                .url(currentUrl)
+        val execution = HttpRedirectSupport.executeFollowingRedirects(
+            client = client,
+            initialUrl = url,
+        ) { targetUrl ->
+            val builder = Request.Builder()
+                .url(targetUrl)
                 .header(
                     "Accept",
                     "application/rss+xml, application/atom+xml, application/feed+json, application/json;q=0.9, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.7",
                 )
             if (!etag.isNullOrBlank()) {
-                requestBuilder.header("If-None-Match", etag)
+                builder.header("If-None-Match", etag)
             }
             if (!lastModified.isNullOrBlank()) {
-                requestBuilder.header("If-Modified-Since", lastModified)
+                builder.header("If-Modified-Since", lastModified)
             }
+            builder.build()
+        }
 
-            val response: Response = try {
-                effectiveClient.newCall(requestBuilder.build()).execute()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (ioe: IOException) {
-                return@withContext FeedFetchResult.NetworkError(ioe.message ?: "Network error")
+        val completed = when (execution) {
+            is RedirectExecutionOutcome.Completed -> execution
+            is RedirectExecutionOutcome.HttpError -> {
+                return@withContext FeedFetchResult.HttpError(execution.statusCode, execution.message)
             }
-
-            response.use { res ->
-                val code = res.code
-                if (code in REDIRECT_CODES) {
-                    val location = res.header("Location")
-                        ?: return@withContext FeedFetchResult.HttpError(code, "Redirect missing Location header")
-                    if (redirects >= MAX_REDIRECTS) {
-                        return@withContext FeedFetchResult.NetworkError("Too many redirects")
-                    }
-                    val nextUrl = UrlNormalizer.resolveUrl(currentUrl, location)
-                        ?: return@withContext FeedFetchResult.NetworkError("Invalid redirect target: $location")
-                    if (code == 301 || code == 308) {
-                        if (!seenTemporaryRedirect) {
-                            canonicalUrl = nextUrl
-                        }
-                    } else {
-                        seenTemporaryRedirect = true
-                    }
-                    currentUrl = nextUrl
-                    redirects++
-                    return@use
-                }
-
-                if (code == 304) {
-                    return@withContext FeedFetchResult.NotModified(
-                        canonicalUrlAfterPermanentRedirects = canonicalUrl,
-                        etag = res.header("ETag") ?: etag,
-                        lastModified = res.header("Last-Modified") ?: lastModified,
-                    )
-                }
-
-                if (!res.isSuccessful) {
-                    return@withContext FeedFetchResult.HttpError(
-                        statusCode = code,
-                        message = res.message.ifBlank { "HTTP $code" },
-                    )
-                }
-
-                val body = res.body
-                    ?: return@withContext FeedFetchResult.NetworkError("Empty response body")
-                val contentLength = body.contentLength()
-                if (contentLength > maxBytes) {
-                    return@withContext FeedFetchResult.TooLarge
-                }
-
-                val payload = try {
-                    readBytesWithLimit(body.byteStream(), maxBytes)
-                        ?: return@withContext FeedFetchResult.TooLarge
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (ioe: IOException) {
-                    return@withContext FeedFetchResult.NetworkError(ioe.message ?: "Failed reading response")
-                }
-
-                return@withContext FeedFetchResult.Success(
-                    bytes = payload,
-                    contentTypeCharset = body.contentType()?.charset()?.name(),
-                    canonicalUrlAfterPermanentRedirects = canonicalUrl,
-                    etag = res.header("ETag"),
-                    lastModified = res.header("Last-Modified"),
-                )
+            is RedirectExecutionOutcome.NetworkError -> {
+                return@withContext FeedFetchResult.NetworkError(execution.message)
             }
         }
 
-        @Suppress("UNREACHABLE_CODE")
-        FeedFetchResult.NetworkError("Unexpected redirect loop exit")
+        completed.response.use { res ->
+            if (res.code == 304) {
+                return@withContext FeedFetchResult.NotModified(
+                    canonicalUrlAfterPermanentRedirects = completed.canonicalUrlAfterPermanentRedirects,
+                    etag = res.header("ETag") ?: etag,
+                    lastModified = res.header("Last-Modified") ?: lastModified,
+                )
+            }
+
+            if (!res.isSuccessful) {
+                return@withContext FeedFetchResult.HttpError(
+                    statusCode = res.code,
+                    message = res.message.ifBlank { "HTTP ${res.code}" },
+                )
+            }
+
+            val body = res.body
+                ?: return@withContext FeedFetchResult.NetworkError("Empty response body")
+            if (body.contentLength() > maxBytes) {
+                completed.call.cancel()
+                return@withContext FeedFetchResult.TooLarge
+            }
+
+            val payload = try {
+                readBytesWithLimit(body.byteStream(), maxBytes)
+                    ?: run {
+                        completed.call.cancel()
+                        return@withContext FeedFetchResult.TooLarge
+                    }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ioe: IOException) {
+                return@withContext FeedFetchResult.NetworkError(ioe.message ?: "Failed reading response")
+            }
+
+            FeedFetchResult.Success(
+                bytes = payload,
+                contentTypeCharset = body.contentType()?.charset()?.name(),
+                canonicalUrlAfterPermanentRedirects = completed.canonicalUrlAfterPermanentRedirects,
+                etag = res.header("ETag"),
+                lastModified = res.header("Last-Modified"),
+            )
+        }
     }
 
     private fun readBytesWithLimit(input: java.io.InputStream, limit: Long): ByteArray? {
@@ -200,7 +168,5 @@ class OkHttpFeedFetcher(
 
     companion object {
         const val DEFAULT_MAX_FEED_BYTES = 5L * 1024L * 1024L
-        private const val MAX_REDIRECTS = 10
-        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     }
 }

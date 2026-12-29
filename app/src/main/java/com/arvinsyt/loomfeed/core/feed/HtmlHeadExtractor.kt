@@ -3,7 +3,6 @@ package com.arvinsyt.loomfeed.core.feed
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.net.URI
-import java.nio.charset.Charset
 import java.util.Locale
 import kotlin.math.abs
 
@@ -14,7 +13,6 @@ data class HtmlFeedLink(
 )
 
 data class HtmlHeadMetadata(
-    val pageTitle: String?,
     val feedLinks: List<HtmlFeedLink>,
     val bitmapFaviconUrl: String?,
 )
@@ -97,24 +95,29 @@ object HtmlHeadExtractor {
         contentTypeCharset: String? = null,
     ): HtmlHeadMetadata {
         if (bytes.isEmpty()) {
-            return HtmlHeadMetadata(pageTitle = null, feedLinks = emptyList(), bitmapFaviconUrl = null)
+            return HtmlHeadMetadata(feedLinks = emptyList(), bitmapFaviconUrl = null)
         }
 
         val normalizedPageUrl = UrlNormalizer.normalize(pageUrl) ?: pageUrl
-        val html = decodeHtmlBytes(bytes, contentTypeCharset)
+        val html = FeedParsingSupport.decodeBytes(
+            bytes = bytes,
+            contentTypeCharset = contentTypeCharset,
+            extractDeclaredCharset = { raw ->
+                val probe = String(raw, 0, minOf(raw.size, 4096), Charsets.ISO_8859_1)
+                META_CHARSET_REGEX.find(probe)?.groupValues?.getOrNull(1)
+            },
+        )
         val document = Jsoup.parse(html, normalizedPageUrl)
 
         val headElement = document.head()
         val baseHref = headElement.selectFirst("base[href]")?.attr("href")?.trim()
         val effectiveBase = UrlNormalizer.resolveUrl(normalizedPageUrl, baseHref) ?: normalizedPageUrl
-        val pageTitle = document.title().trim().takeIf { it.isNotEmpty() }
 
         val linksScope = if (headElement.childrenSize() > 0) headElement else document
         val feedLinks = extractFeedLinks(linksScope, effectiveBase)
         val bitmapFaviconUrl = extractBestBitmapFavicon(linksScope, effectiveBase)
 
         return HtmlHeadMetadata(
-            pageTitle = pageTitle,
             feedLinks = feedLinks,
             bitmapFaviconUrl = bitmapFaviconUrl,
         )
@@ -132,11 +135,8 @@ object HtmlHeadExtractor {
 
     fun buildCommonFallbackUrls(pageUrl: String): List<String> {
         val normalized = UrlNormalizer.normalize(pageUrl) ?: return emptyList()
+        val origin = UrlNormalizer.originUrl(normalized) ?: return emptyList()
         val uri = runCatching { URI(normalized) }.getOrNull() ?: return emptyList()
-        val scheme = uri.scheme ?: return emptyList()
-        val host = uri.host ?: return emptyList()
-        val portSuffix = if (uri.port != -1) ":${uri.port}" else ""
-        val origin = "$scheme://$host$portSuffix"
 
         val candidates = LinkedHashSet<String>()
         val rawPath = uri.rawPath.orEmpty()
@@ -228,7 +228,7 @@ object HtmlHeadExtractor {
             if (mimeType == "image/svg+xml") continue
 
             val resolvedUrl = UrlNormalizer.resolveUrl(baseUrl, link.attr("href")) ?: continue
-            if (!isBitmapIconUrl(resolvedUrl)) continue
+            if (!FeedParsingSupport.isAcceptableBitmapUrl(resolvedUrl)) continue
 
             val sizesAttr = link.attr("sizes").trim()
             if (sizesAttr.isNotEmpty()) {
@@ -255,38 +255,5 @@ object HtmlHeadExtractor {
         }
 
         return bestSizedUrl ?: unsizedAppleTouchUrl
-    }
-
-    private fun isBitmapIconUrl(url: String): Boolean {
-        val lower = url.lowercase(Locale.ROOT)
-        if (lower.startsWith("data:")) return false
-        val path = runCatching { URI(url).path?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-        return !path.endsWith(".svg") && !path.endsWith(".svgz")
-    }
-
-    private fun decodeHtmlBytes(bytes: ByteArray, contentTypeCharset: String?): String {
-        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-        }
-
-        resolveCharset(contentTypeCharset)?.let { return String(bytes, it) }
-
-        val probe = String(bytes, 0, minOf(bytes.size, 4096), Charsets.ISO_8859_1)
-        val metaCharset = META_CHARSET_REGEX.find(probe)?.groupValues?.getOrNull(1)
-        val resolved = resolveCharset(metaCharset) ?: Charsets.UTF_8
-        return String(bytes, resolved)
-    }
-
-    private fun resolveCharset(name: String?): Charset? {
-        val trimmed = name?.trim()?.trim('"', '\'')?.takeIf { it.isNotEmpty() } ?: return null
-        return runCatching {
-            if (Charset.isSupported(trimmed)) Charset.forName(trimmed) else null
-        }.getOrNull()
     }
 }

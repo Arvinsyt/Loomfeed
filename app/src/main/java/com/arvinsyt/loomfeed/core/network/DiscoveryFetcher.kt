@@ -4,10 +4,8 @@ import com.arvinsyt.loomfeed.core.feed.UrlNormalizer
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
-import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -40,8 +38,10 @@ sealed interface DiscoveryFetchResult {
         val finalUrl: String,
         val etag: String?,
         val lastModified: String?,
-        val stoppedAtHeadEnd: Boolean,
     ) : DiscoveryFetchResult {
+        val isHtml: Boolean
+            get() = HttpRedirectSupport.isHtmlMimeType(contentType)
+
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is Content) return false
@@ -51,8 +51,7 @@ sealed interface DiscoveryFetchResult {
                 canonicalUrlAfterPermanentRedirects == other.canonicalUrlAfterPermanentRedirects &&
                 finalUrl == other.finalUrl &&
                 etag == other.etag &&
-                lastModified == other.lastModified &&
-                stoppedAtHeadEnd == other.stoppedAtHeadEnd
+                lastModified == other.lastModified
         }
 
         override fun hashCode(): Int {
@@ -63,7 +62,6 @@ sealed interface DiscoveryFetchResult {
             result = 31 * result + finalUrl.hashCode()
             result = 31 * result + (etag?.hashCode() ?: 0)
             result = 31 * result + (lastModified?.hashCode() ?: 0)
-            result = 31 * result + stoppedAtHeadEnd.hashCode()
             return result
         }
     }
@@ -96,105 +94,75 @@ class OkHttpDiscoveryFetcher(
         url: String,
         callTimeoutMillis: Long?,
     ): DiscoveryFetchResult = withContext(dispatcherProvider.io) {
-        var currentUrl = UrlNormalizer.normalize(url)
-            ?: return@withContext DiscoveryFetchResult.NetworkError("Invalid URL: $url")
-        var canonicalUrl = currentUrl
-        var seenTemporaryRedirect = false
-        var redirects = 0
         val effectiveClient = clientWithTimeout(callTimeoutMillis)
-
-        while (true) {
-            val request = Request.Builder()
-                .url(currentUrl)
+        val execution = HttpRedirectSupport.executeFollowingRedirects(
+            client = effectiveClient,
+            initialUrl = url,
+        ) { targetUrl ->
+            Request.Builder()
+                .url(targetUrl)
                 .header(
                     "Accept",
                     "application/rss+xml, application/atom+xml, application/feed+json, application/json;q=0.9, application/xml;q=0.9, text/html;q=0.8, */*;q=0.7",
                 )
                 .build()
+        }
 
-            val call: Call = effectiveClient.newCall(request)
-            val response: Response = try {
-                call.execute()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (ioe: IOException) {
-                return@withContext DiscoveryFetchResult.NetworkError(ioe.message ?: "Network error")
+        val completed = when (execution) {
+            is RedirectExecutionOutcome.Completed -> execution
+            is RedirectExecutionOutcome.HttpError -> {
+                return@withContext DiscoveryFetchResult.HttpError(execution.statusCode, execution.message)
             }
-
-            response.use { res ->
-                val code = res.code
-                if (code in REDIRECT_CODES) {
-                    val location = res.header("Location")
-                        ?: return@withContext DiscoveryFetchResult.HttpError(code, "Redirect missing Location header")
-                    if (redirects >= MAX_REDIRECTS) {
-                        return@withContext DiscoveryFetchResult.NetworkError("Too many redirects")
-                    }
-                    val nextUrl = UrlNormalizer.resolveUrl(currentUrl, location)
-                        ?: return@withContext DiscoveryFetchResult.NetworkError("Invalid redirect target: $location")
-                    if (code == 301 || code == 308) {
-                        if (!seenTemporaryRedirect) {
-                            canonicalUrl = nextUrl
-                        }
-                    } else {
-                        seenTemporaryRedirect = true
-                    }
-                    currentUrl = nextUrl
-                    redirects++
-                    return@use
-                }
-
-                if (!res.isSuccessful) {
-                    return@withContext DiscoveryFetchResult.HttpError(
-                        statusCode = code,
-                        message = res.message.ifBlank { "HTTP $code" },
-                    )
-                }
-
-                val body = res.body
-                    ?: return@withContext DiscoveryFetchResult.NetworkError("Empty response body")
-                val mediaType = body.contentType()
-                val mimeType = mediaType?.let { "${it.type}/${it.subtype}".lowercase(Locale.ROOT) }
-                val charsetName = mediaType?.charset()?.name()
-                val declaredHtml = mimeType == "text/html" || mimeType == "application/xhtml+xml"
-
-                if (!declaredHtml) {
-                    val contentLength = body.contentLength()
-                    if (contentLength > maxFeedBytes) {
-                        call.cancel()
-                        return@withContext DiscoveryFetchResult.TooLarge
-                    }
-                }
-
-                val readResult = try {
-                    readResourceBody(
-                        input = body.byteStream(),
-                        declaredHtml = declaredHtml,
-                        cancelCall = { call.cancel() },
-                    )
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (ioe: IOException) {
-                    return@withContext DiscoveryFetchResult.NetworkError(ioe.message ?: "Failed reading response")
-                }
-
-                return@withContext when (readResult) {
-                    ReadOutcome.TooLarge -> DiscoveryFetchResult.TooLarge
-                    is ReadOutcome.Data -> DiscoveryFetchResult.Content(
-                        bytes = readResult.bytes,
-                        contentType = mimeType,
-                        contentTypeCharset = charsetName,
-                        canonicalUrlAfterPermanentRedirects = canonicalUrl,
-                        finalUrl = currentUrl,
-                        etag = res.header("ETag"),
-                        lastModified = res.header("Last-Modified"),
-                        stoppedAtHeadEnd = readResult.stoppedAtHeadEnd,
-                    )
-                }
+            is RedirectExecutionOutcome.NetworkError -> {
+                return@withContext DiscoveryFetchResult.NetworkError(execution.message)
             }
         }
 
-        @Suppress("UNREACHABLE_CODE")
-        DiscoveryFetchResult.NetworkError("Unexpected redirect loop exit")
+        completed.response.use { res ->
+            if (!res.isSuccessful) {
+                return@withContext DiscoveryFetchResult.HttpError(
+                    statusCode = res.code,
+                    message = res.message.ifBlank { "HTTP ${res.code}" },
+                )
+            }
+
+            val body = res.body
+                ?: return@withContext DiscoveryFetchResult.NetworkError("Empty response body")
+            val mediaType = body.contentType()
+            val mimeType = mediaType?.let { "${it.type}/${it.subtype}".lowercase(Locale.ROOT) }
+            val charsetName = mediaType?.charset()?.name()
+            val declaredHtml = HttpRedirectSupport.isHtmlMimeType(mimeType)
+
+            if (!declaredHtml && body.contentLength() > maxFeedBytes) {
+                completed.call.cancel()
+                return@withContext DiscoveryFetchResult.TooLarge
+            }
+
+            val payload = try {
+                readResourceBody(
+                    input = body.byteStream(),
+                    declaredHtml = declaredHtml,
+                    cancelCall = { completed.call.cancel() },
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ioe: IOException) {
+                return@withContext DiscoveryFetchResult.NetworkError(ioe.message ?: "Failed reading response")
+            }
+
+            when (payload) {
+                null -> DiscoveryFetchResult.TooLarge
+                else -> DiscoveryFetchResult.Content(
+                    bytes = payload,
+                    contentType = mimeType,
+                    contentTypeCharset = charsetName,
+                    canonicalUrlAfterPermanentRedirects = completed.canonicalUrlAfterPermanentRedirects,
+                    finalUrl = completed.finalUrl,
+                    etag = res.header("ETag"),
+                    lastModified = res.header("Last-Modified"),
+                )
+            }
+        }
     }
 
     override suspend fun probeFaviconExists(
@@ -204,10 +172,11 @@ class OkHttpDiscoveryFetcher(
         val normalized = UrlNormalizer.normalize(url) ?: return@withContext false
         val effectiveClient = clientWithTimeout(callTimeoutMillis)
 
-        when (val headOutcome = probeMethod(effectiveClient, normalized, useGet = false)) {
+        when (probeMethod(effectiveClient, normalized, useGet = false)) {
             ProbeOutcome.EXISTS -> true
             ProbeOutcome.NOT_FOUND -> false
-            ProbeOutcome.METHOD_NOT_ALLOWED -> probeMethod(effectiveClient, normalized, useGet = true) == ProbeOutcome.EXISTS
+            ProbeOutcome.METHOD_NOT_ALLOWED ->
+                probeMethod(effectiveClient, normalized, useGet = true) == ProbeOutcome.EXISTS
         }
     }
 
@@ -216,70 +185,49 @@ class OkHttpDiscoveryFetcher(
         startUrl: String,
         useGet: Boolean,
     ): ProbeOutcome {
-        var currentUrl = startUrl
-        var redirects = 0
-
-        while (true) {
+        val execution = HttpRedirectSupport.executeFollowingRedirects(
+            client = effectiveClient,
+            initialUrl = startUrl,
+            maxRedirects = MAX_FAVICON_REDIRECTS,
+        ) { targetUrl ->
             val builder = Request.Builder()
-                .url(currentUrl)
+                .url(targetUrl)
                 .header("Accept", "image/*, */*;q=0.5")
-            if (useGet) {
-                builder.get()
-            } else {
-                builder.head()
-            }
+            if (useGet) builder.get() else builder.head()
+            builder.build()
+        }
 
-            val call = effectiveClient.newCall(builder.build())
-            val response = try {
-                call.execute()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: IOException) {
+        val completed = execution as? RedirectExecutionOutcome.Completed ?: return ProbeOutcome.NOT_FOUND
+        completed.response.use { res ->
+            if (!useGet && (res.code == 405 || res.code == 501)) {
+                return ProbeOutcome.METHOD_NOT_ALLOWED
+            }
+            if (!res.isSuccessful) {
                 return ProbeOutcome.NOT_FOUND
             }
 
-            response.use { res ->
-                val code = res.code
-                if (code in REDIRECT_CODES) {
-                    val location = res.header("Location") ?: return ProbeOutcome.NOT_FOUND
-                    if (redirects >= MAX_FAVICON_REDIRECTS) return ProbeOutcome.NOT_FOUND
-                    currentUrl = UrlNormalizer.resolveUrl(currentUrl, location) ?: return ProbeOutcome.NOT_FOUND
-                    redirects++
-                    return@use
-                }
-
-                if (!useGet && (code == 405 || code == 501)) {
-                    return ProbeOutcome.METHOD_NOT_ALLOWED
-                }
-                if (!res.isSuccessful) {
-                    return ProbeOutcome.NOT_FOUND
-                }
-
-                val body = res.body
-                val contentTypeHeader = res.header("Content-Type")
-                val mime = contentTypeHeader?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
-                if (mime != null && (mime == "text/html" || mime == "application/xhtml+xml" || mime == "text/plain")) {
-                    call.cancel()
-                    return ProbeOutcome.NOT_FOUND
-                }
-                val declaredContentLength = res.header("Content-Length")?.trim()?.toLongOrNull()
-                if (declaredContentLength == 0L) {
-                    call.cancel()
-                    return ProbeOutcome.NOT_FOUND
-                }
-                if (useGet && body != null) {
-                    val firstByte = try {
-                        body.byteStream().read()
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (_: IOException) {
-                        -1
-                    }
-                    call.cancel()
-                    return if (firstByte != -1) ProbeOutcome.EXISTS else ProbeOutcome.NOT_FOUND
-                }
-                return ProbeOutcome.EXISTS
+            val mime = res.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+            if (mime != null && (HttpRedirectSupport.isHtmlMimeType(mime) || mime == "text/plain")) {
+                completed.call.cancel()
+                return ProbeOutcome.NOT_FOUND
             }
+            if (res.header("Content-Length")?.trim()?.toLongOrNull() == 0L) {
+                completed.call.cancel()
+                return ProbeOutcome.NOT_FOUND
+            }
+            if (useGet) {
+                val body = res.body ?: return ProbeOutcome.NOT_FOUND
+                val firstByte = try {
+                    body.byteStream().read()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: IOException) {
+                    -1
+                }
+                completed.call.cancel()
+                return if (firstByte != -1) ProbeOutcome.EXISTS else ProbeOutcome.NOT_FOUND
+            }
+            return ProbeOutcome.EXISTS
         }
     }
 
@@ -287,17 +235,19 @@ class OkHttpDiscoveryFetcher(
         input: InputStream,
         declaredHtml: Boolean,
         cancelCall: () -> Unit,
-    ): ReadOutcome {
+    ): ByteArray? {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(4096)
+        val tailOverlap = ByteArray(CLOSING_HEAD_TAG.size - 1)
+        var tailLength = 0
         var isHtmlMode = declaredHtml
-        var sniffed = declaredHtml
+        var htmlModeDetermined = declaredHtml
 
         while (true) {
             val read = input.read(buffer)
             if (read == -1) break
 
-            if (!sniffed) {
+            if (!htmlModeDetermined) {
                 val probeBytes = if (output.size() == 0) {
                     buffer.copyOf(read)
                 } else {
@@ -305,7 +255,17 @@ class OkHttpDiscoveryFetcher(
                 }
                 if (probeBytes.size >= 32 || looksLikeHtmlPrefix(probeBytes)) {
                     isHtmlMode = looksLikeHtmlPrefix(probeBytes)
-                    sniffed = true
+                    htmlModeDetermined = true
+                    if (isHtmlMode && output.size() > 0) {
+                        val existing = output.toByteArray()
+                        val existingMatch = indexOfAsciiIgnoreCase(existing, CLOSING_HEAD_TAG, 0)
+                        if (existingMatch != -1) {
+                            cancelCall()
+                            return existing.copyOf(existingMatch + CLOSING_HEAD_TAG.size)
+                        }
+                        tailLength = minOf(existing.size, tailOverlap.size)
+                        System.arraycopy(existing, existing.size - tailLength, tailOverlap, 0, tailLength)
+                    }
                 }
             }
 
@@ -313,37 +273,44 @@ class OkHttpDiscoveryFetcher(
                 val remaining = (maxHtmlHeadBytes - output.size()).toInt()
                 if (remaining <= 0) {
                     cancelCall()
-                    return ReadOutcome.Data(output.toByteArray(), stoppedAtHeadEnd = false)
+                    return output.toByteArray()
                 }
                 val toWrite = minOf(read, remaining)
-                val prevSize = output.size()
-                output.write(buffer, 0, toWrite)
-
-                val currentBytes = output.toByteArray()
-                val searchStart = (prevSize - CLOSING_HEAD_TAG.size).coerceAtLeast(0)
-                val headEndIndex = indexOfAsciiIgnoreCase(currentBytes, CLOSING_HEAD_TAG, searchStart)
-                if (headEndIndex != -1) {
-                    val endExclusive = headEndIndex + CLOSING_HEAD_TAG.size
-                    cancelCall()
-                    return ReadOutcome.Data(
-                        bytes = currentBytes.copyOf(endExclusive),
-                        stoppedAtHeadEnd = true,
-                    )
+                val scanWindow = ByteArray(tailLength + toWrite)
+                if (tailLength > 0) {
+                    System.arraycopy(tailOverlap, 0, scanWindow, 0, tailLength)
                 }
+                System.arraycopy(buffer, 0, scanWindow, tailLength, toWrite)
+
+                val matchIndex = indexOfAsciiIgnoreCase(scanWindow, CLOSING_HEAD_TAG, 0)
+                if (matchIndex != -1) {
+                    val bytesToWriteFromChunk = (matchIndex + CLOSING_HEAD_TAG.size) - tailLength
+                    if (bytesToWriteFromChunk > 0) {
+                        output.write(buffer, 0, bytesToWriteFromChunk)
+                    }
+                    cancelCall()
+                    return output.toByteArray()
+                }
+
+                output.write(buffer, 0, toWrite)
                 if (output.size().toLong() >= maxHtmlHeadBytes) {
                     cancelCall()
-                    return ReadOutcome.Data(currentBytes, stoppedAtHeadEnd = false)
+                    return output.toByteArray()
                 }
+
+                val nextTailLength = minOf(scanWindow.size, tailOverlap.size)
+                System.arraycopy(scanWindow, scanWindow.size - nextTailLength, tailOverlap, 0, nextTailLength)
+                tailLength = nextTailLength
             } else {
                 if (output.size().toLong() + read > maxFeedBytes) {
                     cancelCall()
-                    return ReadOutcome.TooLarge
+                    return null
                 }
                 output.write(buffer, 0, read)
             }
         }
 
-        return ReadOutcome.Data(output.toByteArray(), stoppedAtHeadEnd = false)
+        return output.toByteArray()
     }
 
     private fun looksLikeHtmlPrefix(bytes: ByteArray): Boolean {
@@ -411,19 +378,8 @@ class OkHttpDiscoveryFetcher(
         METHOD_NOT_ALLOWED,
     }
 
-    private sealed interface ReadOutcome {
-        data class Data(
-            val bytes: ByteArray,
-            val stoppedAtHeadEnd: Boolean,
-        ) : ReadOutcome
-
-        data object TooLarge : ReadOutcome
-    }
-
     private companion object {
-        const val MAX_REDIRECTS = 10
         const val MAX_FAVICON_REDIRECTS = 5
-        val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         val CLOSING_HEAD_TAG = "</head>".toByteArray(Charsets.US_ASCII)
     }
 }

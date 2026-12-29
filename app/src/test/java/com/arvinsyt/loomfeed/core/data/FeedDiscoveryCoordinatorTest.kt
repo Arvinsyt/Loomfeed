@@ -46,7 +46,7 @@ class FeedDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun discoverFeeds_bareDomainFallsBackFromHttpsToHttpAndDirectSniffsJsonFeed() = runTest {
+    fun discoverFeeds_bareDomainFallsBackFromHttpsToHttpAndDirectProbesJsonFeed() = runTest {
         val local = InMemoryFeedLocalDataSource()
         val discovery = createDiscoveryCoordinator(
             local = local,
@@ -90,7 +90,6 @@ class FeedDiscoveryCoordinatorTest {
         assertEquals(server.url("/web-128.png").toString(), candidate.faviconUrl)
         assertTrue(candidate.isPreselected)
         assertFalse(candidate.isAlreadySubscribed)
-        assertTrue(candidate.isPreflighted)
     }
 
     @Test
@@ -178,7 +177,6 @@ class FeedDiscoveryCoordinatorTest {
         assertFalse(candidates[2].isPreselected)
         assertFalse(candidates[3].isPreselected)
         assertEquals(server.url("/feed-6.xml").toString(), candidates[4].canonicalUrl)
-        assertFalse(candidates[4].isPreflighted)
         assertFalse(candidates[4].isPreselected)
 
         // Comment feed sunk to the very bottom and never preselected
@@ -197,19 +195,37 @@ class FeedDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun discoverFeeds_fallsBackToCommonPathsAndAppliesFaviconPriorityFeedIconThenFaviconIco() = runTest {
+    fun discoverFeeds_fallsBackToCommonPathsWhenHeadLinksFailAndAppliesFaviconPriority() = runTest {
         val local = InMemoryFeedLocalDataSource()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/" -> MockResponse()
                     .setHeader("Content-Type", "text/html")
-                    .setBody("<html><head><title>无 Link 标签站点</title></head><body>Hi</body></html>")
+                    .setBody(
+                        """
+                        <html><head>
+                          <title>失效链接回退常见路径</title>
+                          <link rel="alternate" type="application/rss+xml" href="/stale-404.xml" />
+                        </head><body>Hi</body></html>
+                        """.trimIndent(),
+                    )
+                "/feed.xml" -> MockResponse()
+                    .setHeader("Content-Type", "application/rss+xml")
+                    .setBody(
+                        """
+                        <rss version="2.0"><channel>
+                          <title>带 Feed 图标的常见路径源</title>
+                          <image><url>${server.url("/feed-brand.png")}</url></image>
+                          <item><guid>feed-icon-1</guid><title>文章 A</title></item>
+                        </channel></rss>
+                        """.trimIndent(),
+                    )
                 "/rss.xml" -> MockResponse()
                     .setHeader("Content-Type", "application/rss+xml")
                     .setBody(
                         """
                         <rss version="2.0"><channel>
-                          <title>常见路径 RSS</title>
+                          <title>无 Feed 图标源</title>
                           <item><guid>common-1</guid><title>兜底发现文章</title></item>
                         </channel></rss>
                         """.trimIndent(),
@@ -229,11 +245,18 @@ class FeedDiscoveryCoordinatorTest {
 
         val result = discovery.discoverFeeds(server.url("/").toString())
         assertTrue("Expected Discovered via common path fallback, got $result", result is FeedDiscoveryResult.Discovered)
-        val candidate = (result as FeedDiscoveryResult.Discovered).candidates.single()
-        assertEquals(server.url("/rss.xml").toString(), candidate.canonicalUrl)
-        assertEquals("常见路径 RSS", candidate.title)
-        assertEquals(server.url("/favicon.ico").toString(), candidate.faviconUrl)
-        assertTrue(candidate.isPreselected)
+        val candidates = (result as FeedDiscoveryResult.Discovered).candidates
+        assertEquals(2, candidates.size)
+
+        // Feed icon beats /favicon.ico when webpage lacks a 48-192px bitmap icon
+        val withFeedIcon = candidates.first { it.canonicalUrl == server.url("/feed.xml").toString() }
+        assertEquals(server.url("/feed-brand.png").toString(), withFeedIcon.faviconUrl)
+        assertTrue(withFeedIcon.isPreselected)
+
+        // When Feed also lacks a bitmap icon, falls back to probed /favicon.ico
+        val withOriginIco = candidates.first { it.canonicalUrl == server.url("/rss.xml").toString() }
+        assertEquals(server.url("/favicon.ico").toString(), withOriginIco.faviconUrl)
+        assertFalse(withOriginIco.isPreselected)
     }
 
     @Test

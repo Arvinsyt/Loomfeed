@@ -21,7 +21,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.net.URI
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 class FeedDiscoveryCoordinator(
@@ -36,6 +35,7 @@ class FeedDiscoveryCoordinator(
 ) {
 
     private val preflightCache = ConcurrentHashMap<String, PreflightedFeedPayload>()
+    private val unpreflightedFaviconPlans = ConcurrentHashMap<String, UnpreflightedFaviconPlan>()
 
     suspend fun discoverFeeds(rawInput: String): FeedDiscoveryResult {
         val trimmed = rawInput.trim()
@@ -60,9 +60,8 @@ class FeedDiscoveryCoordinator(
             }
         }
 
-        // Step 1: Direct feed sniff (RSS / Atom / JSON Feed)
-        val isExplicitHtml = content.contentType == "text/html" || content.contentType == "application/xhtml+xml"
-        if (!isExplicitHtml) {
+        // Step 1: Direct feed probe (RSS / Atom / JSON Feed)
+        if (!content.isHtml) {
             val directParse = withContext(dispatcherProvider.default) {
                 feedParser.parse(
                     bytes = content.bytes,
@@ -77,12 +76,10 @@ class FeedDiscoveryCoordinator(
                 val webpageBitmapIcon = parsedFeed.siteUrl?.let { siteUrl ->
                     probeWebpageBitmapFavicon(siteUrl)
                 }
-                val originProbeCache = HashMap<String, Boolean>()
-                val faviconUrl = resolveDiscoveryFavicon(
-                    webpageBitmapIcon = webpageBitmapIcon,
+                val faviconResolver = DiscoveryFaviconResolver(webpageBitmapIcon)
+                val faviconUrl = faviconResolver.resolve(
                     feedIconUrl = parsedFeed.iconUrl,
                     siteOrFeedUrl = parsedFeed.siteUrl ?: canonicalUrl,
-                    originProbeCache = originProbeCache,
                 )
                 val alreadySubscribed = localDataSource.getFeedByCanonicalUrl(canonicalUrl) != null
                 cachePreflighted(
@@ -96,12 +93,10 @@ class FeedDiscoveryCoordinator(
                 val candidate = DiscoveredFeedCandidate(
                     canonicalUrl = canonicalUrl,
                     title = parsedFeed.title,
-                    siteUrl = parsedFeed.siteUrl,
                     faviconUrl = faviconUrl,
                     isCommentFeed = HtmlHeadExtractor.isCommentFeed(canonicalUrl, parsedFeed.title),
                     isAlreadySubscribed = alreadySubscribed,
                     isPreselected = !alreadySubscribed,
-                    isPreflighted = true,
                 )
                 return FeedDiscoveryResult.Discovered(listOf(candidate))
             }
@@ -115,22 +110,23 @@ class FeedDiscoveryCoordinator(
                 contentTypeCharset = content.contentTypeCharset,
             )
         }
-        val webpageBitmapIcon = headMeta.bitmapFaviconUrl
-        val originProbeCache = HashMap<String, Boolean>()
+        val faviconResolver = DiscoveryFaviconResolver(headMeta.bitmapFaviconUrl)
 
-        val collectedCandidates = if (headMeta.feedLinks.isNotEmpty()) {
+        var collectedCandidates = if (headMeta.feedLinks.isNotEmpty()) {
             discoverFromHtmlLinks(
                 feedLinks = headMeta.feedLinks,
                 pageUrl = content.finalUrl,
-                webpageBitmapIcon = webpageBitmapIcon,
-                originProbeCache = originProbeCache,
+                faviconResolver = faviconResolver,
             )
         } else {
-            // Step 3: Limited common path fallback
-            discoverFromCommonPaths(
+            emptyList()
+        }
+
+        // Step 3: Limited common path fallback when <head> yielded no valid candidates
+        if (collectedCandidates.isEmpty()) {
+            collectedCandidates = discoverFromCommonPaths(
                 pageUrl = content.finalUrl,
-                webpageBitmapIcon = webpageBitmapIcon,
-                originProbeCache = originProbeCache,
+                faviconResolver = faviconResolver,
             )
         }
 
@@ -138,8 +134,7 @@ class FeedDiscoveryCoordinator(
             return FeedDiscoveryResult.Failure(FeedErrorCode.NO_FEEDS_FOUND)
         }
 
-        val ordered = applyOrderingAndPreselection(collectedCandidates)
-        return FeedDiscoveryResult.Discovered(ordered)
+        return FeedDiscoveryResult.Discovered(applyOrderingAndPreselection(collectedCandidates))
     }
 
     suspend fun subscribeDiscoveredFeeds(
@@ -160,9 +155,11 @@ class FeedDiscoveryCoordinator(
                     lastModified = cached.lastModified,
                 )
             } else {
+                val faviconPlan = unpreflightedFaviconPlans[candidate.canonicalUrl]
                 syncCoordinator.subscribeFeed(
                     rawUrl = candidate.canonicalUrl,
-                    preferredFaviconUrl = candidate.faviconUrl,
+                    preferredFaviconUrl = faviconPlan?.webpageBitmapIcon,
+                    fallbackFaviconUrl = faviconPlan?.originFaviconUrl ?: candidate.faviconUrl,
                 )
             }
 
@@ -201,8 +198,7 @@ class FeedDiscoveryCoordinator(
     private suspend fun discoverFromHtmlLinks(
         feedLinks: List<HtmlFeedLink>,
         pageUrl: String,
-        webpageBitmapIcon: String?,
-        originProbeCache: MutableMap<String, Boolean>,
+        faviconResolver: DiscoveryFaviconResolver,
     ): List<DiscoveredFeedCandidate> {
         val nonCommentLinks = feedLinks.filter { !it.isCommentFeed }
         val commentLinks = feedLinks.filter { it.isCommentFeed }
@@ -210,58 +206,36 @@ class FeedDiscoveryCoordinator(
         val toPreflight = nonCommentLinks.take(MAX_PREFLIGHT_CANDIDATES)
         val overflowNonComment = nonCommentLinks.drop(MAX_PREFLIGHT_CANDIDATES)
 
-        val preflightResults = coroutineScope {
-            toPreflight.map { link ->
-                async { preflightCandidateUrl(link.url, fallbackTitle = link.title) }
-            }.awaitAll()
-        }
-
         val seenCanonicalUrls = LinkedHashSet<String>()
-        val candidates = mutableListOf<DiscoveredFeedCandidate>()
-
-        for (preflight in preflightResults.filterNotNull()) {
-            if (!seenCanonicalUrls.add(preflight.canonicalUrl)) continue
-            cachePreflighted(preflight.payload)
-            val alreadySubscribed = localDataSource.getFeedByCanonicalUrl(preflight.canonicalUrl) != null
-            val faviconUrl = resolveDiscoveryFavicon(
-                webpageBitmapIcon = webpageBitmapIcon,
-                feedIconUrl = preflight.payload.parsedFeed.iconUrl,
-                siteOrFeedUrl = preflight.payload.parsedFeed.siteUrl ?: pageUrl,
-                originProbeCache = originProbeCache,
-            )
-            candidates += DiscoveredFeedCandidate(
-                canonicalUrl = preflight.canonicalUrl,
-                title = preflight.payload.parsedFeed.title,
-                siteUrl = preflight.payload.parsedFeed.siteUrl ?: pageUrl,
-                faviconUrl = faviconUrl,
-                isCommentFeed = HtmlHeadExtractor.isCommentFeed(
-                    preflight.canonicalUrl,
-                    preflight.payload.parsedFeed.title,
-                ),
-                isAlreadySubscribed = alreadySubscribed,
-                isPreselected = false,
-                isPreflighted = true,
-            )
-        }
+        val candidates = collectPreflightedCandidates(
+            targets = toPreflight.map { it.url to it.title },
+            pageUrl = pageUrl,
+            faviconResolver = faviconResolver,
+            seenCanonicalUrls = seenCanonicalUrls,
+        ).toMutableList()
 
         for (link in overflowNonComment + commentLinks) {
             if (!seenCanonicalUrls.add(link.url)) continue
             val alreadySubscribed = localDataSource.getFeedByCanonicalUrl(link.url) != null
-            val faviconUrl = resolveDiscoveryFavicon(
-                webpageBitmapIcon = webpageBitmapIcon,
-                feedIconUrl = null,
-                siteOrFeedUrl = pageUrl,
-                originProbeCache = originProbeCache,
+            val originFavicon = if (faviconResolver.webpageBitmapIcon == null) {
+                faviconResolver.resolveOriginFavicon(pageUrl)
+            } else {
+                null
+            }
+            cacheUnpreflightedFaviconPlan(
+                url = link.url,
+                plan = UnpreflightedFaviconPlan(
+                    webpageBitmapIcon = faviconResolver.webpageBitmapIcon,
+                    originFaviconUrl = originFavicon,
+                ),
             )
             candidates += DiscoveredFeedCandidate(
                 canonicalUrl = link.url,
                 title = link.title?.takeIf { it.isNotBlank() } ?: fallbackTitleForUrl(link.url),
-                siteUrl = pageUrl,
-                faviconUrl = faviconUrl,
+                faviconUrl = faviconResolver.webpageBitmapIcon ?: originFavicon,
                 isCommentFeed = link.isCommentFeed,
                 isAlreadySubscribed = alreadySubscribed,
                 isPreselected = false,
-                isPreflighted = false,
             )
         }
 
@@ -270,42 +244,49 @@ class FeedDiscoveryCoordinator(
 
     private suspend fun discoverFromCommonPaths(
         pageUrl: String,
-        webpageBitmapIcon: String?,
-        originProbeCache: MutableMap<String, Boolean>,
+        faviconResolver: DiscoveryFaviconResolver,
     ): List<DiscoveredFeedCandidate> {
         val fallbackUrls = HtmlHeadExtractor.buildCommonFallbackUrls(pageUrl)
         if (fallbackUrls.isEmpty()) return emptyList()
+        return collectPreflightedCandidates(
+            targets = fallbackUrls.map { it to null },
+            pageUrl = pageUrl,
+            faviconResolver = faviconResolver,
+            seenCanonicalUrls = LinkedHashSet(),
+        )
+    }
 
-        val preflightResults = coroutineScope {
-            fallbackUrls.map { url ->
-                async { preflightCandidateUrl(url, fallbackTitle = null) }
+    private suspend fun collectPreflightedCandidates(
+        targets: List<Pair<String, String?>>,
+        pageUrl: String,
+        faviconResolver: DiscoveryFaviconResolver,
+        seenCanonicalUrls: MutableSet<String>,
+    ): List<DiscoveredFeedCandidate> {
+        val payloads = coroutineScope {
+            targets.map { (url, fallbackTitle) ->
+                async { preflightCandidateUrl(url, fallbackTitle) }
             }.awaitAll()
         }
 
-        val seenCanonicalUrls = LinkedHashSet<String>()
         val candidates = mutableListOf<DiscoveredFeedCandidate>()
-        for (preflight in preflightResults.filterNotNull()) {
-            if (!seenCanonicalUrls.add(preflight.canonicalUrl)) continue
-            cachePreflighted(preflight.payload)
-            val alreadySubscribed = localDataSource.getFeedByCanonicalUrl(preflight.canonicalUrl) != null
-            val faviconUrl = resolveDiscoveryFavicon(
-                webpageBitmapIcon = webpageBitmapIcon,
-                feedIconUrl = preflight.payload.parsedFeed.iconUrl,
-                siteOrFeedUrl = preflight.payload.parsedFeed.siteUrl ?: pageUrl,
-                originProbeCache = originProbeCache,
+        for (payload in payloads.filterNotNull()) {
+            if (!seenCanonicalUrls.add(payload.canonicalUrl)) continue
+            cachePreflighted(payload)
+            val alreadySubscribed = localDataSource.getFeedByCanonicalUrl(payload.canonicalUrl) != null
+            val faviconUrl = faviconResolver.resolve(
+                feedIconUrl = payload.parsedFeed.iconUrl,
+                siteOrFeedUrl = payload.parsedFeed.siteUrl ?: pageUrl,
             )
             candidates += DiscoveredFeedCandidate(
-                canonicalUrl = preflight.canonicalUrl,
-                title = preflight.payload.parsedFeed.title,
-                siteUrl = preflight.payload.parsedFeed.siteUrl ?: pageUrl,
+                canonicalUrl = payload.canonicalUrl,
+                title = payload.parsedFeed.title,
                 faviconUrl = faviconUrl,
                 isCommentFeed = HtmlHeadExtractor.isCommentFeed(
-                    preflight.canonicalUrl,
-                    preflight.payload.parsedFeed.title,
+                    payload.canonicalUrl,
+                    payload.parsedFeed.title,
                 ),
                 isAlreadySubscribed = alreadySubscribed,
                 isPreselected = false,
-                isPreflighted = true,
             )
         }
         return candidates
@@ -314,7 +295,7 @@ class FeedDiscoveryCoordinator(
     private suspend fun preflightCandidateUrl(
         candidateUrl: String,
         fallbackTitle: String?,
-    ): PreflightSuccess? {
+    ): PreflightedFeedPayload? {
         val fetchResult = concurrencyLimiter.withPermit(candidateUrl) {
             discoveryFetcher.fetchResource(
                 url = candidateUrl,
@@ -337,14 +318,11 @@ class FeedDiscoveryCoordinator(
         } else {
             parsedFeed
         }
-        return PreflightSuccess(
+        return PreflightedFeedPayload(
             canonicalUrl = canonicalUrl,
-            payload = PreflightedFeedPayload(
-                canonicalUrl = canonicalUrl,
-                parsedFeed = resolvedFeed,
-                etag = content.etag,
-                lastModified = content.lastModified,
-            ),
+            parsedFeed = resolvedFeed,
+            etag = content.etag,
+            lastModified = content.lastModified,
         )
     }
 
@@ -371,25 +349,6 @@ class FeedDiscoveryCoordinator(
         }
     }
 
-    private suspend fun resolveDiscoveryFavicon(
-        webpageBitmapIcon: String?,
-        feedIconUrl: String?,
-        siteOrFeedUrl: String,
-        originProbeCache: MutableMap<String, Boolean>,
-    ): String? {
-        if (webpageBitmapIcon != null) return webpageBitmapIcon
-        val usableFeedIcon = feedIconUrl?.takeIf(::isAcceptableBitmapFavicon)
-        if (usableFeedIcon != null) return usableFeedIcon
-
-        val originFavicon = UrlNormalizer.originFaviconUrl(siteOrFeedUrl) ?: return null
-        val exists = originProbeCache.getOrPut(originFavicon) {
-            concurrencyLimiter.withPermit(originFavicon) {
-                discoveryFetcher.probeFaviconExists(originFavicon)
-            }
-        }
-        return if (exists) originFavicon else null
-    }
-
     private fun applyOrderingAndPreselection(
         candidates: List<DiscoveredFeedCandidate>,
     ): List<DiscoveredFeedCandidate> {
@@ -403,13 +362,6 @@ class FeedDiscoveryCoordinator(
         }
     }
 
-    private fun isAcceptableBitmapFavicon(url: String): Boolean {
-        val lower = url.lowercase(Locale.ROOT)
-        if (lower.startsWith("data:")) return false
-        val path = runCatching { URI(url).path?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-        return !path.endsWith(".svg") && !path.endsWith(".svgz")
-    }
-
     private fun fallbackTitleForUrl(url: String): String =
         runCatching { URI(url).host?.takeIf { it.isNotBlank() } }.getOrNull() ?: url
 
@@ -420,6 +372,35 @@ class FeedDiscoveryCoordinator(
         preflightCache[payload.canonicalUrl] = payload
     }
 
+    private fun cacheUnpreflightedFaviconPlan(url: String, plan: UnpreflightedFaviconPlan) {
+        if (unpreflightedFaviconPlans.size >= MAX_PREFLIGHT_CACHE_ENTRIES) {
+            unpreflightedFaviconPlans.clear()
+        }
+        unpreflightedFaviconPlans[url] = plan
+    }
+
+    private inner class DiscoveryFaviconResolver(
+        val webpageBitmapIcon: String?,
+    ) {
+        private val originProbeCache = HashMap<String, Boolean>()
+
+        suspend fun resolve(feedIconUrl: String?, siteOrFeedUrl: String): String? {
+            if (webpageBitmapIcon != null) return webpageBitmapIcon
+            if (feedIconUrl != null) return feedIconUrl
+            return resolveOriginFavicon(siteOrFeedUrl)
+        }
+
+        suspend fun resolveOriginFavicon(siteOrFeedUrl: String): String? {
+            val originFavicon = UrlNormalizer.originFaviconUrl(siteOrFeedUrl) ?: return null
+            val exists = originProbeCache.getOrPut(originFavicon) {
+                concurrencyLimiter.withPermit(originFavicon) {
+                    discoveryFetcher.probeFaviconExists(originFavicon)
+                }
+            }
+            return if (exists) originFavicon else null
+        }
+    }
+
     private data class PreflightedFeedPayload(
         val canonicalUrl: String,
         val parsedFeed: ParsedFeed,
@@ -427,13 +408,13 @@ class FeedDiscoveryCoordinator(
         val lastModified: String?,
     )
 
-    private data class PreflightSuccess(
-        val canonicalUrl: String,
-        val payload: PreflightedFeedPayload,
+    private data class UnpreflightedFaviconPlan(
+        val webpageBitmapIcon: String?,
+        val originFaviconUrl: String?,
     )
 
     companion object {
-        const val MAX_PREFLIGHT_CANDIDATES = 5
+        private const val MAX_PREFLIGHT_CANDIDATES = 5
         const val DEFAULT_PREFLIGHT_TIMEOUT_MILLIS = 8_000L
         private const val MAX_PREFLIGHT_CACHE_ENTRIES = 32
     }

@@ -18,7 +18,6 @@ data class SanitizedArticleContent(
 object ArticleContentSanitizer {
 
     const val SUMMARY_MAX_LENGTH = 240
-    private const val MIN_COVER_DIMENSION_PX = 100
 
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val TRACKING_HOST_KEYWORDS = listOf(
@@ -113,12 +112,11 @@ object ArticleContentSanitizer {
         return null
     }
 
-    private fun isAcceptableCoverUrl(url: String): Boolean {
+    internal fun isAcceptableCoverUrl(url: String): Boolean {
+        if (!FeedParsingSupport.isAcceptableBitmapUrl(url)) return false
         val lower = url.lowercase(Locale.ROOT)
-        if (lower.startsWith("data:")) return false
         if (TRACKING_HOST_KEYWORDS.any { lower.contains(it) }) return false
         val path = runCatching { URI(url).path?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-        if (path.endsWith(".svg") || path.endsWith(".svgz")) return false
         if (path.endsWith("/spacer.gif") ||
             path.endsWith("/pixel.gif") ||
             path.endsWith("/pixel.png") ||
@@ -131,19 +129,9 @@ object ArticleContentSanitizer {
         return true
     }
 
-    private fun isSmallImage(img: Element): Boolean {
-        val width = parseDimensionPx(img.attr("width"))
-        val height = parseDimensionPx(img.attr("height"))
-        if (width != null && width < MIN_COVER_DIMENSION_PX) return true
-        if (height != null && height < MIN_COVER_DIMENSION_PX) return true
-        return false
-    }
-
-    private fun parseDimensionPx(raw: String): Int? {
-        val trimmed = raw.trim().lowercase(Locale.ROOT).removeSuffix("px").trim()
-        if (trimmed.isEmpty() || trimmed.endsWith("%")) return null
-        return trimmed.toDoubleOrNull()?.toInt()
-    }
+    private fun isSmallImage(img: Element): Boolean =
+        FeedParsingSupport.isSmallDimensionPx(img.attr("width")) ||
+            FeedParsingSupport.isSmallDimensionPx(img.attr("height"))
 
     private fun collapseWhitespace(text: String): String =
         text.trim().replace(WHITESPACE_REGEX, " ")

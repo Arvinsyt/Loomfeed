@@ -513,8 +513,8 @@ class SyncCoordinatorTest {
         assertTrue(batchResult is SyncBatchResult.Completed)
         assertEquals(14, (batchResult as SyncBatchResult.Completed).syncedFeedCount)
         assertTrue(
-            "Global concurrency exceeded 6: observed ${maxObservedGlobal.get()}",
-            maxObservedGlobal.get() in 3..6,
+            "Expected global concurrency between 4 and 6 without host starvation, observed ${maxObservedGlobal.get()}",
+            maxObservedGlobal.get() in 4..6,
         )
         val sameHostPeak = maxPerHost["same-host.test"]?.get() ?: 0
         assertTrue(
