@@ -24,6 +24,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +74,7 @@ import com.arvinsyt.loomfeed.feature.starred.StarredViewModel
 import com.arvinsyt.loomfeed.feature.starred.formatStarredSnackbarMessage
 import com.arvinsyt.loomfeed.feature.subscriptions.DeleteFolderConfirmDialog
 import com.arvinsyt.loomfeed.feature.subscriptions.EditFeedModalBottomSheet
+import com.arvinsyt.loomfeed.feature.subscriptions.FeedDiagnosticsModalBottomSheet
 import com.arvinsyt.loomfeed.feature.subscriptions.FolderDirectorySection
 import com.arvinsyt.loomfeed.feature.subscriptions.FolderEditorDialog
 import com.arvinsyt.loomfeed.feature.subscriptions.SubscriptionsScreen
@@ -145,6 +147,12 @@ internal data class SubscriptionsAppCallbacks(
     val onDismissUnsubscribeConfirm: () -> Unit = {},
     val onConfirmUnsubscribeFeed: () -> Unit = {},
     val onDismissEditFeedSheet: () -> Unit = {},
+    val onOpenFeedDiagnostics: (Long) -> Unit = {},
+    val onDismissFeedDiagnostics: () -> Unit = {},
+    val onRetryFeed: (Long) -> Unit = {},
+    val onRequestUnsubscribeDiagnosticFeed: () -> Unit = {},
+    val onDismissDiagnosticUnsubscribeConfirm: () -> Unit = {},
+    val onConfirmUnsubscribeDiagnosticFeed: () -> Unit = {},
     val onMessageShown: (Long) -> Unit = {},
 )
 
@@ -245,14 +253,21 @@ fun LoomfeedApp(
             onDismissUnsubscribeConfirm = subscriptionsViewModel::dismissUnsubscribeConfirm,
             onConfirmUnsubscribeFeed = subscriptionsViewModel::confirmUnsubscribeFeed,
             onDismissEditFeedSheet = subscriptionsViewModel::dismissEditFeedSheet,
+            onOpenFeedDiagnostics = subscriptionsViewModel::openFeedDiagnostics,
+            onDismissFeedDiagnostics = subscriptionsViewModel::dismissFeedDiagnostics,
+            onRetryFeed = subscriptionsViewModel::retryFeed,
+            onRequestUnsubscribeDiagnosticFeed = subscriptionsViewModel::requestUnsubscribeDiagnosticFeed,
+            onDismissDiagnosticUnsubscribeConfirm = subscriptionsViewModel::dismissDiagnosticUnsubscribeConfirm,
+            onConfirmUnsubscribeDiagnosticFeed = subscriptionsViewModel::confirmUnsubscribeDiagnosticFeed,
             onMessageShown = subscriptionsViewModel::onMessageShown,
         ),
-        scopedArticlesRoute = { scope, onNavigateBack ->
+        scopedArticlesRoute = { scope, onNavigateBack, onViewFailingFeeds ->
             ScopedArticleListRoute(
                 scope = scope,
                 nowEpochMillis = clock.now().toEpochMilli(),
                 onNavigateBack = onNavigateBack,
                 onEditFeed = subscriptionsViewModel::openEditFeedSheet,
+                onViewFailingFeeds = onViewFailingFeeds,
                 pendingSubscriptionsMessage = subscriptionsUiState.pendingMessage,
                 onSubscriptionsMessageShown = subscriptionsViewModel::onMessageShown,
             )
@@ -274,12 +289,13 @@ internal fun LoomfeedAppContent(
     starredCallbacks: StarredAppCallbacks = StarredAppCallbacks(),
     subscriptionsUiState: SubscriptionsUiState = SubscriptionsUiState(),
     subscriptionsCallbacks: SubscriptionsAppCallbacks = SubscriptionsAppCallbacks(),
-    scopedArticlesRoute: (@Composable (ArticleListScope, () -> Unit) -> Unit)? = null,
+    scopedArticlesRoute: (@Composable (ArticleListScope, () -> Unit, () -> Unit) -> Unit)? = null,
 ) {
     val resolvedStarredArticles = starredArticles
         ?: remember { flowOf(PagingData.empty<ArticleListItem>()) }.collectAsLazyPagingItems()
 
     var currentTab by rememberSaveable { mutableStateOf(TopLevelTab.FEED) }
+    var focusFailingSectionRequestId by rememberSaveable { mutableIntStateOf(0) }
     val feedBackStack = rememberNavBackStack(LoomfeedDestination.Feed)
     val starredBackStack = rememberNavBackStack(LoomfeedDestination.Starred)
     val subscriptionsBackStack = rememberNavBackStack(LoomfeedDestination.Subscriptions)
@@ -295,6 +311,22 @@ internal fun LoomfeedAppContent(
         )
     }
 
+    val navigateToFailingSubscriptions: () -> Unit = {
+        while (subscriptionsBackStack.size > 1) {
+            subscriptionsBackStack.removeAt(subscriptionsBackStack.lastIndex)
+        }
+        currentTab = TopLevelTab.SUBSCRIPTIONS
+        focusFailingSectionRequestId += 1
+    }
+
+    val navigateToFeedArticles: (Feed) -> Unit = { targetFeed ->
+        currentTab = TopLevelTab.SUBSCRIPTIONS
+        val target = LoomfeedDestination.FeedArticles(targetFeed.id)
+        if (subscriptionsBackStack.lastOrNull() != target) {
+            subscriptionsBackStack.add(target)
+        }
+    }
+
     val activeStack = tabBackStacks.getValue(currentTab)
     val isTopLevelRoute = activeStack.size <= 1
     val snackbarHostState = remember { SnackbarHostState() }
@@ -304,6 +336,10 @@ internal fun LoomfeedAppContent(
         message = feedUiState.pendingMessage,
         onUndoMarkAsRead = callbacks.onUndoMarkAsRead,
         onMessageShown = callbacks.onMessageShown,
+        onViewFailingFeeds = { messageId ->
+            callbacks.onMessageShown(messageId)
+            navigateToFailingSubscriptions()
+        },
         enabled = isTopLevelRoute,
     )
     SimpleSnackbarEffect(
@@ -372,20 +408,26 @@ internal fun LoomfeedAppContent(
                 },
                 onRenameFolderClick = subscriptionsCallbacks.onOpenRenameFolder,
                 onDeleteFolderClick = subscriptionsCallbacks.onOpenDeleteFolder,
-                onFeedClick = { feed ->
-                    val target = LoomfeedDestination.FeedArticles(feed.id)
-                    if (subscriptionsBackStack.lastOrNull() != target) {
-                        subscriptionsBackStack.add(target)
-                    }
-                },
+                onFeedClick = navigateToFeedArticles,
                 onEditFeedClick = subscriptionsCallbacks.onOpenEditFeed,
+                focusFailingSectionRequestId = focusFailingSectionRequestId,
+                onOpenFeedDiagnostics = { feed -> subscriptionsCallbacks.onOpenFeedDiagnostics(feed.id) },
+                onRetryFeed = { feed -> subscriptionsCallbacks.onRetryFeed(feed.id) },
             )
         }
         entry<LoomfeedDestination.FolderArticles> { key ->
-            scopedArticlesRoute?.invoke(ArticleListScope.Folder(key.folderId), popActiveStack)
+            scopedArticlesRoute?.invoke(
+                ArticleListScope.Folder(key.folderId),
+                popActiveStack,
+                navigateToFailingSubscriptions,
+            )
         }
         entry<LoomfeedDestination.FeedArticles> { key ->
-            scopedArticlesRoute?.invoke(ArticleListScope.Feed(key.feedId), popActiveStack)
+            scopedArticlesRoute?.invoke(
+                ArticleListScope.Feed(key.feedId),
+                popActiveStack,
+                navigateToFailingSubscriptions,
+            )
         }
     }
 
@@ -543,6 +585,11 @@ internal fun LoomfeedAppContent(
         starredCallbacks = starredCallbacks,
         subscriptionsUiState = subscriptionsUiState,
         subscriptionsCallbacks = subscriptionsCallbacks,
+        nowEpochMillis = nowEpochMillis,
+        onJumpToCollisionTarget = { targetFeed ->
+            subscriptionsCallbacks.onDismissFeedDiagnostics()
+            navigateToFeedArticles(targetFeed)
+        },
     )
 }
 
@@ -554,6 +601,8 @@ private fun LoomfeedModalHost(
     starredCallbacks: StarredAppCallbacks,
     subscriptionsUiState: SubscriptionsUiState,
     subscriptionsCallbacks: SubscriptionsAppCallbacks,
+    nowEpochMillis: Long,
+    onJumpToCollisionTarget: (Feed) -> Unit,
 ) {
     if (feedUiState.addFeedSheet.isOpen) {
         AddFeedModalBottomSheet(
@@ -639,6 +688,25 @@ private fun LoomfeedModalHost(
             onDismissUnsubscribeConfirm = subscriptionsCallbacks.onDismissUnsubscribeConfirm,
             onConfirmUnsubscribe = subscriptionsCallbacks.onConfirmUnsubscribeFeed,
             onDismissRequest = subscriptionsCallbacks.onDismissEditFeedSheet,
+        )
+    }
+
+    val diagnosticsSheet = subscriptionsUiState.diagnosticsSheet
+    if (diagnosticsSheet != null) {
+        FeedDiagnosticsModalBottomSheet(
+            state = diagnosticsSheet,
+            isRetrying = diagnosticsSheet.feed.id in subscriptionsUiState.inFlightFeedIds,
+            nowEpochMillis = nowEpochMillis,
+            onRetry = { subscriptionsCallbacks.onRetryFeed(diagnosticsSheet.feed.id) },
+            onJumpToCollisionTarget = onJumpToCollisionTarget,
+            onRequestUnsubscribe = subscriptionsCallbacks.onRequestUnsubscribeDiagnosticFeed,
+            onDismissUnsubscribeConfirm = subscriptionsCallbacks.onDismissDiagnosticUnsubscribeConfirm,
+            onConfirmUnsubscribe = subscriptionsCallbacks.onConfirmUnsubscribeDiagnosticFeed,
+            onOpenEditFeed = { targetFeed ->
+                subscriptionsCallbacks.onDismissFeedDiagnostics()
+                subscriptionsCallbacks.onOpenEditFeed(targetFeed)
+            },
+            onDismissRequest = subscriptionsCallbacks.onDismissFeedDiagnostics,
         )
     }
 }

@@ -198,16 +198,33 @@ class SyncCoordinator(
                 syncedFeedCount = 0,
                 failedFeedCount = 0,
                 insertedArticleCount = 0,
+                skippedBackoffFeedCount = 0,
+            )
+        }
+
+        val now = clock.now().toEpochMilli()
+        val activeInFlight = inFlightFeedIds.value
+        val (skippedBackoff, runnableFeeds) = feeds.partition { feed ->
+            feed.id !in activeInFlight &&
+                SyncBackoffPolicy.isInBackoffCooldown(feed.backoffUntilEpochMillis, now)
+        }
+
+        if (runnableFeeds.isEmpty()) {
+            return SyncBatchResult.Completed(
+                syncedFeedCount = 0,
+                failedFeedCount = 0,
+                insertedArticleCount = 0,
+                skippedBackoffFeedCount = skippedBackoff.size,
             )
         }
 
         val results = coroutineScope {
-            feeds.map { feed ->
+            runnableFeeds.map { feed ->
                 async { syncFeed(feed.id) }
             }.awaitAll()
         }
 
-        if (results.all { it is SyncSingleResult.Offline }) {
+        if (results.isNotEmpty() && results.all { it is SyncSingleResult.Offline }) {
             return SyncBatchResult.Offline
         }
 
@@ -232,6 +249,7 @@ class SyncCoordinator(
             syncedFeedCount = syncedCount,
             failedFeedCount = failedCount,
             insertedArticleCount = insertedCount,
+            skippedBackoffFeedCount = skippedBackoff.size,
         )
     }
 
@@ -326,12 +344,27 @@ class SyncCoordinator(
             }
 
             is FeedFetchResult.HttpError -> {
+                val summary = "HTTP ${fetchResult.statusCode}"
+                val detail = buildString {
+                    append(summary)
+                    if (fetchResult.message.isNotBlank() && fetchResult.message != summary) {
+                        append(' ')
+                        append(fetchResult.message)
+                    }
+                    if (!fetchResult.retryAfterHeader.isNullOrBlank()) {
+                        append(" (Retry-After: ")
+                        append(fetchResult.retryAfterHeader.trim())
+                        append(')')
+                    }
+                }
                 recordFailureTransactional(
                     feedId = feedId,
                     code = FeedErrorCode.HTTP_ERROR,
-                    summary = "HTTP ${fetchResult.statusCode}",
-                    detail = fetchResult.message,
+                    summary = summary,
+                    detail = detail,
                     syncedAtEpochMillis = now,
+                    httpStatusCode = fetchResult.statusCode,
+                    retryAfterHeader = fetchResult.retryAfterHeader,
                 )
             }
 
@@ -439,7 +472,7 @@ class SyncCoordinator(
         recordFailure(
             feed = feed,
             code = FeedErrorCode.REDIRECT_COLLISION,
-            summary = "Redirect collision with feed #${other.id}",
+            summary = other.displayTitle,
             detail = finalCanonicalUrl,
             syncedAtEpochMillis = syncedAtEpochMillis,
         )
@@ -452,6 +485,8 @@ class SyncCoordinator(
         summary: String,
         detail: String?,
         syncedAtEpochMillis: Long,
+        httpStatusCode: Int? = null,
+        retryAfterHeader: String? = null,
     ): SyncSingleResult = localDataSource.inTransaction {
         val currentFeed = localDataSource.getFeedById(feedId)
             ?: return@inTransaction SyncSingleResult.NotFound(feedId)
@@ -461,6 +496,8 @@ class SyncCoordinator(
             summary = summary,
             detail = detail,
             syncedAtEpochMillis = syncedAtEpochMillis,
+            httpStatusCode = httpStatusCode,
+            retryAfterHeader = retryAfterHeader,
         )
         SyncSingleResult.Failed(feedId, code, detail ?: summary)
     }
@@ -471,14 +508,24 @@ class SyncCoordinator(
         summary: String,
         detail: String?,
         syncedAtEpochMillis: Long,
+        httpStatusCode: Int? = null,
+        retryAfterHeader: String? = null,
     ) {
+        val nextConsecutiveFailures = feed.consecutiveFailures + 1
+        val backoffUntil = SyncBackoffPolicy.computeBackoffUntilEpochMillis(
+            nowEpochMillis = syncedAtEpochMillis,
+            consecutiveFailures = nextConsecutiveFailures,
+            httpStatusCode = httpStatusCode,
+            retryAfterHeader = retryAfterHeader,
+        )
         localDataSource.updateFeed(
             feed.copy(
                 status = FeedStatus.FAILING,
-                consecutiveFailures = feed.consecutiveFailures + 1,
+                consecutiveFailures = nextConsecutiveFailures,
                 lastErrorCode = code,
                 lastErrorSummary = summary,
                 lastErrorDetail = detail,
+                backoffUntilEpochMillis = backoffUntil,
                 lastSyncedAtEpochMillis = syncedAtEpochMillis,
             ),
         )

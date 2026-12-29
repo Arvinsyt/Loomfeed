@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -22,8 +25,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,9 +44,11 @@ import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
+import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
 import com.arvinsyt.loomfeed.core.ui.ZeroSubscriptionsEmptyState
+import com.arvinsyt.loomfeed.core.ui.formatFeedErrorMessage
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -55,10 +62,20 @@ fun SubscriptionsScreen(
     onFeedClick: (Feed) -> Unit,
     onEditFeedClick: (Feed) -> Unit,
     modifier: Modifier = Modifier,
+    focusFailingSectionRequestId: Int = 0,
+    onOpenFeedDiagnostics: (Feed) -> Unit = {},
+    onRetryFeed: (Feed) -> Unit = {},
 ) {
     if (!uiState.isInitialLoadComplete) {
         Box(modifier = modifier.fillMaxSize())
         return
+    }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(focusFailingSectionRequestId) {
+        if (focusFailingSectionRequestId > 0 && uiState.failingFeeds.isNotEmpty()) {
+            listState.animateScrollToItem(0)
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -70,6 +87,7 @@ fun SubscriptionsScreen(
             )
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
@@ -79,6 +97,17 @@ fun SubscriptionsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (uiState.failingFeeds.isNotEmpty()) {
+                    item(key = "failing_section") {
+                        FailingFeedsSegmentedStack(
+                            failingFeeds = uiState.failingFeeds,
+                            inFlightFeedIds = uiState.inFlightFeedIds,
+                            onOpenDiagnostics = onOpenFeedDiagnostics,
+                            onRetryFeed = onRetryFeed,
+                        )
+                    }
+                }
+
                 items(
                     items = uiState.folderSections,
                     key = { "folder_${it.folder.id}" },
@@ -90,6 +119,7 @@ fun SubscriptionsScreen(
                         onDeleteFolderClick = { onDeleteFolderClick(section) },
                         onFeedClick = onFeedClick,
                         onEditFeedClick = onEditFeedClick,
+                        onOpenFeedDiagnostics = onOpenFeedDiagnostics,
                     )
                 }
 
@@ -99,6 +129,7 @@ fun SubscriptionsScreen(
                             feeds = uiState.unfiledFeeds,
                             onFeedClick = onFeedClick,
                             onEditFeedClick = onEditFeedClick,
+                            onOpenFeedDiagnostics = onOpenFeedDiagnostics,
                         )
                     }
                 }
@@ -123,10 +154,140 @@ fun SubscriptionsScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun FailingFeedsSegmentedStack(
+    failingFeeds: List<FailingFeedItem>,
+    inFlightFeedIds: Set<Long>,
+    onOpenDiagnostics: (Feed) -> Unit,
+    onRetryFeed: (Feed) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val segmentCount = 1 + failingFeeds.size
+    val headerColors = ListItemDefaults.segmentedColors(
+        containerColor = colorScheme.errorContainer,
+        contentColor = colorScheme.onErrorContainer,
+    )
+    val rowColors = ListItemDefaults.segmentedColors(
+        containerColor = colorScheme.surfaceContainerLow,
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        SegmentedListItem(
+            shapes = ListItemDefaults.segmentedShapes(index = 0, count = segmentCount),
+            colors = headerColors,
+            leadingContent = {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_error_outline),
+                    contentDescription = null,
+                    tint = colorScheme.error,
+                    modifier = Modifier.size(22.dp),
+                )
+            },
+        ) {
+            Text(
+                text = stringResource(R.string.subscriptions_failing_heading, failingFeeds.size),
+                style = typography.titleMediumEmphasized,
+                color = colorScheme.onErrorContainer,
+                maxLines = 1,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+
+        failingFeeds.forEachIndexed { index, item ->
+            val feed = item.feed
+            val isRetrying = feed.id in inFlightFeedIds
+            val errorText = feed.lastErrorCode?.let { code ->
+                formatFeedErrorMessage(
+                    code = code,
+                    detailOrSummary = item.collisionTargetFeed?.displayTitle ?: feed.lastErrorSummary,
+                )
+            } ?: feed.lastErrorSummary.orEmpty()
+
+            SegmentedListItem(
+                onClick = { onOpenDiagnostics(feed) },
+                shapes = ListItemDefaults.segmentedShapes(index = index + 1, count = segmentCount),
+                colors = rowColors,
+                leadingContent = {
+                    FeedFaviconOrMonogram(
+                        faviconUrl = feed.faviconUrl,
+                        feedDisplayTitle = feed.displayTitle,
+                        size = 24.dp,
+                    )
+                },
+                supportingContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (errorText.isNotBlank()) {
+                            Text(
+                                text = errorText,
+                                style = typography.bodySmall,
+                                color = colorScheme.error,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (feed.consecutiveFailures > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = colorScheme.errorContainer,
+                                contentColor = colorScheme.onErrorContainer,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.subscriptions_failing_consecutive,
+                                        feed.consecutiveFailures,
+                                    ),
+                                    style = typography.labelSmall,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+                trailingContent = {
+                    IconButton(
+                        onClick = { onRetryFeed(feed) },
+                        enabled = !isRetrying,
+                    ) {
+                        if (isRetrying) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = colorScheme.error,
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_refresh),
+                                contentDescription = stringResource(R.string.cd_retry_feed_sync),
+                                tint = colorScheme.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                },
+            ) {
+                Text(
+                    text = feed.displayTitle,
+                    style = typography.bodyLarge,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun DirectorySegmentedStack(
     feeds: List<FeedDirectoryItem>,
     onFeedClick: (Feed) -> Unit,
     onEditFeedClick: (Feed) -> Unit,
+    onOpenFeedDiagnostics: (Feed) -> Unit,
     header: @Composable (shapes: ListItemShapes, colors: ListItemColors) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -152,6 +313,7 @@ private fun DirectorySegmentedStack(
                 colors = feedColors,
                 onClick = { onFeedClick(item.feed) },
                 onEditClick = { onEditFeedClick(item.feed) },
+                onDiagnosticsClick = { onOpenFeedDiagnostics(item.feed) },
             )
         }
     }
@@ -166,6 +328,7 @@ private fun FolderSegmentedStack(
     onDeleteFolderClick: () -> Unit,
     onFeedClick: (Feed) -> Unit,
     onEditFeedClick: (Feed) -> Unit,
+    onOpenFeedDiagnostics: (Feed) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -175,6 +338,7 @@ private fun FolderSegmentedStack(
         feeds = section.feeds,
         onFeedClick = onFeedClick,
         onEditFeedClick = onEditFeedClick,
+        onOpenFeedDiagnostics = onOpenFeedDiagnostics,
     ) { headerShapes, headerColors ->
         SegmentedListItem(
             onClick = onFolderClick,
@@ -265,6 +429,7 @@ private fun UnfiledSegmentedStack(
     feeds: List<FeedDirectoryItem>,
     onFeedClick: (Feed) -> Unit,
     onEditFeedClick: (Feed) -> Unit,
+    onOpenFeedDiagnostics: (Feed) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -274,6 +439,7 @@ private fun UnfiledSegmentedStack(
         feeds = feeds,
         onFeedClick = onFeedClick,
         onEditFeedClick = onEditFeedClick,
+        onOpenFeedDiagnostics = onOpenFeedDiagnostics,
     ) { headerShapes, headerColors ->
         SegmentedListItem(
             shapes = headerShapes,
@@ -319,10 +485,12 @@ private fun FeedDirectorySegmentRow(
     colors: ListItemColors,
     onClick: () -> Unit,
     onEditClick: () -> Unit,
+    onDiagnosticsClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val feed = item.feed
+    val isFailing = feed.status == FeedStatus.FAILING
     val editLabel = stringResource(R.string.cd_edit_feed)
 
     SegmentedListItem(
@@ -338,11 +506,39 @@ private fun FeedDirectorySegmentRow(
                 size = 24.dp,
             )
         },
+        supportingContent = if (isFailing) {
+            {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = colorScheme.errorContainer,
+                    contentColor = colorScheme.onErrorContainer,
+                ) {
+                    Text(
+                        text = stringResource(R.string.subscriptions_failing_row_badge),
+                        style = typography.labelSmall,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        } else {
+            null
+        },
         trailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                if (isFailing) {
+                    IconButton(onClick = onDiagnosticsClick) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_error_outline),
+                            contentDescription = stringResource(R.string.cd_feed_failing_diagnostics),
+                            tint = colorScheme.error,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 if (item.unreadCount > 0) {
                     Text(
                         text = item.unreadCount.toString(),

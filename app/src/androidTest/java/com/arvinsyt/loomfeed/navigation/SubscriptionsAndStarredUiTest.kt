@@ -25,11 +25,16 @@ import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
+import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
+import com.arvinsyt.loomfeed.feature.feed.FeedSnackbarMessage
 import com.arvinsyt.loomfeed.feature.feed.FeedUiState
 import com.arvinsyt.loomfeed.feature.starred.StarredUiState
 import com.arvinsyt.loomfeed.feature.subscriptions.EditFeedSheetState
+import com.arvinsyt.loomfeed.feature.subscriptions.FailingFeedItem
+import com.arvinsyt.loomfeed.feature.subscriptions.FeedDiagnosticsSheetState
 import com.arvinsyt.loomfeed.feature.subscriptions.FolderDirectorySection
 import com.arvinsyt.loomfeed.feature.subscriptions.SubscriptionsUiState
 import kotlinx.coroutines.flow.flowOf
@@ -122,7 +127,7 @@ class SubscriptionsAndStarredUiTest {
                         },
                         onDismissEditFeedSheet = { editFeedSheet = null },
                     ),
-                    scopedArticlesRoute = { scope, onNavigateBack ->
+                    scopedArticlesRoute = { scope, onNavigateBack, _ ->
                         val title = when (scope) {
                             is ArticleListScope.Folder -> folderTech.name
                             is ArticleListScope.Feed -> feedInFolder.displayTitle
@@ -297,5 +302,159 @@ class SubscriptionsAndStarredUiTest {
 
         assertEquals(2L, removedDetachedId)
         composeRule.onNodeWithText("脱钩收藏文章").assertDoesNotExist()
+    }
+
+    @Test
+    fun partialFailureSnackbarViewAction_navigatesToFailingSectionAndSupportsRetryAndCollisionQuickActions() {
+        val context = composeRule.activity
+        val nowMs = 1_767_000_000_000L
+        val targetFeed = Feed(
+            id = 1L,
+            canonicalUrl = "https://target.example.com/rss.xml",
+            remoteTitle = "主目标源",
+            createdAtEpochMillis = 1_000L,
+        )
+        val duplicateFeed = Feed(
+            id = 2L,
+            canonicalUrl = "https://old.example.com/rss.xml",
+            remoteTitle = "旧重复源",
+            status = FeedStatus.FAILING,
+            consecutiveFailures = 3,
+            lastErrorCode = FeedErrorCode.REDIRECT_COLLISION,
+            lastErrorSummary = targetFeed.displayTitle,
+            lastErrorDetail = targetFeed.canonicalUrl,
+            backoffUntilEpochMillis = nowMs + 3_600_000L,
+            lastSyncedAtEpochMillis = nowMs - 60_000L,
+            createdAtEpochMillis = 1_000L,
+        )
+        val targetArticle = ArticleListItem(
+            id = 500L,
+            feedId = targetFeed.id,
+            feedDisplayTitle = targetFeed.displayTitle,
+            feedFaviconUrl = null,
+            title = "目标源正文列表文章",
+            summary = "从碰撞诊断页跳转到达目标订阅源。",
+            coverImageUrl = null,
+            effectiveDateEpochMillis = nowMs - 10 * 60_000L,
+            isRead = false,
+            isStarred = false,
+        )
+
+        var retriedFeedId: Long? = null
+        var unsubscribedDuplicateId: Long? = null
+
+        composeRule.setContent {
+            LoomfeedTheme(useDynamicColor = false) {
+                var pendingFeedMsg by remember {
+                    mutableStateOf<FeedSnackbarMessage?>(
+                        FeedSnackbarMessage.SyncPartialFailure(id = 1L, failedCount = 1),
+                    )
+                }
+                var failingItems by remember {
+                    mutableStateOf(
+                        listOf(
+                            FailingFeedItem(
+                                feed = duplicateFeed,
+                                unreadCount = 0,
+                                collisionTargetFeed = targetFeed,
+                            ),
+                        ),
+                    )
+                }
+                var diagnosticsSheet by remember { mutableStateOf<FeedDiagnosticsSheetState?>(null) }
+                val emptyPaging = remember { flowOf(PagingData.empty<ArticleListItem>()) }.collectAsLazyPagingItems()
+                val targetPaging = remember { flowOf(PagingData.from(listOf(targetArticle))) }.collectAsLazyPagingItems()
+
+                LoomfeedAppContent(
+                    feedUiState = FeedUiState(
+                        activeFeedCount = 2,
+                        pendingMessage = pendingFeedMsg,
+                    ),
+                    feedArticles = emptyPaging,
+                    nowEpochMillis = nowMs,
+                    callbacks = FeedAppCallbacks(
+                        onMessageShown = { msgId ->
+                            if (pendingFeedMsg?.id == msgId) pendingFeedMsg = null
+                        },
+                    ),
+                    subscriptionsUiState = SubscriptionsUiState(
+                        failingFeeds = failingItems,
+                        unfiledFeeds = listOf(FeedDirectoryItem(targetFeed, unreadCount = 1)) +
+                            failingItems.map { FeedDirectoryItem(it.feed, unreadCount = it.unreadCount) },
+                        diagnosticsSheet = diagnosticsSheet,
+                    ),
+                    subscriptionsCallbacks = SubscriptionsAppCallbacks(
+                        onOpenFeedDiagnostics = { feedId ->
+                            val item = failingItems.firstOrNull { it.feed.id == feedId }
+                            if (item != null) {
+                                diagnosticsSheet = FeedDiagnosticsSheetState(
+                                    feed = item.feed,
+                                    collisionTargetFeed = item.collisionTargetFeed,
+                                )
+                            }
+                        },
+                        onDismissFeedDiagnostics = { diagnosticsSheet = null },
+                        onRetryFeed = { feedId -> retriedFeedId = feedId },
+                        onRequestUnsubscribeDiagnosticFeed = {
+                            diagnosticsSheet = diagnosticsSheet?.copy(showUnsubscribeConfirm = true)
+                        },
+                        onDismissDiagnosticUnsubscribeConfirm = {
+                            diagnosticsSheet = diagnosticsSheet?.copy(showUnsubscribeConfirm = false)
+                        },
+                        onConfirmUnsubscribeDiagnosticFeed = {
+                            val targetId = diagnosticsSheet?.feed?.id
+                            unsubscribedDuplicateId = targetId
+                            failingItems = failingItems.filterNot { it.feed.id == targetId }
+                            diagnosticsSheet = null
+                        },
+                    ),
+                    scopedArticlesRoute = { scope, onNavigateBack, _ ->
+                        ScopedArticleListContent(
+                            uiState = FeedUiState(
+                                scope = scope,
+                                scopeTitle = targetFeed.displayTitle,
+                                scopeFeed = targetFeed,
+                                selectedFilter = FeedFilter.UNREAD,
+                                unreadCount = 1,
+                                totalCount = 1,
+                                activeFeedCount = 2,
+                            ),
+                            articles = targetPaging,
+                            nowEpochMillis = nowMs,
+                            callbacks = FeedAppCallbacks(),
+                            onNavigateBack = onNavigateBack,
+                            onEditFeed = {},
+                        )
+                    },
+                )
+            }
+        }
+
+        // Partial-failure Snackbar shows "查看" and jumps directly to Subscriptions failing section
+        composeRule.onNodeWithText(context.getString(R.string.snackbar_sync_partial_failure, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.action_view)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.subscriptions_failing_heading, 1)).assertIsDisplayed()
+
+        // Direct manual retry button on failing row triggers retry
+        composeRule.onNodeWithContentDescription(context.getString(R.string.cd_retry_feed_sync)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(duplicateFeed.id, retriedFeedId)
+
+        // Tap failing row to open diagnostics sheet -> jump to collision target feed articles
+        composeRule.onNodeWithText(context.getString(R.string.subscriptions_failing_consecutive, 3)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.feed_diagnostics_sheet_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.feed_diagnostics_collision_heading)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.action_jump_to_collision_target)).performClick()
+        composeRule.onNodeWithText("目标源正文列表文章").assertIsDisplayed()
+
+        // Return to Subscriptions, reopen diagnostics, and unsubscribe the duplicate feed
+        composeRule.onNodeWithContentDescription(context.getString(R.string.cd_navigate_back)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.subscriptions_failing_consecutive, 3)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.action_unsubscribe_duplicate_feed)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.action_confirm_unsubscribe)).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(duplicateFeed.id, unsubscribedDuplicateId)
+        composeRule.onNodeWithText(context.getString(R.string.subscriptions_failing_heading, 1)).assertDoesNotExist()
     }
 }

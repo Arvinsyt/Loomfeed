@@ -71,6 +71,29 @@
     <string name="subscriptions_folder_empty">暂无订阅源</string>
     <string name="cd_folder_actions">管理分组</string>
     <string name="cd_edit_feed">编辑订阅源</string>
+    <string name="cd_retry_feed_sync">立即重试同步</string>
+    <string name="cd_feed_failing_diagnostics">查看同步异常详情</string>
+    <string name="subscriptions_failing_heading">订阅异常 (%1$d)</string>
+    <string name="subscriptions_failing_consecutive">连续失败 %1$d 次</string>
+    <string name="subscriptions_failing_row_badge">同步异常</string>
+    <string name="feed_diagnostics_sheet_title">订阅源诊断</string>
+    <string name="feed_diagnostics_status_failing">同步异常 · 连续失败 %1$d 次</string>
+    <string name="feed_diagnostics_error_summary_label">异常原因</string>
+    <string name="feed_diagnostics_error_detail_label">详细诊断信息</string>
+    <string name="feed_diagnostics_backoff_label">退避冷却</string>
+    <string name="feed_diagnostics_backoff_hours">约 %1$d 小时后自动重试（手动重试可立即直连）</string>
+    <string name="feed_diagnostics_backoff_minutes">约 %1$d 分钟后自动重试（手动重试可立即直连）</string>
+    <string name="feed_diagnostics_backoff_soon">即将恢复自动同步（手动重试可立即直连）</string>
+    <string name="feed_diagnostics_last_sync_label">最近尝试同步</string>
+    <string name="feed_diagnostics_last_success_label">上次成功同步</string>
+    <string name="feed_diagnostics_collision_heading">永久重定向地址冲突</string>
+    <string name="feed_diagnostics_collision_description">该订阅源已永久重定向至本地已订阅源「%1$s」，为避免数据混淆已拒绝静默合并。</string>
+    <string name="feed_diagnostics_collision_target_missing">该订阅源曾永久重定向至本地另一订阅地址，当前目标源已不存在，可点击下方立即重试恢复同步。</string>
+    <string name="action_retry_sync_now">立即重试</string>
+    <string name="action_retrying_sync">正在重试…</string>
+    <string name="action_jump_to_collision_target">跳转目标订阅源</string>
+    <string name="action_unsubscribe_duplicate_feed">退订当前重复源</string>
+    <string name="action_open_edit_feed">编辑订阅源</string>
     <string name="action_rename_folder">重命名分组</string>
     <string name="action_delete_folder">删除分组</string>
     <string name="dialog_create_folder_title">新建分组</string>
@@ -98,6 +121,8 @@
     <string name="snackbar_folder_deleted">已删除分组「%1$s」，旗下订阅源已移回未分组</string>
     <string name="snackbar_feed_updated">已更新「%1$s」</string>
     <string name="snackbar_feed_unsubscribed">已退订「%1$s」</string>
+    <string name="snackbar_feed_retry_succeeded">「%1$s」同步成功，已恢复正常</string>
+    <string name="snackbar_feed_retry_failed">「%1$s」同步仍失败，可查看异常详情</string>
 
     <!-- Error & Snackbar messages -->
     <string name="error_invalid_url">请输入有效的 HTTP 或 HTTPS 订阅地址</string>
@@ -107,9 +132,11 @@
     <string name="error_response_too_large">订阅内容超过 5 MB 上限，无法解析</string>
     <string name="error_parse_failed">未能解析为有效的 RSS、Atom 或 JSON Feed 订阅源</string>
     <string name="error_redirect_collision">该订阅源永久重定向到了已订阅的地址</string>
+    <string name="error_redirect_collision_with_target">永久重定向与已订阅源「%1$s」冲突</string>
     <string name="error_no_feeds_found">未在该地址发现可订阅的 RSS、Atom 或 JSON Feed</string>
     <string name="snackbar_offline_sync">当前处于离线状态，无法同步</string>
     <string name="snackbar_sync_partial_failure">同步完成，有 %1$d 个订阅源失败</string>
+    <string name="action_view">查看</string>
     <string name="snackbar_feed_subscribed">已订阅「%1$s」，拉取 %2$d 篇文章</string>
     <string name="snackbar_feeds_subscribed_batch">已订阅 %1$d 个源，共拉取 %2$d 篇文章</string>
     <string name="snackbar_feeds_subscribed_batch_partial">已订阅 %1$d 个源（拉取 %2$d 篇），另有 %3$d 个失败</string>

@@ -590,6 +590,57 @@ class FeedViewModelTest {
         collector.cancel()
     }
 
+    @Test
+    fun onManualSync_emitsPartialFailureSnackbarForRealFailuresAndStaysSilentWhenOnlyCooledDown() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val clock = FakeClock(Instant.parse("2026-12-29T04:00:00Z"))
+
+        // Case 1: 1 real failure + 2 skipped backoff feeds -> snackbar reports 1 failure only
+        val partialRepo = FakeFeedRepository(
+            activeFeedCount = 3,
+            syncAllResult = SyncBatchResult.Completed(
+                syncedFeedCount = 0,
+                failedFeedCount = 1,
+                insertedArticleCount = 0,
+                skippedBackoffFeedCount = 2,
+            ),
+        )
+        val partialVm = FeedViewModel(partialRepo, clock)
+        val c1 = backgroundScope.launch(dispatcher) { partialVm.uiState.collect {} }
+        runCurrent()
+
+        partialVm.onManualSync()
+        advanceTimeBy(FeedViewModel.MIN_SYNC_INDICATOR_MILLIS)
+        runCurrent()
+
+        val msg = partialVm.uiState.value.pendingMessage
+        assertTrue("Expected SyncPartialFailure, got $msg", msg is FeedSnackbarMessage.SyncPartialFailure)
+        assertEquals(1, (msg as FeedSnackbarMessage.SyncPartialFailure).failedCount)
+        c1.cancel()
+
+        // Case 2: 0 real failures + 2 skipped backoff feeds -> silent completion, no snackbar
+        val cooledOnlyRepo = FakeFeedRepository(
+            activeFeedCount = 2,
+            syncAllResult = SyncBatchResult.Completed(
+                syncedFeedCount = 0,
+                failedFeedCount = 0,
+                insertedArticleCount = 0,
+                skippedBackoffFeedCount = 2,
+            ),
+        )
+        val silentVm = FeedViewModel(cooledOnlyRepo, clock)
+        val c2 = backgroundScope.launch(dispatcher) { silentVm.uiState.collect {} }
+        runCurrent()
+
+        silentVm.onManualSync()
+        advanceTimeBy(FeedViewModel.MIN_SYNC_INDICATOR_MILLIS)
+        runCurrent()
+
+        assertNull("Cooled-down feeds must not trigger partial failure snackbar", silentVm.uiState.value.pendingMessage)
+        c2.cancel()
+    }
+
     private class FakeFeedRepository(
         unreadCount: Int = 0,
         totalCount: Int = 0,

@@ -60,5 +60,6 @@ sealed interface SyncBatchResult {
         val syncedFeedCount: Int,
         val failedFeedCount: Int,
         val insertedArticleCount: Int,
+        val skippedBackoffFeedCount: Int = 0,
     ) : SyncBatchResult
 }

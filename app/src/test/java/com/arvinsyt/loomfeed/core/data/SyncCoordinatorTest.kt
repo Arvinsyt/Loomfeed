@@ -26,6 +26,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -521,6 +522,337 @@ class SyncCoordinatorTest {
             "Per-host concurrency exceeded 2: observed $sameHostPeak",
             sameHostPeak in 1..2,
         )
+    }
+
+    @Test
+    fun syncAllFeeds_enforcesEscalatingBackoffLadderFromThirdFailureAndResetsOnRecovery() = runTest {
+        val hourMs = 3_600_000L
+        val t0 = Instant.parse("2026-12-29T04:00:00Z")
+        val clock = FakeClock(t0)
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = clock,
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = TestDispatcherProvider(StandardTestDispatcher(testScheduler)),
+        )
+
+        server.enqueue(MockResponse().setBody("<rss version=\"2.0\"><channel><title>退避阶梯源</title></channel></rss>"))
+        val feedId = (coordinator.subscribeFeed(server.url("/ladder.xml").toString()) as SubscribeResult.Subscribed).feed.id
+
+        // Failure 1 & 2: Failing, no backoff yet
+        server.enqueue(MockResponse().setResponseCode(500))
+        val batch1 = coordinator.syncAllFeeds() as SyncBatchResult.Completed
+        assertEquals(1, batch1.failedFeedCount)
+        assertEquals(0, batch1.skippedBackoffFeedCount)
+        var feed = local.getFeedById(feedId)!!
+        assertEquals(FeedStatus.FAILING, feed.status)
+        assertEquals(1, feed.consecutiveFailures)
+        assertNull(feed.backoffUntilEpochMillis)
+
+        server.enqueue(MockResponse().setResponseCode(500))
+        val batch2 = coordinator.syncAllFeeds() as SyncBatchResult.Completed
+        assertEquals(1, batch2.failedFeedCount)
+        feed = local.getFeedById(feedId)!!
+        assertEquals(2, feed.consecutiveFailures)
+        assertNull(feed.backoffUntilEpochMillis)
+
+        // Failure 3 -> 1h backoff
+        server.enqueue(MockResponse().setResponseCode(500))
+        coordinator.syncAllFeeds()
+        feed = local.getFeedById(feedId)!!
+        assertEquals(3, feed.consecutiveFailures)
+        assertEquals(t0.toEpochMilli() + 1 * hourMs, feed.backoffUntilEpochMillis)
+
+        // 1 ms before 1h expires -> batch sync skips feed without network call and does not return Offline
+        clock.advanceByMillis(hourMs - 1L)
+        val requestsBeforeSkip = server.requestCount
+        val skippedBatch = coordinator.syncAllFeeds()
+        assertTrue("All-cooled-down batch must return Completed, got $skippedBatch", skippedBatch is SyncBatchResult.Completed)
+        val skippedCompleted = skippedBatch as SyncBatchResult.Completed
+        assertEquals(0, skippedCompleted.syncedFeedCount)
+        assertEquals(0, skippedCompleted.failedFeedCount)
+        assertEquals(1, skippedCompleted.skippedBackoffFeedCount)
+        assertEquals(requestsBeforeSkip, server.requestCount)
+
+        // Exact boundary (1h) -> runnable again; Failure 4 -> 4h backoff
+        clock.advanceByMillis(1L)
+        val t1h = clock.now().toEpochMilli()
+        server.enqueue(MockResponse().setResponseCode(500))
+        coordinator.syncAllFeeds()
+        feed = local.getFeedById(feedId)!!
+        assertEquals(4, feed.consecutiveFailures)
+        assertEquals(t1h + 4 * hourMs, feed.backoffUntilEpochMillis)
+
+        // Advance 4h -> Failure 5 -> 12h backoff
+        clock.advanceByMillis(4 * hourMs)
+        val t5h = clock.now().toEpochMilli()
+        server.enqueue(MockResponse().setResponseCode(500))
+        coordinator.syncAllFeeds()
+        feed = local.getFeedById(feedId)!!
+        assertEquals(5, feed.consecutiveFailures)
+        assertEquals(t5h + 12 * hourMs, feed.backoffUntilEpochMillis)
+
+        // Advance 12h -> Failure 6 -> 24h backoff (capped at 24h on 7th failure too)
+        clock.advanceByMillis(12 * hourMs)
+        val t17h = clock.now().toEpochMilli()
+        server.enqueue(MockResponse().setResponseCode(500))
+        coordinator.syncAllFeeds()
+        feed = local.getFeedById(feedId)!!
+        assertEquals(6, feed.consecutiveFailures)
+        assertEquals(t17h + 24 * hourMs, feed.backoffUntilEpochMillis)
+
+        // Advance 24h -> Recovery clears status, failure count, error fields, and backoff
+        clock.advanceByMillis(24 * hourMs)
+        server.enqueue(MockResponse().setBody("<rss version=\"2.0\"><channel><title>退避阶梯源</title></channel></rss>"))
+        val recovered = coordinator.syncAllFeeds() as SyncBatchResult.Completed
+        assertEquals(1, recovered.syncedFeedCount)
+        assertEquals(0, recovered.failedFeedCount)
+        feed = local.getFeedById(feedId)!!
+        assertEquals(FeedStatus.HEALTHY, feed.status)
+        assertEquals(0, feed.consecutiveFailures)
+        assertNull(feed.lastErrorCode)
+        assertNull(feed.lastErrorSummary)
+        assertNull(feed.lastErrorDetail)
+        assertNull(feed.backoffUntilEpochMillis)
+        assertEquals(clock.now().toEpochMilli(), feed.lastSuccessSyncAtEpochMillis)
+    }
+
+    @Test
+    fun syncFeed_applies24hBackoffFor410AndHonorsRetryAfterFor429And503() = runTest {
+        val hourMs = 3_600_000L
+        val t0 = Instant.parse("2026-12-29T04:00:00Z")
+        val clock = FakeClock(t0)
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = clock,
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = TestDispatcherProvider(StandardTestDispatcher(testScheduler)),
+        )
+
+        server.enqueue(MockResponse().setBody("<rss version=\"2.0\"><channel><title>410源</title></channel></rss>"))
+        val goneId = (coordinator.subscribeFeed(server.url("/gone.xml").toString()) as SubscribeResult.Subscribed).feed.id
+
+        server.enqueue(MockResponse().setBody("<rss version=\"2.0\"><channel><title>429源</title></channel></rss>"))
+        val rateLimitedId = (coordinator.subscribeFeed(server.url("/rate.xml").toString()) as SubscribeResult.Subscribed).feed.id
+
+        server.enqueue(MockResponse().setBody("<rss version=\"2.0\"><channel><title>503源</title></channel></rss>"))
+        val unavailableId = (coordinator.subscribeFeed(server.url("/unavailable.xml").toString()) as SubscribeResult.Subscribed).feed.id
+
+        // HTTP 410 -> immediate 24h cooldown on 1st failure
+        server.enqueue(MockResponse().setResponseCode(410))
+        coordinator.syncFeed(goneId)
+        val goneFeed = local.getFeedById(goneId)!!
+        assertEquals(FeedStatus.FAILING, goneFeed.status)
+        assertEquals(1, goneFeed.consecutiveFailures)
+        assertEquals(t0.toEpochMilli() + 24 * hourMs, goneFeed.backoffUntilEpochMillis)
+
+        // HTTP 429 with delta-seconds Retry-After: 900 -> 15 min cooldown
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "900"))
+        coordinator.syncFeed(rateLimitedId)
+        val rateFeed = local.getFeedById(rateLimitedId)!!
+        assertEquals(FeedStatus.FAILING, rateFeed.status)
+        assertEquals(1, rateFeed.consecutiveFailures)
+        assertEquals(t0.toEpochMilli() + 900_000L, rateFeed.backoffUntilEpochMillis)
+
+        // HTTP 503 with HTTP-date Retry-After: 2 hours later
+        val retryDate = "Tue, 29 Dec 2026 06:00:00 GMT"
+        val expectedRetryMs = Instant.parse("2026-12-29T06:00:00Z").toEpochMilli()
+        server.enqueue(MockResponse().setResponseCode(503).addHeader("Retry-After", retryDate))
+        coordinator.syncFeed(unavailableId)
+        val unavailableFeed = local.getFeedById(unavailableId)!!
+        assertEquals(FeedStatus.FAILING, unavailableFeed.status)
+        assertEquals(1, unavailableFeed.consecutiveFailures)
+        assertEquals(expectedRetryMs, unavailableFeed.backoffUntilEpochMillis)
+
+        // Single-feed manual retry bypasses active 24h 410 backoff immediately and recovers Healthy
+        server.enqueue(MockResponse().setBody("<rss version=\"2.0\"><channel><title>410源复活</title></channel></rss>"))
+        val retryResult = coordinator.syncFeed(goneId)
+        assertTrue("Expected Updated on direct manual retry, got $retryResult", retryResult is SyncSingleResult.Updated)
+        val recoveredGone = local.getFeedById(goneId)!!
+        assertEquals(FeedStatus.HEALTHY, recoveredGone.status)
+        assertEquals(0, recoveredGone.consecutiveFailures)
+        assertNull(recoveredGone.backoffUntilEpochMillis)
+    }
+
+    @Test
+    fun syncAllFeeds_partialFailureCountExcludesCooledDownFeeds() = runTest {
+        val hourMs = 3_600_000L
+        val t0 = Instant.parse("2026-12-29T04:00:00Z")
+        val clock = FakeClock(t0)
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = clock,
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = TestDispatcherProvider(StandardTestDispatcher(testScheduler)),
+        )
+
+        val healthyUrl = server.url("/ok.xml").toString()
+        val cooledUrl = server.url("/cooled.xml").toString()
+        val failingUrl = server.url("/fail.xml").toString()
+
+        val healthyId = local.insertFeed(
+            com.arvinsyt.loomfeed.core.model.Feed(
+                canonicalUrl = healthyUrl,
+                remoteTitle = "健康源",
+                createdAtEpochMillis = t0.toEpochMilli(),
+            ),
+        )
+        val cooledId = local.insertFeed(
+            com.arvinsyt.loomfeed.core.model.Feed(
+                canonicalUrl = cooledUrl,
+                remoteTitle = "冷却源",
+                status = FeedStatus.FAILING,
+                consecutiveFailures = 3,
+                lastErrorCode = FeedErrorCode.HTTP_ERROR,
+                lastErrorSummary = "HTTP 500",
+                backoffUntilEpochMillis = t0.toEpochMilli() + hourMs,
+                createdAtEpochMillis = t0.toEpochMilli(),
+            ),
+        )
+        val failingId = local.insertFeed(
+            com.arvinsyt.loomfeed.core.model.Feed(
+                canonicalUrl = failingUrl,
+                remoteTitle = "实时失败源",
+                createdAtEpochMillis = t0.toEpochMilli(),
+            ),
+        )
+
+        val requestedPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestedPaths += request.path.orEmpty()
+                return when (request.path) {
+                    "/ok.xml" -> MockResponse().setBody("<rss version=\"2.0\"><channel><title>健康源</title></channel></rss>")
+                    "/fail.xml" -> MockResponse().setResponseCode(502)
+                    else -> MockResponse().setResponseCode(500)
+                }
+            }
+        }
+
+        val batch = coordinator.syncAllFeeds() as SyncBatchResult.Completed
+        assertEquals(1, batch.syncedFeedCount)
+        assertEquals(1, batch.failedFeedCount)
+        assertEquals(1, batch.skippedBackoffFeedCount)
+        assertFalse("Cooled-down feed must not be requested during batch sync", "/cooled.xml" in requestedPaths)
+        assertEquals(FeedStatus.HEALTHY, local.getFeedById(healthyId)!!.status)
+        assertEquals(3, local.getFeedById(cooledId)!!.consecutiveFailures)
+        assertEquals(FeedStatus.FAILING, local.getFeedById(failingId)!!.status)
+        assertEquals(1, local.getFeedById(failingId)!!.consecutiveFailures)
+    }
+
+    @Test
+    fun syncFeed_permanentRedirectCollisionRefusesSilentMergeAndRecordsTargetInfo() = runTest {
+        val t0 = Instant.parse("2026-12-29T04:00:00Z")
+        val clock = FakeClock(t0)
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = clock,
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = TestDispatcherProvider(StandardTestDispatcher(testScheduler)),
+        )
+
+        val targetUrl = server.url("/target/feed.xml").toString()
+        val duplicateUrl = server.url("/legacy/feed.xml").toString()
+
+        val targetId = local.insertFeed(
+            com.arvinsyt.loomfeed.core.model.Feed(
+                canonicalUrl = targetUrl,
+                remoteTitle = "目标原名",
+                customTitle = "主订阅源",
+                createdAtEpochMillis = t0.toEpochMilli(),
+            ),
+        )
+        val duplicateId = local.insertFeed(
+            com.arvinsyt.loomfeed.core.model.Feed(
+                canonicalUrl = duplicateUrl,
+                remoteTitle = "旧地址重复源",
+                createdAtEpochMillis = t0.toEpochMilli(),
+            ),
+        )
+
+        // 301 permanent redirect to targetUrl with valid 200 feed body
+        server.enqueue(MockResponse().setResponseCode(301).addHeader("Location", "/target/feed.xml"))
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <rss version="2.0"><channel><title>主订阅源</title>
+                  <item><guid>collided-1</guid><title>不应静默合并的文章</title></item>
+                </channel></rss>
+                """.trimIndent(),
+            ),
+        )
+
+        val result = coordinator.syncFeed(duplicateId)
+        assertTrue("Expected Failed with REDIRECT_COLLISION, got $result", result is SyncSingleResult.Failed)
+        val failed = result as SyncSingleResult.Failed
+        assertEquals(FeedErrorCode.REDIRECT_COLLISION, failed.code)
+        assertEquals(targetUrl, failed.detail)
+
+        val dupAfter = local.getFeedById(duplicateId)!!
+        assertEquals(duplicateUrl, dupAfter.canonicalUrl)
+        assertEquals(FeedStatus.FAILING, dupAfter.status)
+        assertEquals(1, dupAfter.consecutiveFailures)
+        assertEquals(FeedErrorCode.REDIRECT_COLLISION, dupAfter.lastErrorCode)
+        assertEquals("主订阅源", dupAfter.lastErrorSummary)
+        assertEquals(targetUrl, dupAfter.lastErrorDetail)
+
+        // Target feed untouched and no articles silently merged into either feed
+        assertEquals(targetUrl, local.getFeedById(targetId)!!.canonicalUrl)
+        assertTrue("Redirect collision must not silently merge articles", local.snapshotArticles().isEmpty())
+
+        // 308 permanent redirect returning 304 also detects collision and increments failure count
+        server.enqueue(MockResponse().setResponseCode(308).addHeader("Location", "/target/feed.xml"))
+        server.enqueue(MockResponse().setResponseCode(304))
+        val secondCollision = coordinator.syncFeed(duplicateId) as SyncSingleResult.Failed
+        assertEquals(FeedErrorCode.REDIRECT_COLLISION, secondCollision.code)
+        assertEquals(2, local.getFeedById(duplicateId)!!.consecutiveFailures)
+    }
+
+    @Test
+    fun syncFeed_invalidRetryAfterFallsBackToLadderAndSyncFolderSkipsCooledFeeds() = runTest {
+        val hourMs = 3_600_000L
+        val t0 = Instant.parse("2026-12-29T04:00:00Z")
+        val clock = FakeClock(t0)
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = clock,
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = TestDispatcherProvider(StandardTestDispatcher(testScheduler)),
+        )
+
+        val folderId = local.insertFolder(
+            com.arvinsyt.loomfeed.core.model.Folder(name = "技术", createdAtEpochMillis = t0.toEpochMilli()),
+        )
+        val feedId = local.insertFeed(
+            com.arvinsyt.loomfeed.core.model.Feed(
+                canonicalUrl = server.url("/bad-retry-after.xml").toString(),
+                remoteTitle = "畸形响应头源",
+                folderId = folderId,
+                status = FeedStatus.FAILING,
+                consecutiveFailures = 2,
+                createdAtEpochMillis = t0.toEpochMilli(),
+            ),
+        )
+
+        // 503 with malformed Retry-After on 3rd failure falls back to standard 1h ladder
+        server.enqueue(MockResponse().setResponseCode(503).addHeader("Retry-After", "not-a-date"))
+        coordinator.syncFeed(feedId)
+        val after = local.getFeedById(feedId)!!
+        assertEquals(3, after.consecutiveFailures)
+        assertEquals(t0.toEpochMilli() + hourMs, after.backoffUntilEpochMillis)
+
+        // syncFolder skips the cooled-down feed and excludes it from failedFeedCount
+        val reqBefore = server.requestCount
+        val folderBatch = coordinator.syncFolder(folderId) as SyncBatchResult.Completed
+        assertEquals(0, folderBatch.syncedFeedCount)
+        assertEquals(0, folderBatch.failedFeedCount)
+        assertEquals(1, folderBatch.skippedBackoffFeedCount)
+        assertEquals(reqBefore, server.requestCount)
     }
 
     private fun createCoordinator(

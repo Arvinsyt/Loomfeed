@@ -6,8 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
+import com.arvinsyt.loomfeed.core.model.FeedErrorCode
+import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.FolderMutationResult
+import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.core.model.UpdateFeedResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,6 +48,21 @@ data class DeleteFolderDialogState(
     val folderId: Long,
     val folderName: String,
     val feedCount: Int,
+)
+
+@Immutable
+data class FailingFeedItem(
+    val feed: Feed,
+    val unreadCount: Int,
+    val collisionTargetFeed: Feed? = null,
+)
+
+@Immutable
+data class FeedDiagnosticsSheetState(
+    val feed: Feed,
+    val collisionTargetFeed: Feed? = null,
+    val isUnsubscribing: Boolean = false,
+    val showUnsubscribeConfirm: Boolean = false,
 )
 
 @Immutable
@@ -89,17 +107,37 @@ sealed interface SubscriptionsSnackbarMessage {
         override val id: Long,
         val displayTitle: String,
     ) : SubscriptionsSnackbarMessage
+
+    @Immutable
+    data class FeedRetrySucceeded(
+        override val id: Long,
+        val displayTitle: String,
+    ) : SubscriptionsSnackbarMessage
+
+    @Immutable
+    data class FeedRetryOffline(
+        override val id: Long,
+    ) : SubscriptionsSnackbarMessage
+
+    @Immutable
+    data class FeedRetryFailed(
+        override val id: Long,
+        val displayTitle: String,
+    ) : SubscriptionsSnackbarMessage
 }
 
 @Immutable
 data class SubscriptionsUiState(
     val isInitialLoadComplete: Boolean = true,
     val folders: List<Folder> = emptyList(),
+    val failingFeeds: List<FailingFeedItem> = emptyList(),
     val folderSections: List<FolderDirectorySection> = emptyList(),
     val unfiledFeeds: List<FeedDirectoryItem> = emptyList(),
+    val inFlightFeedIds: Set<Long> = emptySet(),
     val folderEditorDialog: FolderEditorDialogState? = null,
     val deleteFolderDialog: DeleteFolderDialogState? = null,
     val editFeedSheet: EditFeedSheetState? = null,
+    val diagnosticsSheet: FeedDiagnosticsSheetState? = null,
     val pendingMessage: SubscriptionsSnackbarMessage? = null,
 ) {
     val hasAnyDirectoryContent: Boolean
@@ -110,6 +148,9 @@ private data class LocalSubscriptionsInteractionState(
     val folderEditorDialog: FolderEditorDialogState? = null,
     val deleteFolderDialog: DeleteFolderDialogState? = null,
     val editFeedSheet: EditFeedSheetState? = null,
+    val diagnosticsFeedId: Long? = null,
+    val diagnosticsIsUnsubscribing: Boolean = false,
+    val diagnosticsShowUnsubscribeConfirm: Boolean = false,
     val pendingMessage: SubscriptionsSnackbarMessage? = null,
 )
 
@@ -124,7 +165,9 @@ class SubscriptionsViewModel(
         localState,
         feedRepository.observeFolders(),
         feedRepository.observeFeedsWithUnreadCounts(),
-    ) { local, folders, feedsWithCounts ->
+        feedRepository.inFlightFeedIds,
+    ) { local, folders, feedsWithCounts, inFlightIds ->
+        val feedsByCanonicalUrl = feedsWithCounts.associate { it.feed.canonicalUrl to it.feed }
         val feedsByFolderId = feedsWithCounts.groupBy { it.feed.folderId }
         val sections = folders.map { folder ->
             val folderFeeds = feedsByFolderId[folder.id].orEmpty()
@@ -135,6 +178,21 @@ class SubscriptionsViewModel(
             )
         }
         val unfiled = feedsByFolderId[null].orEmpty()
+        val failing = feedsWithCounts
+            .asSequence()
+            .filter { it.feed.status == FeedStatus.FAILING }
+            .sortedWith(
+                compareByDescending<FeedDirectoryItem> { it.feed.lastSyncedAtEpochMillis ?: Long.MIN_VALUE }
+                    .thenBy { it.feed.displayTitle.lowercase() },
+            )
+            .map { item ->
+                FailingFeedItem(
+                    feed = item.feed,
+                    unreadCount = item.unreadCount,
+                    collisionTargetFeed = resolveCollisionTarget(item.feed, feedsByCanonicalUrl),
+                )
+            }
+            .toList()
         val editSheet = local.editFeedSheet?.let { currentSheet ->
             val refreshedFeed = feedsWithCounts.firstOrNull { it.feed.id == currentSheet.feed.id }?.feed
                 ?: currentSheet.feed
@@ -146,14 +204,28 @@ class SubscriptionsViewModel(
                 selectedFolderId = validFolderId,
             )
         }
+        val diagnosticsSheet = local.diagnosticsFeedId?.let { targetId ->
+            val liveFeed = feedsWithCounts.firstOrNull { it.feed.id == targetId }?.feed
+            liveFeed?.let { feed ->
+                FeedDiagnosticsSheetState(
+                    feed = feed,
+                    collisionTargetFeed = resolveCollisionTarget(feed, feedsByCanonicalUrl),
+                    isUnsubscribing = local.diagnosticsIsUnsubscribing,
+                    showUnsubscribeConfirm = local.diagnosticsShowUnsubscribeConfirm,
+                )
+            }
+        }
         SubscriptionsUiState(
             isInitialLoadComplete = true,
             folders = folders,
+            failingFeeds = failing,
             folderSections = sections,
             unfiledFeeds = unfiled,
+            inFlightFeedIds = inFlightIds,
             folderEditorDialog = local.folderEditorDialog,
             deleteFolderDialog = local.deleteFolderDialog,
             editFeedSheet = editSheet,
+            diagnosticsSheet = diagnosticsSheet,
             pendingMessage = local.pendingMessage,
         )
     }.stateIn(
@@ -453,6 +525,132 @@ class SubscriptionsViewModel(
         }
     }
 
+    fun openFeedDiagnostics(feedId: Long) {
+        localState.update {
+            it.copy(
+                diagnosticsFeedId = feedId,
+                diagnosticsIsUnsubscribing = false,
+                diagnosticsShowUnsubscribeConfirm = false,
+            )
+        }
+    }
+
+    fun dismissFeedDiagnostics() {
+        if (localState.value.diagnosticsIsUnsubscribing) return
+        localState.update {
+            it.copy(
+                diagnosticsFeedId = null,
+                diagnosticsIsUnsubscribing = false,
+                diagnosticsShowUnsubscribeConfirm = false,
+            )
+        }
+    }
+
+    fun retryFeed(feedId: Long) {
+        if (feedId in feedRepository.inFlightFeedIds.value) return
+        val knownTitle = findFeedDisplayTitle(feedId)
+        viewModelScope.launch {
+            val result = feedRepository.syncFeed(feedId)
+            val resolvedTitle = findFeedDisplayTitle(feedId).ifBlank { knownTitle }
+            when (result) {
+                is SyncSingleResult.Updated,
+                is SyncSingleResult.NotModified,
+                -> {
+                    localState.update { current ->
+                        val closeDiagnostics = current.diagnosticsFeedId == feedId
+                        current.copy(
+                            diagnosticsFeedId = if (closeDiagnostics) null else current.diagnosticsFeedId,
+                            diagnosticsShowUnsubscribeConfirm = if (closeDiagnostics) false else current.diagnosticsShowUnsubscribeConfirm,
+                            pendingMessage = SubscriptionsSnackbarMessage.FeedRetrySucceeded(
+                                id = nextMessageId(),
+                                displayTitle = resolvedTitle,
+                            ),
+                        )
+                    }
+                }
+
+                is SyncSingleResult.Offline -> {
+                    localState.update { current ->
+                        current.copy(
+                            pendingMessage = SubscriptionsSnackbarMessage.FeedRetryOffline(
+                                id = nextMessageId(),
+                            ),
+                        )
+                    }
+                }
+
+                is SyncSingleResult.Failed -> {
+                    localState.update { current ->
+                        current.copy(
+                            pendingMessage = SubscriptionsSnackbarMessage.FeedRetryFailed(
+                                id = nextMessageId(),
+                                displayTitle = resolvedTitle,
+                            ),
+                        )
+                    }
+                }
+
+                is SyncSingleResult.NotFound -> {
+                    localState.update { current ->
+                        if (current.diagnosticsFeedId == feedId) {
+                            current.copy(
+                                diagnosticsFeedId = null,
+                                diagnosticsShowUnsubscribeConfirm = false,
+                            )
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestUnsubscribeDiagnosticFeed() {
+        val sheet = uiState.value.diagnosticsSheet ?: return
+        if (sheet.isUnsubscribing) return
+        localState.update { it.copy(diagnosticsShowUnsubscribeConfirm = true) }
+    }
+
+    fun dismissDiagnosticUnsubscribeConfirm() {
+        localState.update { it.copy(diagnosticsShowUnsubscribeConfirm = false) }
+    }
+
+    fun confirmUnsubscribeDiagnosticFeed() {
+        val sheet = uiState.value.diagnosticsSheet ?: return
+        if (sheet.isUnsubscribing) return
+        val targetFeed = sheet.feed
+
+        viewModelScope.launch {
+            localState.update {
+                it.copy(
+                    diagnosticsIsUnsubscribing = true,
+                    diagnosticsShowUnsubscribeConfirm = false,
+                )
+            }
+            var unsubscribed = false
+            try {
+                unsubscribed = feedRepository.unsubscribeFeed(targetFeed.id)
+            } finally {
+                localState.update { current ->
+                    current.copy(
+                        diagnosticsFeedId = null,
+                        diagnosticsIsUnsubscribing = false,
+                        diagnosticsShowUnsubscribeConfirm = false,
+                        pendingMessage = if (unsubscribed) {
+                            SubscriptionsSnackbarMessage.FeedUnsubscribed(
+                                id = nextMessageId(),
+                                displayTitle = targetFeed.displayTitle,
+                            )
+                        } else {
+                            current.pendingMessage
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     fun onMessageShown(id: Long) {
         localState.update { current ->
             if (current.pendingMessage?.id == id) {
@@ -461,6 +659,27 @@ class SubscriptionsViewModel(
                 current
             }
         }
+    }
+
+    private fun findFeedDisplayTitle(feedId: Long): String {
+        val state = uiState.value
+        state.failingFeeds.firstOrNull { it.feed.id == feedId }?.let { return it.feed.displayTitle }
+        state.folderSections.forEach { section ->
+            section.feeds.firstOrNull { it.feed.id == feedId }?.let { return it.feed.displayTitle }
+        }
+        state.unfiledFeeds.firstOrNull { it.feed.id == feedId }?.let { return it.feed.displayTitle }
+        if (state.diagnosticsSheet?.feed?.id == feedId) return state.diagnosticsSheet.feed.displayTitle
+        if (state.editFeedSheet?.feed?.id == feedId) return state.editFeedSheet.feed.displayTitle
+        return ""
+    }
+
+    private fun resolveCollisionTarget(
+        feed: Feed,
+        feedsByCanonicalUrl: Map<String, Feed>,
+    ): Feed? {
+        if (feed.lastErrorCode != FeedErrorCode.REDIRECT_COLLISION) return null
+        val targetUrl = feed.lastErrorDetail?.takeIf { it.isNotBlank() } ?: return null
+        return feedsByCanonicalUrl[targetUrl]?.takeIf { it.id != feed.id }
     }
 
     private fun nextMessageId(): Long {

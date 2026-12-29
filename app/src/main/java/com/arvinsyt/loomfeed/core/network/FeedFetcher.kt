@@ -45,6 +45,7 @@ sealed interface FeedFetchResult {
     data class HttpError(
         val statusCode: Int,
         val message: String,
+        val retryAfterHeader: String? = null,
     ) : FeedFetchResult
 
     data class NetworkError(
@@ -120,6 +121,7 @@ class OkHttpFeedFetcher(
                 return@withContext FeedFetchResult.HttpError(
                     statusCode = res.code,
                     message = res.message.ifBlank { "HTTP ${res.code}" },
+                    retryAfterHeader = res.header("Retry-After"),
                 )
             }
 

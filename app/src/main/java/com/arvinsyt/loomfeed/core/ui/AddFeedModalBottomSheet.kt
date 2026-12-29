@@ -90,7 +90,7 @@ fun AddFeedModalBottomSheet(
     onSelectFolder: (Long?) -> Unit = {},
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-    val errorText = state.errorCode?.let { mapFeedErrorToMessage(it, state.errorDetail) }
+    val errorText = state.errorCode?.let { formatFeedErrorMessage(it, state.errorDetail) }
     LaunchedEffect(sheetState.currentValue, state.hasCandidates) {
         if (state.hasCandidates && sheetState.currentValue == SheetValue.PartiallyExpanded) {
             sheetState.expand()
@@ -334,19 +334,4 @@ private fun CandidateStatusBadge(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
-}
-
-@Composable
-private fun mapFeedErrorToMessage(
-    code: FeedErrorCode,
-    detail: String?,
-): String = when (code) {
-    FeedErrorCode.INVALID_URL -> stringResource(R.string.error_invalid_url)
-    FeedErrorCode.OFFLINE -> stringResource(R.string.error_offline)
-    FeedErrorCode.HTTP_ERROR -> stringResource(R.string.error_http_failed, detail.orEmpty())
-    FeedErrorCode.NETWORK_ERROR -> stringResource(R.string.error_network_failed)
-    FeedErrorCode.RESPONSE_TOO_LARGE -> stringResource(R.string.error_response_too_large)
-    FeedErrorCode.PARSE_ERROR -> stringResource(R.string.error_parse_failed)
-    FeedErrorCode.REDIRECT_COLLISION -> stringResource(R.string.error_redirect_collision)
-    FeedErrorCode.NO_FEEDS_FOUND -> stringResource(R.string.error_no_feeds_found)
 }

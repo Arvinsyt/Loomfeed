@@ -55,6 +55,7 @@ internal fun FeedSnackbarEffect(
     message: FeedSnackbarMessage?,
     onUndoMarkAsRead: (Long, Long) -> Unit,
     onMessageShown: (Long) -> Unit,
+    onViewFailingFeeds: (Long) -> Unit = {},
     enabled: Boolean = true,
 ) {
     val messageText = message?.let { formatFeedSnackbarMessage(it) }
@@ -67,13 +68,20 @@ internal fun FeedSnackbarEffect(
                 actionLabel = actionLabel,
                 duration = SnackbarDuration.Short,
             )
-            if (
+            when {
                 result == SnackbarResult.ActionPerformed &&
-                message is FeedSnackbarMessage.MarkedReadWithUndo
-            ) {
-                onUndoMarkAsRead(message.articleId, message.id)
-            } else {
-                onMessageShown(message.id)
+                    message is FeedSnackbarMessage.MarkedReadWithUndo -> {
+                    onUndoMarkAsRead(message.articleId, message.id)
+                }
+
+                result == SnackbarResult.ActionPerformed &&
+                    message is FeedSnackbarMessage.SyncPartialFailure -> {
+                    onViewFailingFeeds(message.id)
+                }
+
+                else -> {
+                    onMessageShown(message.id)
+                }
             }
         }
     }
@@ -144,6 +152,7 @@ internal fun ScopedArticleListRoute(
     nowEpochMillis: Long,
     onNavigateBack: () -> Unit,
     onEditFeed: (Feed) -> Unit,
+    onViewFailingFeeds: () -> Unit = {},
     pendingSubscriptionsMessage: SubscriptionsSnackbarMessage?,
     onSubscriptionsMessageShown: (Long) -> Unit,
 ) {
@@ -178,6 +187,7 @@ internal fun ScopedArticleListRoute(
         callbacks = callbacks,
         onNavigateBack = onNavigateBack,
         onEditFeed = onEditFeed,
+        onViewFailingFeeds = onViewFailingFeeds,
         pendingSubscriptionsMessage = pendingSubscriptionsMessage,
         onSubscriptionsMessageShown = onSubscriptionsMessageShown,
     )
@@ -192,6 +202,7 @@ internal fun ScopedArticleListContent(
     callbacks: FeedAppCallbacks,
     onNavigateBack: () -> Unit,
     onEditFeed: (Feed) -> Unit,
+    onViewFailingFeeds: () -> Unit = {},
     pendingSubscriptionsMessage: SubscriptionsSnackbarMessage? = null,
     onSubscriptionsMessageShown: (Long) -> Unit = {},
 ) {
@@ -202,6 +213,10 @@ internal fun ScopedArticleListContent(
         message = uiState.pendingMessage,
         onUndoMarkAsRead = callbacks.onUndoMarkAsRead,
         onMessageShown = callbacks.onMessageShown,
+        onViewFailingFeeds = { messageId ->
+            callbacks.onMessageShown(messageId)
+            onViewFailingFeeds()
+        },
     )
 
     SimpleSnackbarEffect(

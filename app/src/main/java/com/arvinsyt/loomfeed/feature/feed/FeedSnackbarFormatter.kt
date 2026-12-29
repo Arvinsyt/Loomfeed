@@ -44,5 +44,6 @@ fun formatFeedSnackbarMessage(message: FeedSnackbarMessage): String = when (mess
 @Composable
 fun formatFeedSnackbarActionLabel(message: FeedSnackbarMessage): String? = when (message) {
     is FeedSnackbarMessage.MarkedReadWithUndo -> stringResource(R.string.action_undo)
+    is FeedSnackbarMessage.SyncPartialFailure -> stringResource(R.string.action_view)
     else -> null
 }
