@@ -8,15 +8,27 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.arvinsyt.loomfeed.core.database.ArticleFtsEntity
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
+import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
+import com.arvinsyt.loomfeed.core.model.Clock
+import com.arvinsyt.loomfeed.core.model.DefaultDispatcherProvider
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.NetworkStatus
+import com.arvinsyt.loomfeed.core.model.SubscribeResult
+import com.arvinsyt.loomfeed.core.model.SyncSingleResult
+import com.arvinsyt.loomfeed.core.network.FeedFetchResult
+import com.arvinsyt.loomfeed.core.network.FeedFetcher
+import com.arvinsyt.loomfeed.core.network.NetworkMonitor
+import com.arvinsyt.loomfeed.di.AndroidXmlPullParserFactory
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -465,6 +477,85 @@ class RoomFeedLocalDataSourceTest {
             filter = FeedFilter.UNREAD,
         ).asSnapshot()
         assertEquals(listOf("B未读"), feedUnread.map { it.title })
+    }
+
+    @Test
+    fun syncCoordinatorWithRoom_reattachesDetachedArticlesInTransactionWithZeroDuplicatesAcrossSync() = runTest {
+        val canonicalUrl = "https://room-sync.example.com/feed.xml"
+        val rssPayload = """
+            <rss version="2.0">
+              <channel>
+                <title>真实Room源</title>
+                <link>https://room-sync.example.com</link>
+                <item>
+                  <guid>guid-starred</guid>
+                  <title>收藏不重复文章</title>
+                  <link>https://room-sync.example.com/posts/starred</link>
+                  <description>收藏正文</description>
+                </item>
+                <item>
+                  <guid>guid-regular</guid>
+                  <title>普通文章</title>
+                  <link>https://room-sync.example.com/posts/regular</link>
+                  <description>普通正文</description>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        val stubFetcher = object : FeedFetcher {
+            override suspend fun fetch(url: String, etag: String?, lastModified: String?): FeedFetchResult =
+                FeedFetchResult.Success(
+                    bytes = rssPayload,
+                    contentTypeCharset = "UTF-8",
+                    canonicalUrlAfterPermanentRedirects = canonicalUrl,
+                    etag = null,
+                    lastModified = null,
+                )
+        }
+        val onlineMonitor = object : NetworkMonitor {
+            override val status: Flow<NetworkStatus> = MutableStateFlow(NetworkStatus.UNMETERED)
+            override fun currentStatus(): NetworkStatus = NetworkStatus.UNMETERED
+        }
+        val fixedClock = object : Clock {
+            override fun now(): Instant = Instant.ofEpochMilli(50_000L)
+        }
+        val coordinator = SyncCoordinator(
+            localDataSource = localDataSource,
+            feedFetcher = stubFetcher,
+            feedParser = FeedParser(AndroidXmlPullParserFactory()),
+            networkMonitor = onlineMonitor,
+            clock = fixedClock,
+            dispatcherProvider = DefaultDispatcherProvider(),
+        )
+
+        val initialSub = coordinator.subscribeFeed(canonicalUrl) as SubscribeResult.Subscribed
+        assertEquals(2, initialSub.insertedArticleCount)
+
+        val initialKeys = localDataSource.getArticleKeysForFeed(initialSub.feed.id)
+        val starredId = initialKeys.single { it.remoteId == "guid-starred" }.id
+        assertTrue(localDataSource.setArticleStarredStatus(starredId, isStarred = true, starredAtEpochMillis = 51_000L))
+        assertTrue(localDataSource.setArticleReadStatus(starredId, isRead = true, readAtEpochMillis = 52_000L))
+
+        // Unsubscribe -> detaches starred, deletes unstarred
+        assertTrue(localDataSource.unsubscribeFeed(initialSub.feed.id))
+        assertEquals(1, localDataSource.observeStarredCount().first())
+
+        // Re-subscribe in real Room 3 -> re-attaches in same transaction, inserts only the 1 missing article
+        val resub = coordinator.subscribeFeed(canonicalUrl) as SubscribeResult.Subscribed
+        assertEquals(1, resub.insertedArticleCount)
+        assertEquals(2, localDataSource.observeTotalCount(ArticleListScope.Feed(resub.feed.id)).first())
+
+        val reattachedRow = database.articleDao().getById(starredId)!!
+        assertEquals(resub.feed.id, reattachedRow.feedId)
+        assertNull(reattachedRow.originCanonicalUrl)
+        assertTrue(reattachedRow.isStarred)
+        assertTrue(reattachedRow.isRead)
+
+        // Subsequent Sync on real Room 3 -> 0 inserted, still exactly 2 rows
+        val syncResult = coordinator.syncFeed(resub.feed.id) as SyncSingleResult.Updated
+        assertEquals(0, syncResult.insertedCount)
+        assertEquals(2, localDataSource.observeTotalCount(ArticleListScope.Feed(resub.feed.id)).first())
     }
 
     private fun sampleArticle(

@@ -71,7 +71,6 @@
     <string name="subscriptions_folder_empty">暂无订阅源</string>
     <string name="cd_folder_actions">管理分组</string>
     <string name="cd_edit_feed">编辑订阅源</string>
-    <string name="subscriptions_feed_failing_status">同步失败（连续 %1$d 次）</string>
     <string name="action_rename_folder">重命名分组</string>
     <string name="action_delete_folder">删除分组</string>
     <string name="dialog_create_folder_title">新建分组</string>
@@ -89,7 +88,6 @@
     <string name="edit_feed_custom_title_helper">留空将展示远端标题：%1$s</string>
     <string name="edit_feed_folder_heading">归属分组</string>
     <string name="edit_feed_url_label">规范订阅地址</string>
-    <string name="action_retry_sync">立即重试同步</string>
     <string name="action_unsubscribe_feed">退订该订阅源</string>
     <string name="dialog_unsubscribe_title">退订「%1$s」？</string>
     <string name="dialog_unsubscribe_message">退订后将清理该源未收藏的文章；已收藏的文章会作为脱钩文章保留在「收藏」中。</string>
@@ -100,8 +98,6 @@
     <string name="snackbar_folder_deleted">已删除分组「%1$s」，旗下订阅源已移回未分组</string>
     <string name="snackbar_feed_updated">已更新「%1$s」</string>
     <string name="snackbar_feed_unsubscribed">已退订「%1$s」</string>
-    <string name="snackbar_feed_retry_success">已同步「%1$s」</string>
-    <string name="snackbar_feed_retry_failed">「%1$s」同步仍然失败</string>
 
     <!-- Error & Snackbar messages -->
     <string name="error_invalid_url">请输入有效的 HTTP 或 HTTPS 订阅地址</string>

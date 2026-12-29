@@ -20,13 +20,4 @@ fun formatSubscriptionsSnackbarMessage(message: SubscriptionsSnackbarMessage): S
 
     is SubscriptionsSnackbarMessage.FeedUnsubscribed ->
         stringResource(R.string.snackbar_feed_unsubscribed, message.displayTitle)
-
-    is SubscriptionsSnackbarMessage.FeedSyncRetriedSuccess ->
-        stringResource(R.string.snackbar_feed_retry_success, message.displayTitle)
-
-    is SubscriptionsSnackbarMessage.FeedSyncRetriedFailed ->
-        stringResource(R.string.snackbar_feed_retry_failed, message.displayTitle)
-
-    is SubscriptionsSnackbarMessage.OfflineRetryBlocked ->
-        stringResource(R.string.snackbar_offline_sync)
 }

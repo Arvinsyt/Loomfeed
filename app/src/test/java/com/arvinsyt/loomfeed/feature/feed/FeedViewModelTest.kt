@@ -669,6 +669,8 @@ class FeedViewModelTest {
 
         override suspend fun syncFeed(feedId: Long): SyncSingleResult = SyncSingleResult.NotFound(feedId)
 
+        override suspend fun syncScope(scope: ArticleListScope): SyncBatchResult = syncAllResult
+
         override suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean = true
 
         override suspend fun setArticleStarredStatus(articleId: Long, isStarred: Boolean): Boolean = true

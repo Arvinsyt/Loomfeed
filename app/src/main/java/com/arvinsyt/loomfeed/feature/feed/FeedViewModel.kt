@@ -17,7 +17,6 @@ import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
-import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.core.model.toMarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.ui.AddFeedCandidateItem
 import com.arvinsyt.loomfeed.core.ui.AddFeedSheetState
@@ -132,7 +131,7 @@ private data class ScopeHeaderMetadata(
 class FeedViewModel(
     private val feedRepository: FeedRepository,
     private val clock: Clock,
-    val scope: ArticleListScope = ArticleListScope.All,
+    private val scope: ArticleListScope = ArticleListScope.All,
 ) : ViewModel() {
 
     private var nextMessageId = 0L
@@ -325,34 +324,7 @@ class FeedViewModel(
             val startedAtMs = clock.now().toEpochMilli()
             var failureMessage: FeedSnackbarMessage? = null
             try {
-                val batchResult: SyncBatchResult = when (scope) {
-                    ArticleListScope.All -> feedRepository.syncAllFeeds()
-                    is ArticleListScope.Folder -> feedRepository.syncFolder(scope.folderId)
-                    is ArticleListScope.Feed -> when (val single = feedRepository.syncFeed(scope.feedId)) {
-                        is SyncSingleResult.Offline -> SyncBatchResult.Offline
-                        is SyncSingleResult.Failed -> SyncBatchResult.Completed(
-                            syncedFeedCount = 0,
-                            failedFeedCount = 1,
-                            insertedArticleCount = 0,
-                        )
-                        is SyncSingleResult.Updated -> SyncBatchResult.Completed(
-                            syncedFeedCount = 1,
-                            failedFeedCount = 0,
-                            insertedArticleCount = single.insertedCount,
-                        )
-                        is SyncSingleResult.NotModified -> SyncBatchResult.Completed(
-                            syncedFeedCount = 1,
-                            failedFeedCount = 0,
-                            insertedArticleCount = 0,
-                        )
-                        is SyncSingleResult.NotFound -> SyncBatchResult.Completed(
-                            syncedFeedCount = 0,
-                            failedFeedCount = 0,
-                            insertedArticleCount = 0,
-                        )
-                    }
-                }
-                when (batchResult) {
+                when (val batchResult = feedRepository.syncScope(scope)) {
                     SyncBatchResult.Offline -> {
                         failureMessage = FeedSnackbarMessage.OfflineSyncBlocked(nextMessageId())
                     }
@@ -383,12 +355,11 @@ class FeedViewModel(
         }
     }
 
-    fun openAddFeedSheet(initialFolderId: Long? = null) {
+    fun openAddFeedSheet() {
         localState.update {
             it.copy(
                 addFeedSheet = it.addFeedSheet.copy(
                     isOpen = true,
-                    selectedFolderId = initialFolderId ?: it.addFeedSheet.selectedFolderId,
                     errorCode = null,
                     errorDetail = null,
                 ),

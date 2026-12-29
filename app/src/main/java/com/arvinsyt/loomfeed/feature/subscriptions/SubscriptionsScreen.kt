@@ -17,7 +17,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
@@ -37,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
-import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
 import com.arvinsyt.loomfeed.core.ui.ZeroSubscriptionsEmptyState
@@ -122,6 +123,42 @@ fun SubscriptionsScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun DirectorySegmentedStack(
+    feeds: List<FeedDirectoryItem>,
+    onFeedClick: (Feed) -> Unit,
+    onEditFeedClick: (Feed) -> Unit,
+    header: @Composable (shapes: ListItemShapes, colors: ListItemColors) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val segmentCount = 1 + feeds.size
+    val headerColors = ListItemDefaults.segmentedColors(
+        containerColor = colorScheme.surfaceContainerHigh,
+    )
+    val feedColors = ListItemDefaults.segmentedColors(
+        containerColor = colorScheme.surfaceContainerLow,
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        header(ListItemDefaults.segmentedShapes(index = 0, count = segmentCount), headerColors)
+
+        feeds.forEachIndexed { index, item ->
+            FeedDirectorySegmentRow(
+                item = item,
+                segmentIndex = index + 1,
+                segmentCount = segmentCount,
+                colors = feedColors,
+                onClick = { onFeedClick(item.feed) },
+                onEditClick = { onEditFeedClick(item.feed) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun FolderSegmentedStack(
     section: FolderDirectorySection,
     onFolderClick: () -> Unit,
@@ -132,22 +169,16 @@ private fun FolderSegmentedStack(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val segmentCount = 1 + section.feeds.size
-    val headerColors = ListItemDefaults.segmentedColors(
-        containerColor = colorScheme.surfaceContainerHigh,
-    )
-    val feedColors = ListItemDefaults.segmentedColors(
-        containerColor = colorScheme.surfaceContainerLow,
-    )
     var menuExpanded by remember(section.folder.id) { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-    ) {
+    DirectorySegmentedStack(
+        feeds = section.feeds,
+        onFeedClick = onFeedClick,
+        onEditFeedClick = onEditFeedClick,
+    ) { headerShapes, headerColors ->
         SegmentedListItem(
             onClick = onFolderClick,
-            shapes = ListItemDefaults.segmentedShapes(index = 0, count = segmentCount),
+            shapes = headerShapes,
             colors = headerColors,
             leadingContent = {
                 Icon(
@@ -225,17 +256,6 @@ private fun FolderSegmentedStack(
                 modifier = Modifier.semantics { heading() },
             )
         }
-
-        section.feeds.forEachIndexed { index, item ->
-            FeedDirectorySegmentRow(
-                item = item,
-                segmentIndex = index + 1,
-                segmentCount = segmentCount,
-                colors = feedColors,
-                onClick = { onFeedClick(item.feed) },
-                onEditClick = { onEditFeedClick(item.feed) },
-            )
-        }
     }
 }
 
@@ -248,21 +268,15 @@ private fun UnfiledSegmentedStack(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val segmentCount = 1 + feeds.size
-    val headerColors = ListItemDefaults.segmentedColors(
-        containerColor = colorScheme.surfaceContainerHigh,
-    )
-    val feedColors = ListItemDefaults.segmentedColors(
-        containerColor = colorScheme.surfaceContainerLow,
-    )
     val unfiledUnread = feeds.sumOf { it.unreadCount }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-    ) {
+    DirectorySegmentedStack(
+        feeds = feeds,
+        onFeedClick = onFeedClick,
+        onEditFeedClick = onEditFeedClick,
+    ) { headerShapes, headerColors ->
         SegmentedListItem(
-            shapes = ListItemDefaults.segmentedShapes(index = 0, count = segmentCount),
+            shapes = headerShapes,
             colors = headerColors,
             leadingContent = {
                 Icon(
@@ -293,17 +307,6 @@ private fun UnfiledSegmentedStack(
                 modifier = Modifier.semantics { heading() },
             )
         }
-
-        feeds.forEachIndexed { index, item ->
-            FeedDirectorySegmentRow(
-                item = item,
-                segmentIndex = index + 1,
-                segmentCount = segmentCount,
-                colors = feedColors,
-                onClick = { onFeedClick(item.feed) },
-                onEditClick = { onEditFeedClick(item.feed) },
-            )
-        }
     }
 }
 
@@ -313,14 +316,13 @@ private fun FeedDirectorySegmentRow(
     item: FeedDirectoryItem,
     segmentIndex: Int,
     segmentCount: Int,
-    colors: androidx.compose.material3.ListItemColors,
+    colors: ListItemColors,
     onClick: () -> Unit,
     onEditClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val feed = item.feed
-    val isFailing = feed.status == FeedStatus.FAILING
     val editLabel = stringResource(R.string.cd_edit_feed)
 
     SegmentedListItem(
@@ -335,33 +337,6 @@ private fun FeedDirectorySegmentRow(
                 feedDisplayTitle = feed.displayTitle,
                 size = 24.dp,
             )
-        },
-        supportingContent = if (isFailing) {
-            {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_error_outline),
-                        contentDescription = null,
-                        tint = colorScheme.error,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.subscriptions_feed_failing_status,
-                            feed.consecutiveFailures.coerceAtLeast(1),
-                        ),
-                        style = typography.bodySmall,
-                        color = colorScheme.error,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        } else {
-            null
         },
         trailingContent = {
             Row(

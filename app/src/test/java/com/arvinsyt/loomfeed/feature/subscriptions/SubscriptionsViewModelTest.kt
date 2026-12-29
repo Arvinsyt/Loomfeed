@@ -173,8 +173,49 @@ class SubscriptionsViewModelTest {
         // Verify Detached Article survived with Display Title snapshot while unstarred was deleted
         val remaining = local.snapshotArticles()
         assertEquals(1, remaining.size)
-        assertTrue(remaining.single().isDetached)
+        assertNull(remaining.single().feedId)
         assertEquals("我的设计精选", remaining.single().originFeedTitle)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun saveFeedEdits_usesSanitizedUnfiledSelectionWhenSelectedFolderWasDeletedConcurrently() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val clock = FakeClock(Instant.ofEpochMilli(30_000L))
+        val local = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(
+            clock = clock,
+            dispatcherProvider = TestDispatcherProvider(dispatcher),
+            feedLocalDataSource = local,
+        )
+        val repo = container.feedRepository
+        val folder = (repo.createFolder("临时分组") as FolderMutationResult.Success).folder
+        val feedId = local.insertFeed(
+            Feed(
+                canonicalUrl = "https://temp.example.com/rss.xml",
+                remoteTitle = "测试源",
+                folderId = folder.id,
+                createdAtEpochMillis = 30_000L,
+            ),
+        )
+
+        val viewModel = SubscriptionsViewModel(repo)
+        val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
+
+        viewModel.openEditFeedSheet(local.getFeedById(feedId)!!)
+        viewModel.onEditFeedCustomTitleChanged("改名后")
+        // Delete folder while Edit Feed sheet is open -> UI sanitizes selectedFolderId to null (Unfiled)
+        assertTrue(repo.deleteFolder(folder.id))
+        assertNull(viewModel.uiState.value.editFeedSheet?.selectedFolderId)
+
+        // Saving succeeds cleanly instead of failing with FolderNotFound
+        viewModel.saveFeedEdits()
+        assertNull(viewModel.uiState.value.editFeedSheet)
+        val updated = local.getFeedById(feedId)!!
+        assertEquals("改名后", updated.customTitle)
+        assertNull(updated.folderId)
 
         collector.cancel()
     }

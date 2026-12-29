@@ -8,7 +8,6 @@ import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.FolderMutationResult
-import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.core.model.UpdateFeedResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -90,23 +89,6 @@ sealed interface SubscriptionsSnackbarMessage {
         override val id: Long,
         val displayTitle: String,
     ) : SubscriptionsSnackbarMessage
-
-    @Immutable
-    data class FeedSyncRetriedSuccess(
-        override val id: Long,
-        val displayTitle: String,
-    ) : SubscriptionsSnackbarMessage
-
-    @Immutable
-    data class FeedSyncRetriedFailed(
-        override val id: Long,
-        val displayTitle: String,
-    ) : SubscriptionsSnackbarMessage
-
-    @Immutable
-    data class OfflineRetryBlocked(
-        override val id: Long,
-    ) : SubscriptionsSnackbarMessage
 }
 
 @Immutable
@@ -115,7 +97,6 @@ data class SubscriptionsUiState(
     val folders: List<Folder> = emptyList(),
     val folderSections: List<FolderDirectorySection> = emptyList(),
     val unfiledFeeds: List<FeedDirectoryItem> = emptyList(),
-    val inFlightFeedIds: Set<Long> = emptySet(),
     val folderEditorDialog: FolderEditorDialogState? = null,
     val deleteFolderDialog: DeleteFolderDialogState? = null,
     val editFeedSheet: EditFeedSheetState? = null,
@@ -143,8 +124,7 @@ class SubscriptionsViewModel(
         localState,
         feedRepository.observeFolders(),
         feedRepository.observeFeedsWithUnreadCounts(),
-        feedRepository.inFlightFeedIds,
-    ) { local, folders, feedsWithCounts, inFlightFeedIds ->
+    ) { local, folders, feedsWithCounts ->
         val feedsByFolderId = feedsWithCounts.groupBy { it.feed.folderId }
         val sections = folders.map { folder ->
             val folderFeeds = feedsByFolderId[folder.id].orEmpty()
@@ -171,7 +151,6 @@ class SubscriptionsViewModel(
             folders = folders,
             folderSections = sections,
             unfiledFeeds = unfiled,
-            inFlightFeedIds = inFlightFeedIds,
             folderEditorDialog = local.folderEditorDialog,
             deleteFolderDialog = local.deleteFolderDialog,
             editFeedSheet = editSheet,
@@ -364,12 +343,17 @@ class SubscriptionsViewModel(
     }
 
     fun saveFeedEdits() {
-        val sheet = localState.value.editFeedSheet ?: return
+        val sheet = uiState.value.editFeedSheet ?: localState.value.editFeedSheet ?: return
         if (sheet.isSubmitting) return
 
         viewModelScope.launch {
             localState.update { current ->
-                current.copy(editFeedSheet = current.editFeedSheet?.copy(isSubmitting = true))
+                current.copy(
+                    editFeedSheet = current.editFeedSheet?.copy(
+                        selectedFolderId = sheet.selectedFolderId,
+                        isSubmitting = true,
+                    ),
+                )
             }
             var result: UpdateFeedResult? = null
             try {
@@ -396,9 +380,18 @@ class SubscriptionsViewModel(
                         localState.update { it.copy(editFeedSheet = null) }
                     }
 
-                    UpdateFeedResult.FolderNotFound,
-                    null,
-                    -> {
+                    UpdateFeedResult.FolderNotFound -> {
+                        localState.update { current ->
+                            current.copy(
+                                editFeedSheet = current.editFeedSheet?.copy(
+                                    selectedFolderId = null,
+                                    isSubmitting = false,
+                                ),
+                            )
+                        }
+                    }
+
+                    null -> {
                         localState.update { current ->
                             current.copy(
                                 editFeedSheet = current.editFeedSheet?.copy(isSubmitting = false),
@@ -456,31 +449,6 @@ class SubscriptionsViewModel(
                         },
                     )
                 }
-            }
-        }
-    }
-
-    fun retrySyncFeed(feed: Feed) {
-        viewModelScope.launch {
-            val result = feedRepository.syncFeed(feed.id)
-            val message = when (result) {
-                is SyncSingleResult.Offline -> SubscriptionsSnackbarMessage.OfflineRetryBlocked(nextMessageId())
-                is SyncSingleResult.Updated,
-                is SyncSingleResult.NotModified,
-                -> SubscriptionsSnackbarMessage.FeedSyncRetriedSuccess(
-                    id = nextMessageId(),
-                    displayTitle = feed.displayTitle,
-                )
-
-                is SyncSingleResult.Failed -> SubscriptionsSnackbarMessage.FeedSyncRetriedFailed(
-                    id = nextMessageId(),
-                    displayTitle = feed.displayTitle,
-                )
-
-                is SyncSingleResult.NotFound -> null
-            }
-            if (message != null) {
-                localState.update { it.copy(pendingMessage = message) }
             }
         }
     }

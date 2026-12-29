@@ -85,7 +85,7 @@ fun FeedScreen(
         ) {
             val isSettledEmpty = articles.loadState.refresh is LoadState.NotLoading && articles.itemCount == 0
             if (isSettledEmpty) {
-                if (uiState.selectedFilter == FeedFilter.UNREAD) {
+                if (uiState.selectedFilter == FeedFilter.UNREAD && uiState.totalCount > 0) {
                     LoomfeedEmptyState(
                         title = stringResource(R.string.feed_empty_all_read_title),
                         subtitle = stringResource(R.string.feed_empty_all_read_subtitle),

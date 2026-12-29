@@ -140,6 +140,7 @@ class SubscriptionsAndStarredUiTest {
                             ),
                             articles = scopedPaging,
                             nowEpochMillis = nowMs,
+                            callbacks = FeedAppCallbacks(),
                             onNavigateBack = onNavigateBack,
                             onEditFeed = { target ->
                                 editFeedSheet = EditFeedSheetState(
@@ -148,22 +149,6 @@ class SubscriptionsAndStarredUiTest {
                                     selectedFolderId = target.folderId,
                                 )
                             },
-                            onSelectFilter = {},
-                            onManualSync = {},
-                            onArticleClick = {},
-                            onArticleLongPress = {},
-                            onSwipeToggleRead = {},
-                            onSwipeToggleStarred = {},
-                            onUndoMarkAsRead = { _, _ -> },
-                            onContextToggleRead = {},
-                            onContextToggleStarred = {},
-                            onDismissArticleContextMenu = {},
-                            onShareArticle = {},
-                            onOpenOriginalArticle = {},
-                            onOpenMarkAllAsRead = {},
-                            onConfirmMarkAllAsRead = {},
-                            onDismissMarkAllAsRead = {},
-                            onMessageShown = {},
                         )
                     },
                 )
@@ -253,7 +238,6 @@ class SubscriptionsAndStarredUiTest {
                     nowEpochMillis = nowMs,
                     callbacks = FeedAppCallbacks(),
                     starredUiState = StarredUiState(
-                        starredCount = starredList.size,
                         contextMenuArticle = contextMenuArticle,
                         pendingDetachedUnstarArticle = pendingDetached,
                     ),

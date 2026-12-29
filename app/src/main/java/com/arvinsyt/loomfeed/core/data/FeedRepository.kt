@@ -79,6 +79,8 @@ interface FeedRepository {
 
     suspend fun syncFeed(feedId: Long): SyncSingleResult
 
+    suspend fun syncScope(scope: ArticleListScope): SyncBatchResult
+
     suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean
 
     suspend fun setArticleStarredStatus(articleId: Long, isStarred: Boolean): Boolean
@@ -216,6 +218,34 @@ class DefaultFeedRepository(
     override suspend fun syncFolder(folderId: Long): SyncBatchResult = syncCoordinator.syncFolder(folderId)
 
     override suspend fun syncFeed(feedId: Long): SyncSingleResult = syncCoordinator.syncFeed(feedId)
+
+    override suspend fun syncScope(scope: ArticleListScope): SyncBatchResult = when (scope) {
+        ArticleListScope.All -> syncAllFeeds()
+        is ArticleListScope.Folder -> syncFolder(scope.folderId)
+        is ArticleListScope.Feed -> when (val single = syncFeed(scope.feedId)) {
+            is SyncSingleResult.Offline -> SyncBatchResult.Offline
+            is SyncSingleResult.Failed -> SyncBatchResult.Completed(
+                syncedFeedCount = 0,
+                failedFeedCount = 1,
+                insertedArticleCount = 0,
+            )
+            is SyncSingleResult.Updated -> SyncBatchResult.Completed(
+                syncedFeedCount = 1,
+                failedFeedCount = 0,
+                insertedArticleCount = single.insertedCount,
+            )
+            is SyncSingleResult.NotModified -> SyncBatchResult.Completed(
+                syncedFeedCount = 1,
+                failedFeedCount = 0,
+                insertedArticleCount = 0,
+            )
+            is SyncSingleResult.NotFound -> SyncBatchResult.Completed(
+                syncedFeedCount = 0,
+                failedFeedCount = 0,
+                insertedArticleCount = 0,
+            )
+        }
+    }
 
     override suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean =
         localDataSource.setArticleReadStatus(

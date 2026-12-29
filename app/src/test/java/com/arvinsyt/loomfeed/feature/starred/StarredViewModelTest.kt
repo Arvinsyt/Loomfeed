@@ -84,7 +84,6 @@ class StarredViewModelTest {
         val viewModel = StarredViewModel(repo)
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
 
-        assertEquals(2, viewModel.uiState.value.starredCount)
         val initialItems = viewModel.articles.asSnapshot()
         assertEquals(listOf("较新收藏的脱钩文章", "较早收藏的活跃文章"), initialItems.map { it.title })
         assertTrue(initialItems[0].isDetached)
@@ -96,18 +95,18 @@ class StarredViewModelTest {
         assertNull(viewModel.uiState.value.pendingDetachedUnstarArticle)
         val activeAfter = local.snapshotArticles().single { it.id == ids[0] }
         assertFalse(activeAfter.isStarred)
-        assertEquals(1, viewModel.uiState.value.starredCount)
+        assertEquals(1, viewModel.articles.asSnapshot().size)
 
         // 2. Detached Article unstar via swipe opens confirmation dialog without deleting yet
         val detachedItem = viewModel.articles.asSnapshot().single()
         viewModel.requestToggleStarred(detachedItem)
         assertEquals(detachedItem.id, viewModel.uiState.value.pendingDetachedUnstarArticle?.id)
-        assertEquals(1, viewModel.uiState.value.starredCount)
+        assertEquals(1, viewModel.articles.asSnapshot().size)
 
         // Dismissing keeps the Detached Article safe
         viewModel.dismissDetachedUnstarDialog()
         assertNull(viewModel.uiState.value.pendingDetachedUnstarArticle)
-        assertEquals(1, viewModel.uiState.value.starredCount)
+        assertEquals(1, viewModel.articles.asSnapshot().size)
 
         // 3. Long-press context menu unstar on Detached Article also opens confirmation dialog
         viewModel.onArticleLongPress(detachedItem)
@@ -118,7 +117,7 @@ class StarredViewModelTest {
         // Confirming permanently deletes the Detached Article
         viewModel.confirmUnstarDetachedArticle()
         assertNull(viewModel.uiState.value.pendingDetachedUnstarArticle)
-        assertEquals(0, viewModel.uiState.value.starredCount)
+        assertTrue(viewModel.articles.asSnapshot().isEmpty())
         assertTrue(local.snapshotArticles().none { it.id == ids[1] })
         assertTrue(viewModel.uiState.value.pendingMessage is StarredSnackbarMessage.DetachedArticleRemoved)
 

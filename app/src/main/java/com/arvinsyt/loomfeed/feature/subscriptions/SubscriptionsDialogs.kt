@@ -1,8 +1,6 @@
 package com.arvinsyt.loomfeed.feature.subscriptions
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,30 +17,24 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
-import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.ui.FolderPickerChips
 
@@ -148,11 +140,9 @@ fun DeleteFolderConfirmDialog(
 fun EditFeedModalBottomSheet(
     state: EditFeedSheetState,
     folders: List<Folder>,
-    isRetrying: Boolean,
     onCustomTitleChange: (String) -> Unit,
     onSelectFolder: (Long?) -> Unit,
     onSave: () -> Unit,
-    onRetrySync: () -> Unit,
     onRequestUnsubscribe: () -> Unit,
     onDismissUnsubscribeConfirm: () -> Unit,
     onConfirmUnsubscribe: () -> Unit,
@@ -228,57 +218,6 @@ fun EditFeedModalBottomSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            if (state.feed.status == FeedStatus.FAILING) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_error_outline),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.subscriptions_feed_failing_status,
-                                    state.feed.consecutiveFailures.coerceAtLeast(1),
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                        state.feed.lastErrorSummary?.takeIf { it.isNotBlank() }?.let { summary ->
-                            Text(
-                                text = summary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onRetrySync,
-                            enabled = !state.isSubmitting && !isRetrying,
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_refresh),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = stringResource(R.string.action_retry_sync))
-                        }
-                    }
-                }
-            }
 
             Spacer(modifier = Modifier.height(20.dp))
 

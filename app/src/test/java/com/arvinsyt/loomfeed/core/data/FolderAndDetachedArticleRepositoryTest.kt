@@ -192,7 +192,6 @@ class FolderAndDetachedArticleRepositoryTest {
         val afterUnsubscribe = local.snapshotArticles()
         assertEquals(1, afterUnsubscribe.size)
         val detached = afterUnsubscribe.single()
-        assertTrue(detached.isDetached)
         assertNull(detached.feedId)
         assertEquals("织物精选", detached.originFeedTitle)
         assertEquals(feed.canonicalUrl, detached.originCanonicalUrl)

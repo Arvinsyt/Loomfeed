@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import java.util.Locale
 
 @Composable
 fun FeedFaviconOrMonogram(
@@ -29,7 +30,13 @@ fun FeedFaviconOrMonogram(
 ) {
     var loadFailed by remember(faviconUrl) { mutableStateOf(false) }
     val monogram = remember(feedDisplayTitle) {
-        feedDisplayTitle.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "R"
+        val trimmed = feedDisplayTitle.trim()
+        if (trimmed.isEmpty()) {
+            "R"
+        } else {
+            val firstCodePoint = trimmed.codePointAt(0)
+            trimmed.substring(0, Character.charCount(firstCodePoint)).uppercase(Locale.ROOT)
+        }
     }
     val shape = RoundedCornerShape(if (size >= 24.dp) 6.dp else 4.dp)
 

@@ -49,9 +49,6 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
         folders.firstOrNull { it.id == folderId }
     }
 
-    override suspend fun getAllFolders(): List<Folder> =
-        foldersFlow.value.sortedWith(compareBy<Folder> { it.name.lowercase() }.thenBy { it.id })
-
     override suspend fun getFolderById(folderId: Long): Folder? =
         foldersFlow.value.firstOrNull { it.id == folderId }
 
@@ -354,58 +351,37 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
         scope: ArticleListScope,
         filter: FeedFilter,
         retainedReadArticleIds: StateFlow<Set<Long>>,
-    ): Flow<PagingData<ArticleListItem>> {
-        val pagingSourceFactory = InvalidatingPagingSourceFactory {
-            val snapshot = buildArticleListItems(scope, filter, retainedReadArticleIds.value)
-            InMemoryListPagingSource(snapshot)
-        }
-        return channelFlow {
-            val invalidator = launch {
-                combine(
-                    articlesFlow,
-                    feedsFlow,
-                    retainedReadArticleIds,
-                ) { _, _, _ -> Unit }
-                    .drop(1)
-                    .collect {
-                        pagingSourceFactory.invalidate()
-                    }
-            }
-            try {
-                Pager(
-                    config = PagingConfig(
-                        pageSize = 30,
-                        enablePlaceholders = false,
-                    ),
-                    pagingSourceFactory = pagingSourceFactory,
-                ).flow.collect { pagingData ->
-                    send(pagingData)
-                }
-            } finally {
-                invalidator.cancel()
-            }
-        }
-    }
+    ): Flow<PagingData<ArticleListItem>> = observePagedSnapshot(
+        invalidationTrigger = combine(articlesFlow, feedsFlow, retainedReadArticleIds) { _, _, _ -> Unit },
+        snapshotProvider = { buildArticleListItems(scope, filter, retainedReadArticleIds.value) },
+    )
 
-    override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> {
-        val pagingSourceFactory = InvalidatingPagingSourceFactory {
+    override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> = observePagedSnapshot(
+        invalidationTrigger = combine(articlesFlow, feedsFlow) { _, _ -> Unit },
+        snapshotProvider = {
             val feedsById = feedsFlow.value.associateBy { it.id }
-            val snapshot = articlesFlow.value
+            articlesFlow.value
                 .filter { it.isStarred }
                 .sortedWith(
                     compareByDescending<Article> { it.starredAtEpochMillis ?: Long.MIN_VALUE }
                         .thenByDescending { it.id },
                 )
                 .map { article -> article.toListItem(feedsById) }
-            InMemoryListPagingSource(snapshot)
+        },
+    )
+
+    private fun observePagedSnapshot(
+        invalidationTrigger: Flow<Unit>,
+        snapshotProvider: () -> List<ArticleListItem>,
+    ): Flow<PagingData<ArticleListItem>> {
+        val pagingSourceFactory = InvalidatingPagingSourceFactory {
+            InMemoryListPagingSource(snapshotProvider())
         }
         return channelFlow {
             val invalidator = launch {
-                combine(articlesFlow, feedsFlow) { _, _ -> Unit }
-                    .drop(1)
-                    .collect {
-                        pagingSourceFactory.invalidate()
-                    }
+                invalidationTrigger.drop(1).collect {
+                    pagingSourceFactory.invalidate()
+                }
             }
             try {
                 Pager(

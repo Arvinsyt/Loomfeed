@@ -48,8 +48,6 @@ interface FeedLocalDataSource {
 
     fun observeFolder(folderId: Long): Flow<Folder?>
 
-    suspend fun getAllFolders(): List<Folder>
-
     suspend fun getFolderById(folderId: Long): Folder?
 
     suspend fun getFolderByNormalizedName(normalizedName: String): Folder?

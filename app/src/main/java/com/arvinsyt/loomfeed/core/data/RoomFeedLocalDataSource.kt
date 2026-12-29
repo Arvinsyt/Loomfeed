@@ -54,9 +54,6 @@ class RoomFeedLocalDataSource(
     override fun observeFolder(folderId: Long): Flow<Folder?> =
         folderDao.observeById(folderId).map { it?.toDomain() }
 
-    override suspend fun getAllFolders(): List<Folder> =
-        folderDao.getAll().map { it.toDomain() }
-
     override suspend fun getFolderById(folderId: Long): Folder? =
         folderDao.getById(folderId)?.toDomain()
 
