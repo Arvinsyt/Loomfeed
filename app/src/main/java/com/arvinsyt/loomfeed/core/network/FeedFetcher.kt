@@ -61,6 +61,7 @@ interface FeedFetcher {
         url: String,
         etag: String? = null,
         lastModified: String? = null,
+        callTimeoutMillis: Long? = null,
     ): FeedFetchResult
 }
 
@@ -79,19 +80,27 @@ class OkHttpFeedFetcher(
         url: String,
         etag: String?,
         lastModified: String?,
+        callTimeoutMillis: Long?,
     ): FeedFetchResult = withContext(dispatcherProvider.io) {
         var currentUrl = UrlNormalizer.normalize(url)
             ?: return@withContext FeedFetchResult.NetworkError("Invalid URL: $url")
         var canonicalUrl = currentUrl
         var seenTemporaryRedirect = false
         var redirects = 0
+        val effectiveClient = if (callTimeoutMillis != null) {
+            client.newBuilder()
+                .callTimeout(callTimeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build()
+        } else {
+            client
+        }
 
         while (true) {
             val requestBuilder = Request.Builder()
                 .url(currentUrl)
                 .header(
                     "Accept",
-                    "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+                    "application/rss+xml, application/atom+xml, application/feed+json, application/json;q=0.9, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.7",
                 )
             if (!etag.isNullOrBlank()) {
                 requestBuilder.header("If-None-Match", etag)
@@ -101,7 +110,7 @@ class OkHttpFeedFetcher(
             }
 
             val response: Response = try {
-                client.newCall(requestBuilder.build()).execute()
+                effectiveClient.newCall(requestBuilder.build()).execute()
             } catch (ce: CancellationException) {
                 throw ce
             } catch (ioe: IOException) {

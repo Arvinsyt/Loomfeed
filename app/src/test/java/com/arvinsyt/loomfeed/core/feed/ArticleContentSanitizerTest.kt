@@ -93,4 +93,22 @@ class ArticleContentSanitizerTest {
         )
         assertNull(rejectedMediaFallsBack.coverImageUrl)
     }
+
+    @Test
+    fun sanitize_filtersFeedburnerAndTrackingPixelsFromCoverSelection() {
+        val html = """
+            <img src="https://feeds.feedburner.com/~ff/Blog?d=abc" width="200" height="200" />
+            <img src="https://sb.scorecardresearch.com/p?c1=2" width="200" height="200" />
+            <img src="https://example.com/track/1x1.png" />
+            <img src="https://example.com/media/article-photo.jpg" width="600" height="400" />
+        """.trimIndent()
+
+        val result = ArticleContentSanitizer.sanitize(
+            rawHtml = html,
+            rawSummary = null,
+            baseUrl = "https://example.com/",
+            mediaCoverUrl = "https://pixel.wp.com/b.gif?host=example.com",
+        )
+        assertEquals("https://example.com/media/article-photo.jpg", result.coverImageUrl)
+    }
 }

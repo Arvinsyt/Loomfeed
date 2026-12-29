@@ -78,4 +78,29 @@ class UrlNormalizerTest {
             UrlNormalizer.resolveUrl("https://example.com/blog/feed.xml", "javascript:void(0)"),
         )
     }
+
+    @Test
+    fun schemeAndOriginHelpers_detectBareDomainSupportHttpFallbackAndBuildOriginFavicon() {
+        assertEquals(false, UrlNormalizer.hasExplicitScheme("example.com/blog"))
+        assertEquals(false, UrlNormalizer.hasExplicitScheme("localhost:8080/feed"))
+        assertEquals(true, UrlNormalizer.hasExplicitScheme("https://example.com"))
+        assertEquals(true, UrlNormalizer.hasExplicitScheme("http://example.com"))
+
+        assertEquals(
+            "http://example.com/blog",
+            UrlNormalizer.normalizeWithDefaultScheme("Example.COM/blog#top", "http"),
+        )
+        assertEquals(
+            "https://example.com/blog",
+            UrlNormalizer.normalizeWithDefaultScheme("https://example.com/blog", "http"),
+        )
+        assertEquals(
+            "https://example.com/favicon.ico",
+            UrlNormalizer.originFaviconUrl("https://example.com:443/blog/post-1"),
+        )
+        assertEquals(
+            "http://localhost:8080/favicon.ico",
+            UrlNormalizer.originFaviconUrl("http://localhost:8080/rss.xml"),
+        )
+    }
 }

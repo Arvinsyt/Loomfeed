@@ -5,6 +5,7 @@ import com.arvinsyt.loomfeed.core.feed.ArticleFingerprint
 import com.arvinsyt.loomfeed.core.feed.FeedParseResult
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.ParsedArticle
+import com.arvinsyt.loomfeed.core.feed.ParsedFeed
 import com.arvinsyt.loomfeed.core.feed.UrlNormalizer
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.Clock
@@ -30,13 +31,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.net.URI
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 class SyncCoordinator(
     private val localDataSource: FeedLocalDataSource,
@@ -46,19 +42,24 @@ class SyncCoordinator(
     private val clock: Clock,
     private val dispatcherProvider: DispatcherProvider,
     maxConcurrentRequests: Int = DEFAULT_MAX_CONCURRENT_REQUESTS,
-    private val maxConcurrentPerHost: Int = DEFAULT_MAX_CONCURRENT_PER_HOST,
+    maxConcurrentPerHost: Int = DEFAULT_MAX_CONCURRENT_PER_HOST,
+    private val concurrencyLimiter: RequestConcurrencyLimiter = RequestConcurrencyLimiter(
+        maxConcurrentRequests = maxConcurrentRequests,
+        maxConcurrentPerHost = maxConcurrentPerHost,
+    ),
 ) {
 
     private val syncScope = CoroutineScope(SupervisorJob() + dispatcherProvider.io)
-    private val globalSemaphore = Semaphore(maxConcurrentRequests)
-    private val hostSemaphores = ConcurrentHashMap<String, Semaphore>()
 
     private val inFlightMutex = Mutex()
     private val inFlightJobs = mutableMapOf<Long, Deferred<SyncSingleResult>>()
     private val _inFlightFeedIds = MutableStateFlow<Set<Long>>(emptySet())
     val inFlightFeedIds: StateFlow<Set<Long>> = _inFlightFeedIds.asStateFlow()
 
-    suspend fun subscribeFeed(rawUrl: String): SubscribeResult {
+    suspend fun subscribeFeed(
+        rawUrl: String,
+        preferredFaviconUrl: String? = null,
+    ): SubscribeResult {
         val normalizedInput = UrlNormalizer.normalizeUserInput(rawUrl)
             ?: return SubscribeResult.Failure(FeedErrorCode.INVALID_URL)
 
@@ -112,23 +113,41 @@ class SyncCoordinator(
             }
         }
 
+        return subscribePreflightedFeed(
+            canonicalUrl = finalCanonicalUrl,
+            parsedFeed = parsedFeed,
+            preferredFaviconUrl = preferredFaviconUrl,
+            etag = success.etag,
+            lastModified = success.lastModified,
+        )
+    }
+
+    internal suspend fun subscribePreflightedFeed(
+        canonicalUrl: String,
+        parsedFeed: ParsedFeed,
+        preferredFaviconUrl: String?,
+        etag: String?,
+        lastModified: String?,
+    ): SubscribeResult {
+        val normalizedUrl = UrlNormalizer.normalize(canonicalUrl)
+            ?: return SubscribeResult.Failure(FeedErrorCode.INVALID_URL)
         val now = clock.now().toEpochMilli()
         val preparedCandidates = withContext(dispatcherProvider.default) {
-            prepareUniqueBatch(parsedFeed.articles, fallbackBaseUrl = finalCanonicalUrl)
+            prepareUniqueBatch(parsedFeed.articles, fallbackBaseUrl = normalizedUrl)
         }
 
         return localDataSource.inTransaction {
-            localDataSource.getFeedByCanonicalUrl(finalCanonicalUrl)?.let { existing ->
+            localDataSource.getFeedByCanonicalUrl(normalizedUrl)?.let { existing ->
                 return@inTransaction SubscribeResult.AlreadySubscribed(existing)
             }
 
             val newFeed = Feed(
-                canonicalUrl = finalCanonicalUrl,
+                canonicalUrl = normalizedUrl,
                 siteUrl = parsedFeed.siteUrl,
                 remoteTitle = parsedFeed.title,
-                faviconUrl = parsedFeed.iconUrl,
-                etag = success.etag,
-                lastModified = success.lastModified,
+                faviconUrl = preferredFaviconUrl ?: parsedFeed.iconUrl,
+                etag = etag,
+                lastModified = lastModified,
                 status = FeedStatus.HEALTHY,
                 consecutiveFailures = 0,
                 lastSyncedAtEpochMillis = now,
@@ -499,15 +518,8 @@ class SyncCoordinator(
         )
     }
 
-    private suspend fun <T> withConcurrencyPermit(url: String, block: suspend () -> T): T {
-        val hostKey = runCatching { URI(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
-        val hostSemaphore = hostSemaphores.computeIfAbsent(hostKey) { Semaphore(maxConcurrentPerHost) }
-        return globalSemaphore.withPermit {
-            hostSemaphore.withPermit {
-                block()
-            }
-        }
-    }
+    private suspend fun <T> withConcurrencyPermit(url: String, block: suspend () -> T): T =
+        concurrencyLimiter.withPermit(url, block)
 
     private fun prepareUniqueBatch(
         articles: List<ParsedArticle>,

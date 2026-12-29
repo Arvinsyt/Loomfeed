@@ -8,6 +8,7 @@ enum class FeedErrorCode {
     RESPONSE_TOO_LARGE,
     PARSE_ERROR,
     REDIRECT_COLLISION,
+    NO_FEEDS_FOUND,
 }
 
 sealed interface SubscribeResult {

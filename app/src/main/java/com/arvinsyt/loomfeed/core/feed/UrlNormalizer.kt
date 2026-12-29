@@ -34,15 +34,30 @@ object UrlNormalizer {
         return "$scheme://$userInfo$host$portSuffix$path$query"
     }
 
-    fun normalizeUserInput(rawInput: String): String? {
+    fun hasExplicitScheme(rawInput: String): Boolean =
+        EXPLICIT_SCHEME_REGEX.containsMatchIn(rawInput.trim())
+
+    fun normalizeWithDefaultScheme(rawInput: String, defaultScheme: String): String? {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return null
-        val candidate = if (EXPLICIT_SCHEME_REGEX.containsMatchIn(trimmed)) {
+        val candidate = if (hasExplicitScheme(trimmed)) {
             trimmed
         } else {
-            "https://$trimmed"
+            "$defaultScheme://$trimmed"
         }
         return normalize(candidate)
+    }
+
+    fun normalizeUserInput(rawInput: String): String? =
+        normalizeWithDefaultScheme(rawInput, "https")
+
+    fun originFaviconUrl(rawUrl: String): String? {
+        val normalized = normalize(rawUrl) ?: return null
+        val uri = runCatching { URI(normalized) }.getOrNull() ?: return null
+        val scheme = uri.scheme ?: return null
+        val host = uri.host ?: return null
+        val portSuffix = if (uri.port != -1) ":${uri.port}" else ""
+        return "$scheme://$host$portSuffix/favicon.ico"
     }
 
     fun resolveUrl(baseUrl: String?, candidate: String?): String? {

@@ -27,11 +27,17 @@
 
     <!-- Add Feed sheet -->
     <string name="add_feed_sheet_title">添加订阅源</string>
-    <string name="add_feed_sheet_subtitle">输入 RSS 2.0 或 Atom 1.0 订阅地址，立即拉取并离线保存</string>
-    <string name="add_feed_url_label">订阅地址</string>
-    <string name="add_feed_url_placeholder">https://example.com/feed.xml</string>
+    <string name="add_feed_sheet_subtitle">输入网站域名或 RSS、Atom、JSON Feed 地址，自动发现可订阅源</string>
+    <string name="add_feed_url_label">网站或订阅地址</string>
+    <string name="add_feed_url_placeholder">example.com 或 https://example.com/feed.xml</string>
+    <string name="action_discover_feeds">查找订阅源</string>
+    <string name="action_discovering_feeds">正在探测订阅源…</string>
+    <string name="add_feed_candidates_heading">发现 %1$d 个订阅源</string>
     <string name="action_subscribe">订阅</string>
-    <string name="action_subscribing">正在拉取…</string>
+    <string name="action_subscribe_selected">订阅所选 (%1$d)</string>
+    <string name="action_subscribing">正在订阅…</string>
+    <string name="label_already_subscribed">已订阅</string>
+    <string name="label_comment_feed">评论源</string>
 
     <!-- Error & Snackbar messages -->
     <string name="error_invalid_url">请输入有效的 HTTP 或 HTTPS 订阅地址</string>
@@ -39,11 +45,14 @@
     <string name="error_http_failed">远端返回错误（%1$s）</string>
     <string name="error_network_failed">网络连接失败，请稍后重试</string>
     <string name="error_response_too_large">订阅内容超过 5 MB 上限，无法解析</string>
-    <string name="error_parse_failed">未能解析为有效的 RSS 2.0 或 Atom 1.0 订阅源</string>
+    <string name="error_parse_failed">未能解析为有效的 RSS、Atom 或 JSON Feed 订阅源</string>
     <string name="error_redirect_collision">该订阅源永久重定向到了已订阅的地址</string>
+    <string name="error_no_feeds_found">未在该地址发现可订阅的 RSS、Atom 或 JSON Feed</string>
     <string name="snackbar_offline_sync">当前处于离线状态，无法同步</string>
     <string name="snackbar_sync_partial_failure">同步完成，有 %1$d 个订阅源失败</string>
     <string name="snackbar_feed_subscribed">已订阅「%1$s」，拉取 %2$d 篇文章</string>
+    <string name="snackbar_feeds_subscribed_batch">已订阅 %1$d 个源，共拉取 %2$d 篇文章</string>
+    <string name="snackbar_feeds_subscribed_batch_partial">已订阅 %1$d 个源（拉取 %2$d 篇），另有 %3$d 个失败</string>
     <string name="snackbar_feed_already_subscribed">已订阅过「%1$s」</string>
 
     <!-- Relative time -->

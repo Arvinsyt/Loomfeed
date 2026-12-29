@@ -5,8 +5,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.arvinsyt.loomfeed.BuildConfig
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
+import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.RoomFeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
@@ -18,9 +20,11 @@ import com.arvinsyt.loomfeed.core.model.DefaultDispatcherProvider
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.model.SystemClock
 import com.arvinsyt.loomfeed.core.network.ConnectivityNetworkMonitor
+import com.arvinsyt.loomfeed.core.network.DiscoveryFetcher
 import com.arvinsyt.loomfeed.core.network.FeedFetcher
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
+import com.arvinsyt.loomfeed.core.network.OkHttpDiscoveryFetcher
 import com.arvinsyt.loomfeed.core.network.OkHttpFeedFetcher
 import okhttp3.OkHttpClient
 
@@ -67,8 +71,19 @@ class DefaultAppContainer(
         LoomfeedDatabase.create(appContext, dispatcherProvider)
     }
 
+    private val concurrencyLimiter: RequestConcurrencyLimiter by lazy {
+        RequestConcurrencyLimiter()
+    }
+
     private val feedFetcher: FeedFetcher by lazy {
         OkHttpFeedFetcher(
+            httpClient = httpClient,
+            dispatcherProvider = dispatcherProvider,
+        )
+    }
+
+    private val discoveryFetcher: DiscoveryFetcher by lazy {
+        OkHttpDiscoveryFetcher(
             httpClient = httpClient,
             dispatcherProvider = dispatcherProvider,
         )
@@ -90,6 +105,19 @@ class DefaultAppContainer(
             networkMonitor = networkMonitor,
             clock = clock,
             dispatcherProvider = dispatcherProvider,
+            concurrencyLimiter = concurrencyLimiter,
+        )
+    }
+
+    val feedDiscoveryCoordinator: FeedDiscoveryCoordinator by lazy {
+        FeedDiscoveryCoordinator(
+            localDataSource = feedLocalDataSource,
+            discoveryFetcher = discoveryFetcher,
+            feedParser = feedParser,
+            syncCoordinator = syncCoordinator,
+            networkMonitor = networkMonitor,
+            dispatcherProvider = dispatcherProvider,
+            concurrencyLimiter = concurrencyLimiter,
         )
     }
 
@@ -97,6 +125,7 @@ class DefaultAppContainer(
         DefaultFeedRepository(
             localDataSource = feedLocalDataSource,
             syncCoordinator = syncCoordinator,
+            discoveryCoordinator = feedDiscoveryCoordinator,
         )
     }
 }

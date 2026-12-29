@@ -15,7 +15,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.ui.AddFeedCandidateItem
+import com.arvinsyt.loomfeed.core.ui.AddFeedSheetState
 import com.arvinsyt.loomfeed.feature.feed.FeedUiState
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Rule
@@ -85,7 +88,9 @@ class FeedScreenUiTest {
                     onOpenAddFeedSheet = {},
                     onDismissAddFeedSheet = {},
                     onAddFeedUrlChanged = {},
-                    onSubmitAddFeed = {},
+                    onDiscoverFeeds = {},
+                    onToggleDiscoveredCandidate = {},
+                    onSubscribeSelectedFeeds = {},
                     onImportOpmlClick = {},
                     onArticleClick = {},
                     onMessageShown = {},
@@ -104,5 +109,99 @@ class FeedScreenUiTest {
         // Switch to All filter and verify read article appears
         composeRule.onNodeWithText(allLabel).performClick()
         composeRule.onNodeWithText("已读历史文章标题").assertIsDisplayed()
+    }
+
+    @Test
+    fun addFeedSheet_displaysDiscoveredCandidatesBadgesAndMultiSelectSubscribeCount() {
+        val context = composeRule.activity
+        var subscribeClicked = false
+
+        composeRule.setContent {
+            LoomfeedTheme(useDynamicColor = false) {
+                var sheetState by remember {
+                    mutableStateOf(
+                        AddFeedSheetState(
+                            isOpen = true,
+                            urlInput = "example.com",
+                            discoveredCandidates = listOf(
+                                AddFeedCandidateItem(
+                                    candidate = DiscoveredFeedCandidate(
+                                        canonicalUrl = "https://example.com/rss.xml",
+                                        title = "主站 RSS",
+                                        isAlreadySubscribed = false,
+                                        isPreselected = true,
+                                    ),
+                                    isSelected = true,
+                                ),
+                                AddFeedCandidateItem(
+                                    candidate = DiscoveredFeedCandidate(
+                                        canonicalUrl = "https://example.com/feed.json",
+                                        title = "快讯 JSON",
+                                        isAlreadySubscribed = false,
+                                        isPreselected = false,
+                                    ),
+                                    isSelected = false,
+                                ),
+                                AddFeedCandidateItem(
+                                    candidate = DiscoveredFeedCandidate(
+                                        canonicalUrl = "https://example.com/existing.xml",
+                                        title = "已有源",
+                                        isAlreadySubscribed = true,
+                                    ),
+                                    isSelected = false,
+                                ),
+                                AddFeedCandidateItem(
+                                    candidate = DiscoveredFeedCandidate(
+                                        canonicalUrl = "https://example.com/comments/feed/",
+                                        title = "站点评论",
+                                        isCommentFeed = true,
+                                    ),
+                                    isSelected = false,
+                                ),
+                            ),
+                        ),
+                    )
+                }
+                val emptyPaging = remember {
+                    flowOf(PagingData.empty<ArticleListItem>())
+                }.collectAsLazyPagingItems()
+
+                LoomfeedAppContent(
+                    feedUiState = FeedUiState(addFeedSheet = sheetState),
+                    feedArticles = emptyPaging,
+                    nowEpochMillis = 1_767_000_000_000L,
+                    onSelectFilter = {},
+                    onManualSync = {},
+                    onOpenAddFeedSheet = {},
+                    onDismissAddFeedSheet = {},
+                    onAddFeedUrlChanged = {},
+                    onDiscoverFeeds = {},
+                    onToggleDiscoveredCandidate = { targetUrl ->
+                        sheetState = sheetState.copy(
+                            discoveredCandidates = sheetState.discoveredCandidates.map { item ->
+                                if (item.candidate.canonicalUrl == targetUrl && !item.candidate.isAlreadySubscribed) {
+                                    item.copy(isSelected = !item.isSelected)
+                                } else {
+                                    item
+                                }
+                            },
+                        )
+                    },
+                    onSubscribeSelectedFeeds = { subscribeClicked = true },
+                    onImportOpmlClick = {},
+                    onArticleClick = {},
+                    onMessageShown = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("主站 RSS").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.label_already_subscribed)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.label_comment_feed)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.action_subscribe_selected, 1)).assertIsDisplayed()
+
+        composeRule.onNodeWithText("快讯 JSON").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.action_subscribe_selected, 2)).performClick()
+        org.junit.Assert.assertTrue(subscribeClicked)
     }
 }

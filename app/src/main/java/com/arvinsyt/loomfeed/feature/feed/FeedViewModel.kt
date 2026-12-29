@@ -8,10 +8,12 @@ import androidx.paging.cachedIn
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.Clock
+import com.arvinsyt.loomfeed.core.model.FeedDiscoveryResult
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
-import com.arvinsyt.loomfeed.core.model.SubscribeResult
+import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
+import com.arvinsyt.loomfeed.core.ui.AddFeedCandidateItem
 import com.arvinsyt.loomfeed.core.ui.AddFeedSheetState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -47,6 +49,14 @@ sealed interface FeedSnackbarMessage {
         override val id: Long,
         val feedTitle: String,
         val insertedCount: Int,
+    ) : FeedSnackbarMessage
+
+    @Immutable
+    data class FeedsSubscribedBatch(
+        override val id: Long,
+        val subscribedCount: Int,
+        val insertedCount: Int,
+        val failedCount: Int,
     ) : FeedSnackbarMessage
 
     @Immutable
@@ -174,7 +184,7 @@ class FeedViewModel(
     }
 
     fun dismissAddFeedSheet() {
-        if (localState.value.addFeedSheet.isSubmitting) return
+        if (localState.value.addFeedSheet.isBusy) return
         localState.update {
             it.copy(
                 addFeedSheet = it.addFeedSheet.copy(
@@ -191,6 +201,7 @@ class FeedViewModel(
             it.copy(
                 addFeedSheet = it.addFeedSheet.copy(
                     urlInput = value,
+                    discoveredCandidates = emptyList(),
                     errorCode = null,
                     errorDetail = null,
                 ),
@@ -198,9 +209,9 @@ class FeedViewModel(
         }
     }
 
-    fun submitAddFeed() {
+    fun discoverFeeds() {
         val sheet = localState.value.addFeedSheet
-        if (sheet.isSubmitting) return
+        if (sheet.isBusy) return
 
         val rawUrl = sheet.urlInput.trim()
         if (rawUrl.isEmpty()) {
@@ -219,48 +230,43 @@ class FeedViewModel(
             localState.update {
                 it.copy(
                     addFeedSheet = it.addFeedSheet.copy(
-                        isSubmitting = true,
+                        isDiscovering = true,
+                        discoveredCandidates = emptyList(),
                         errorCode = null,
                         errorDetail = null,
                     ),
                 )
             }
 
-            var completedResult: SubscribeResult? = null
+            var discoveryResult: FeedDiscoveryResult? = null
             try {
-                completedResult = feedRepository.subscribeFeed(rawUrl)
+                discoveryResult = feedRepository.discoverFeeds(rawUrl)
             } finally {
-                when (val result = completedResult) {
-                    is SubscribeResult.Subscribed -> {
-                        localState.update {
-                            it.copy(
-                                addFeedSheet = AddFeedSheetState(),
-                                pendingMessage = FeedSnackbarMessage.FeedSubscribed(
-                                    id = nextMessageId(),
-                                    feedTitle = result.feed.displayTitle,
-                                    insertedCount = result.insertedArticleCount,
-                                ),
-                            )
-                        }
-                    }
-
-                    is SubscribeResult.AlreadySubscribed -> {
-                        localState.update {
-                            it.copy(
-                                addFeedSheet = AddFeedSheetState(),
-                                pendingMessage = FeedSnackbarMessage.FeedAlreadySubscribed(
-                                    id = nextMessageId(),
-                                    feedTitle = result.existingFeed.displayTitle,
-                                ),
-                            )
-                        }
-                    }
-
-                    is SubscribeResult.Failure -> {
+                when (val result = discoveryResult) {
+                    is FeedDiscoveryResult.Discovered -> {
                         localState.update {
                             it.copy(
                                 addFeedSheet = it.addFeedSheet.copy(
-                                    isSubmitting = false,
+                                    isDiscovering = false,
+                                    discoveredCandidates = result.candidates.map { candidate ->
+                                        AddFeedCandidateItem(
+                                            candidate = candidate,
+                                            isSelected = candidate.isPreselected && !candidate.isAlreadySubscribed,
+                                        )
+                                    },
+                                    errorCode = null,
+                                    errorDetail = null,
+                                ),
+                            )
+                        }
+                    }
+
+                    is FeedDiscoveryResult.Failure -> {
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = it.addFeedSheet.copy(
+                                    isDiscovering = false,
+                                    discoveredCandidates = emptyList(),
                                     errorCode = result.code,
                                     errorDetail = result.detail,
                                 ),
@@ -271,7 +277,116 @@ class FeedViewModel(
                     null -> {
                         localState.update {
                             it.copy(
-                                addFeedSheet = it.addFeedSheet.copy(isSubmitting = false),
+                                addFeedSheet = it.addFeedSheet.copy(isDiscovering = false),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleDiscoveredCandidate(canonicalUrl: String) {
+        val sheet = localState.value.addFeedSheet
+        if (sheet.isBusy) return
+        localState.update { current ->
+            val updated = current.addFeedSheet.discoveredCandidates.map { item ->
+                if (item.candidate.canonicalUrl == canonicalUrl && !item.candidate.isAlreadySubscribed) {
+                    item.copy(isSelected = !item.isSelected)
+                } else {
+                    item
+                }
+            }
+            current.copy(
+                addFeedSheet = current.addFeedSheet.copy(
+                    discoveredCandidates = updated,
+                    errorCode = null,
+                    errorDetail = null,
+                ),
+            )
+        }
+    }
+
+    fun subscribeSelectedFeeds() {
+        val sheet = localState.value.addFeedSheet
+        if (sheet.isBusy) return
+        val selected = sheet.discoveredCandidates
+            .filter { it.isSelected && !it.candidate.isAlreadySubscribed }
+            .map { it.candidate }
+        if (selected.isEmpty()) return
+
+        viewModelScope.launch {
+            localState.update {
+                it.copy(
+                    addFeedSheet = it.addFeedSheet.copy(
+                        isSubmitting = true,
+                        errorCode = null,
+                        errorDetail = null,
+                    ),
+                )
+            }
+
+            var batchResult: SubscribeBatchResult? = null
+            try {
+                batchResult = feedRepository.subscribeDiscoveredFeeds(selected)
+            } finally {
+                val result = batchResult
+                when {
+                    result == null -> {
+                        localState.update {
+                            it.copy(addFeedSheet = it.addFeedSheet.copy(isSubmitting = false))
+                        }
+                    }
+
+                    result.subscribed.size == 1 && result.failures.isEmpty() -> {
+                        val single = result.subscribed.single()
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = AddFeedSheetState(),
+                                pendingMessage = FeedSnackbarMessage.FeedSubscribed(
+                                    id = nextMessageId(),
+                                    feedTitle = single.feed.displayTitle,
+                                    insertedCount = single.insertedArticleCount,
+                                ),
+                            )
+                        }
+                    }
+
+                    result.subscribed.isNotEmpty() -> {
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = AddFeedSheetState(),
+                                pendingMessage = FeedSnackbarMessage.FeedsSubscribedBatch(
+                                    id = nextMessageId(),
+                                    subscribedCount = result.subscribed.size,
+                                    insertedCount = result.totalInsertedArticleCount,
+                                    failedCount = result.failures.size,
+                                ),
+                            )
+                        }
+                    }
+
+                    result.alreadySubscribed.isNotEmpty() && result.failures.isEmpty() -> {
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = AddFeedSheetState(),
+                                pendingMessage = FeedSnackbarMessage.FeedAlreadySubscribed(
+                                    id = nextMessageId(),
+                                    feedTitle = result.alreadySubscribed.first().existingFeed.displayTitle,
+                                ),
+                            )
+                        }
+                    }
+
+                    else -> {
+                        val firstFailure = result.failures.firstOrNull()
+                        localState.update {
+                            it.copy(
+                                addFeedSheet = it.addFeedSheet.copy(
+                                    isSubmitting = false,
+                                    errorCode = firstFailure?.code ?: FeedErrorCode.NETWORK_ERROR,
+                                    errorDetail = firstFailure?.detail,
+                                ),
                             )
                         }
                     }

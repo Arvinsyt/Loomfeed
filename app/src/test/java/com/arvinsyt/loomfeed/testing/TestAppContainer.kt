@@ -4,8 +4,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
+import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
@@ -13,6 +15,7 @@ import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
+import com.arvinsyt.loomfeed.core.network.OkHttpDiscoveryFetcher
 import com.arvinsyt.loomfeed.core.network.OkHttpFeedFetcher
 import com.arvinsyt.loomfeed.di.AppContainer
 import kotlinx.coroutines.CoroutineScope
@@ -43,14 +46,35 @@ class TestAppContainer(
         )
     }
 
+    private val concurrencyLimiter: RequestConcurrencyLimiter by lazy {
+        RequestConcurrencyLimiter()
+    }
+
+    private val feedParser: FeedParser by lazy {
+        FeedParser(xmlPullParserFactory)
+    }
+
     val syncCoordinator: SyncCoordinator by lazy {
         SyncCoordinator(
             localDataSource = feedLocalDataSource,
             feedFetcher = OkHttpFeedFetcher(httpClient, dispatcherProvider),
-            feedParser = FeedParser(xmlPullParserFactory),
+            feedParser = feedParser,
             networkMonitor = networkMonitor,
             clock = clock,
             dispatcherProvider = dispatcherProvider,
+            concurrencyLimiter = concurrencyLimiter,
+        )
+    }
+
+    val feedDiscoveryCoordinator: FeedDiscoveryCoordinator by lazy {
+        FeedDiscoveryCoordinator(
+            localDataSource = feedLocalDataSource,
+            discoveryFetcher = OkHttpDiscoveryFetcher(httpClient, dispatcherProvider),
+            feedParser = feedParser,
+            syncCoordinator = syncCoordinator,
+            networkMonitor = networkMonitor,
+            dispatcherProvider = dispatcherProvider,
+            concurrencyLimiter = concurrencyLimiter,
         )
     }
 
@@ -58,6 +82,7 @@ class TestAppContainer(
         DefaultFeedRepository(
             localDataSource = feedLocalDataSource,
             syncCoordinator = syncCoordinator,
+            discoveryCoordinator = feedDiscoveryCoordinator,
         )
     }
 }

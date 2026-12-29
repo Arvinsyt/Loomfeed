@@ -24,8 +24,11 @@ object ArticleContentSanitizer {
     private val TRACKING_HOST_KEYWORDS = listOf(
         "doubleclick.net",
         "feedburner.com/~r/",
+        "feeds.feedburner.com",
+        "feedproxy.google.com",
         "pixel.wp.com",
         "stats.wordpress.com",
+        "sb.scorecardresearch.com",
         "analytics.",
     )
 
@@ -116,7 +119,13 @@ object ArticleContentSanitizer {
         if (TRACKING_HOST_KEYWORDS.any { lower.contains(it) }) return false
         val path = runCatching { URI(url).path?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
         if (path.endsWith(".svg") || path.endsWith(".svgz")) return false
-        if (path.endsWith("/spacer.gif") || path.endsWith("/pixel.gif") || path.endsWith("/1x1.gif")) {
+        if (path.endsWith("/spacer.gif") ||
+            path.endsWith("/pixel.gif") ||
+            path.endsWith("/pixel.png") ||
+            path.endsWith("/1x1.gif") ||
+            path.endsWith("/1x1.png") ||
+            path.endsWith("/beacon.gif")
+        ) {
             return false
         }
         return true

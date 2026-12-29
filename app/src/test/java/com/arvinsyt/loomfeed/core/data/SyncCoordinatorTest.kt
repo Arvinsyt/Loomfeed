@@ -29,6 +29,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.net.InetAddress
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -376,6 +377,150 @@ class SyncCoordinatorTest {
         val resultB = callerB.await()
         assertTrue("Caller B should still succeed when Caller A cancels, got $resultB", resultB is SyncSingleResult.Updated)
         assertEquals(2, requestCounter.get())
+    }
+
+    @Test
+    fun syncFeed_preservesCacheHeadersOnParseFailureAndMigratesCanonicalUrlOn308() = runTest {
+        val local = InMemoryFeedLocalDataSource()
+        val coordinator = createCoordinator(
+            local = local,
+            clock = FakeClock(Instant.parse("2026-12-29T04:00:00Z")),
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            dispatcherProvider = TestDispatcherProvider(StandardTestDispatcher(testScheduler)),
+        )
+
+        val initialUrl = server.url("/v1/feed.xml").toString()
+        val migratedUrl = server.url("/v2/feed.xml").toString()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("ETag", "\"etag-good\"")
+                .addHeader("Last-Modified", "Mon, 28 Dec 2026 08:00:00 GMT")
+                .setBody("<rss version=\"2.0\"><channel><title>缓存头源</title></channel></rss>"),
+        )
+        val subscribed = coordinator.subscribeFeed(initialUrl) as SubscribeResult.Subscribed
+        assertEquals("\"etag-good\"", subscribed.feed.etag)
+        assertEquals("Mon, 28 Dec 2026 08:00:00 GMT", subscribed.feed.lastModified)
+
+        // 200 OK with new headers + non-feed HTML body -> parse fails; old ETag/Last-Modified/URL MUST be preserved
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("ETag", "\"etag-broken\"")
+                .addHeader("Last-Modified", "Tue, 29 Dec 2026 08:00:00 GMT")
+                .setBody("<html><body>Temporary error page</body></html>"),
+        )
+        val parseFailed = coordinator.syncFeed(subscribed.feed.id)
+        assertTrue(parseFailed is SyncSingleResult.Failed)
+        assertEquals(FeedErrorCode.PARSE_ERROR, (parseFailed as SyncSingleResult.Failed).code)
+
+        val feedAfterParseFail = local.getFeedById(subscribed.feed.id)!!
+        assertEquals("\"etag-good\"", feedAfterParseFail.etag)
+        assertEquals("Mon, 28 Dec 2026 08:00:00 GMT", feedAfterParseFail.lastModified)
+        assertEquals(initialUrl, feedAfterParseFail.canonicalUrl)
+
+        // Next sync returns 308 -> 200 valid feed -> migrates canonicalUrl & persists new cache headers
+        server.enqueue(MockResponse().setResponseCode(308).addHeader("Location", "/v2/feed.xml"))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("ETag", "\"etag-v2\"")
+                .addHeader("Last-Modified", "Tue, 29 Dec 2026 09:00:00 GMT")
+                .setBody("<rss version=\"2.0\"><channel><title>缓存头源 v2</title></channel></rss>"),
+        )
+        val migrated = coordinator.syncFeed(subscribed.feed.id)
+        assertTrue("Expected Updated after 308 migration, got $migrated", migrated is SyncSingleResult.Updated)
+
+        val feedAfterMigration = local.getFeedById(subscribed.feed.id)!!
+        assertEquals(migratedUrl, feedAfterMigration.canonicalUrl)
+        assertEquals("\"etag-v2\"", feedAfterMigration.etag)
+        assertEquals("Tue, 29 Dec 2026 09:00:00 GMT", feedAfterMigration.lastModified)
+        assertEquals(FeedStatus.HEALTHY, feedAfterMigration.status)
+
+        // Verify both If-None-Match and If-Modified-Since were sent on the 2nd request
+        server.takeRequest() // initial subscribe
+        val secondReq = server.takeRequest()
+        assertEquals("\"etag-good\"", secondReq.getHeader("If-None-Match"))
+        assertEquals("Mon, 28 Dec 2026 08:00:00 GMT", secondReq.getHeader("If-Modified-Since"))
+    }
+
+    @Test
+    fun syncAllFeeds_enforcesGlobalMax6AndPerHostMax2ConcurrencyGuardrails() = runTest {
+        val currentGlobal = AtomicInteger(0)
+        val maxObservedGlobal = AtomicInteger(0)
+        val currentPerHost = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+        val maxPerHost = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val host = request.getHeader("Host")?.substringBefore(':').orEmpty()
+                val g = currentGlobal.incrementAndGet()
+                maxObservedGlobal.accumulateAndGet(g, ::maxOf)
+                val hCount = currentPerHost.computeIfAbsent(host) { AtomicInteger(0) }.incrementAndGet()
+                maxPerHost.computeIfAbsent(host) { AtomicInteger(0) }.accumulateAndGet(hCount, ::maxOf)
+                try {
+                    Thread.sleep(90L)
+                } finally {
+                    currentPerHost.getValue(host).decrementAndGet()
+                    currentGlobal.decrementAndGet()
+                }
+                return MockResponse().setBody(
+                    "<rss version=\"2.0\"><channel><title>$host</title></channel></rss>",
+                )
+            }
+        }
+
+        val loopbackDns = object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<InetAddress> = listOf(InetAddress.getLoopbackAddress())
+        }
+        val client = LoomfeedHttpClientFactory.createBaseClient("test")
+            .newBuilder()
+            .dns(loopbackDns)
+            .build()
+        val local = InMemoryFeedLocalDataSource()
+        val now = Instant.parse("2026-12-29T04:00:00Z").toEpochMilli()
+
+        // 5 feeds on the same host + 9 feeds across distinct hosts = 14 feeds total
+        repeat(5) { idx ->
+            local.insertFeed(
+                com.arvinsyt.loomfeed.core.model.Feed(
+                    canonicalUrl = "http://same-host.test:${server.port}/feed-$idx.xml",
+                    remoteTitle = "Same $idx",
+                    createdAtEpochMillis = now,
+                ),
+            )
+        }
+        repeat(9) { idx ->
+            local.insertFeed(
+                com.arvinsyt.loomfeed.core.model.Feed(
+                    canonicalUrl = "http://host-$idx.test:${server.port}/feed.xml",
+                    remoteTitle = "Host $idx",
+                    createdAtEpochMillis = now,
+                ),
+            )
+        }
+
+        val coordinator = SyncCoordinator(
+            localDataSource = local,
+            feedFetcher = OkHttpFeedFetcher(client, DefaultDispatcherProvider()),
+            feedParser = FeedParser(KxmlPullParserFactory()),
+            networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
+            clock = FakeClock(Instant.parse("2026-12-29T04:00:00Z")),
+            dispatcherProvider = DefaultDispatcherProvider(),
+        )
+
+        val batchResult = coordinator.syncAllFeeds()
+        assertTrue(batchResult is SyncBatchResult.Completed)
+        assertEquals(14, (batchResult as SyncBatchResult.Completed).syncedFeedCount)
+        assertTrue(
+            "Global concurrency exceeded 6: observed ${maxObservedGlobal.get()}",
+            maxObservedGlobal.get() in 3..6,
+        )
+        val sameHostPeak = maxPerHost["same-host.test"]?.get() ?: 0
+        assertTrue(
+            "Per-host concurrency exceeded 2: observed $sameHostPeak",
+            sameHostPeak in 1..2,
+        )
     }
 
     private fun createCoordinator(

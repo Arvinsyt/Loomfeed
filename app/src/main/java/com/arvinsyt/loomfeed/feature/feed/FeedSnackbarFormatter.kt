@@ -15,6 +15,22 @@ fun formatFeedSnackbarMessage(message: FeedSnackbarMessage): String = when (mess
     is FeedSnackbarMessage.FeedSubscribed ->
         stringResource(R.string.snackbar_feed_subscribed, message.feedTitle, message.insertedCount)
 
+    is FeedSnackbarMessage.FeedsSubscribedBatch ->
+        if (message.failedCount > 0) {
+            stringResource(
+                R.string.snackbar_feeds_subscribed_batch_partial,
+                message.subscribedCount,
+                message.insertedCount,
+                message.failedCount,
+            )
+        } else {
+            stringResource(
+                R.string.snackbar_feeds_subscribed_batch,
+                message.subscribedCount,
+                message.insertedCount,
+            )
+        }
+
     is FeedSnackbarMessage.FeedAlreadySubscribed ->
         stringResource(R.string.snackbar_feed_already_subscribed, message.feedTitle)
 

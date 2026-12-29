@@ -3,9 +3,12 @@ package com.arvinsyt.loomfeed.feature.feed
 import androidx.paging.PagingData
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.FeedDiscoveryResult
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncSingleResult
@@ -119,17 +122,115 @@ class FeedViewModelTest {
     }
 
     @Test
-    fun submitAddFeed_handlesValidationErrorAndSuccessfulSubscribe() = runTest {
+    fun discoverAndSubscribeSelectedFeeds_supportsValidationMultiSelectAndBatchSnackbar() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val subscribedFeed = Feed(
-            id = 1L,
-            canonicalUrl = "https://example.com/rss.xml",
-            remoteTitle = "织物周刊",
-            createdAtEpochMillis = 1_000L,
+
+        val candidateExisting = DiscoveredFeedCandidate(
+            canonicalUrl = "https://example.com/existing.xml",
+            title = "已订阅源",
+            isAlreadySubscribed = true,
+            isPreselected = false,
+            isPreflighted = true,
         )
+        val candidateMain = DiscoveredFeedCandidate(
+            canonicalUrl = "https://example.com/rss.xml",
+            title = "织物周刊",
+            isAlreadySubscribed = false,
+            isPreselected = true,
+            isPreflighted = true,
+        )
+        val candidateJson = DiscoveredFeedCandidate(
+            canonicalUrl = "https://example.com/feed.json",
+            title = "织物快讯",
+            isAlreadySubscribed = false,
+            isPreselected = false,
+            isPreflighted = true,
+        )
+        val candidateComment = DiscoveredFeedCandidate(
+            canonicalUrl = "https://example.com/comments/feed/",
+            title = "评论订阅",
+            isCommentFeed = true,
+            isAlreadySubscribed = false,
+            isPreselected = false,
+            isPreflighted = false,
+        )
+
+        val feed1 = Feed(id = 1L, canonicalUrl = candidateMain.canonicalUrl, remoteTitle = candidateMain.title, createdAtEpochMillis = 1_000L)
+        val feed2 = Feed(id = 2L, canonicalUrl = candidateJson.canonicalUrl, remoteTitle = candidateJson.title, createdAtEpochMillis = 1_000L)
         val repo = FakeFeedRepository(
-            subscribeResult = SubscribeResult.Subscribed(subscribedFeed, insertedArticleCount = 4),
+            discoverResult = FeedDiscoveryResult.Discovered(
+                listOf(candidateExisting, candidateMain, candidateJson, candidateComment),
+            ),
+            batchSubscribeResult = SubscribeBatchResult(
+                subscribed = listOf(
+                    SubscribeResult.Subscribed(feed1, insertedArticleCount = 4),
+                    SubscribeResult.Subscribed(feed2, insertedArticleCount = 6),
+                ),
+                alreadySubscribed = emptyList(),
+                failures = emptyList(),
+            ),
+        )
+        val viewModel = FeedViewModel(repo, FakeClock(Instant.parse("2026-12-29T04:00:00Z")))
+
+        val collector = backgroundScope.launch { viewModel.uiState.collect {} }
+        runCurrent()
+
+        // Blank input -> validation error
+        viewModel.openAddFeedSheet()
+        viewModel.discoverFeeds()
+        runCurrent()
+        assertEquals(FeedErrorCode.INVALID_URL, viewModel.uiState.value.addFeedSheet.errorCode)
+        assertTrue(viewModel.uiState.value.addFeedSheet.isOpen)
+
+        // Discover candidates -> main feed preselected, existing & comment unselected
+        viewModel.onAddFeedUrlChanged("example.com")
+        viewModel.discoverFeeds()
+        runCurrent()
+
+        val afterDiscover = viewModel.uiState.value.addFeedSheet
+        assertFalse(afterDiscover.isDiscovering)
+        assertEquals(4, afterDiscover.discoveredCandidates.size)
+        assertEquals(1, afterDiscover.selectedCount)
+        assertFalse(afterDiscover.discoveredCandidates[0].isSelected)
+        assertTrue(afterDiscover.discoveredCandidates[1].isSelected)
+        assertFalse(afterDiscover.discoveredCandidates[2].isSelected)
+        assertFalse(afterDiscover.discoveredCandidates[3].isSelected)
+
+        // Already-subscribed candidate cannot be toggled on; second unsubscribed candidate can
+        viewModel.toggleDiscoveredCandidate(candidateExisting.canonicalUrl)
+        viewModel.toggleDiscoveredCandidate(candidateJson.canonicalUrl)
+        runCurrent()
+        assertEquals(2, viewModel.uiState.value.addFeedSheet.selectedCount)
+
+        // Multi-subscribe selected candidates
+        viewModel.subscribeSelectedFeeds()
+        runCurrent()
+
+        assertEquals(
+            listOf(candidateMain.canonicalUrl, candidateJson.canonicalUrl),
+            repo.lastSubscribedCandidates.map { it.canonicalUrl },
+        )
+        assertFalse(viewModel.uiState.value.addFeedSheet.isOpen)
+        assertEquals("", viewModel.uiState.value.addFeedSheet.urlInput)
+        assertTrue(viewModel.uiState.value.addFeedSheet.discoveredCandidates.isEmpty())
+
+        val message = viewModel.uiState.value.pendingMessage
+        assertTrue("Expected FeedsSubscribedBatch, got $message", message is FeedSnackbarMessage.FeedsSubscribedBatch)
+        val batchMsg = message as FeedSnackbarMessage.FeedsSubscribedBatch
+        assertEquals(2, batchMsg.subscribedCount)
+        assertEquals(10, batchMsg.insertedCount)
+        assertEquals(0, batchMsg.failedCount)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun discoverFeeds_errorKeepsSheetOpenAndEditingUrlClearsStaleCandidates() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val repo = FakeFeedRepository(
+            discoverResult = FeedDiscoveryResult.Failure(FeedErrorCode.NO_FEEDS_FOUND),
         )
         val viewModel = FeedViewModel(repo, FakeClock(Instant.parse("2026-12-29T04:00:00Z")))
 
@@ -137,23 +238,17 @@ class FeedViewModelTest {
         runCurrent()
 
         viewModel.openAddFeedSheet()
-        viewModel.submitAddFeed()
+        viewModel.onAddFeedUrlChanged("nofeed.example.com")
+        viewModel.discoverFeeds()
         runCurrent()
-        assertEquals(FeedErrorCode.INVALID_URL, viewModel.uiState.value.addFeedSheet.errorCode)
+
         assertTrue(viewModel.uiState.value.addFeedSheet.isOpen)
+        assertEquals(FeedErrorCode.NO_FEEDS_FOUND, viewModel.uiState.value.addFeedSheet.errorCode)
 
-        viewModel.onAddFeedUrlChanged("https://example.com/rss.xml")
-        viewModel.submitAddFeed()
+        viewModel.onAddFeedUrlChanged("other.example.com")
         runCurrent()
-
-        assertFalse(viewModel.uiState.value.addFeedSheet.isOpen)
-        assertEquals("", viewModel.uiState.value.addFeedSheet.urlInput)
         assertNull(viewModel.uiState.value.addFeedSheet.errorCode)
-        val message = viewModel.uiState.value.pendingMessage
-        assertTrue("Expected FeedSubscribed, got $message", message is FeedSnackbarMessage.FeedSubscribed)
-        val subscribed = message as FeedSnackbarMessage.FeedSubscribed
-        assertEquals("织物周刊", subscribed.feedTitle)
-        assertEquals(4, subscribed.insertedCount)
+        assertTrue(viewModel.uiState.value.addFeedSheet.discoveredCandidates.isEmpty())
 
         collector.cancel()
     }
@@ -163,12 +258,17 @@ class FeedViewModelTest {
         totalCount: Int = 0,
         activeFeedCount: Int = 0,
         private val syncAllResult: SyncBatchResult = SyncBatchResult.Completed(0, 0, 0),
+        private val discoverResult: FeedDiscoveryResult = FeedDiscoveryResult.Failure(FeedErrorCode.NO_FEEDS_FOUND),
+        private val batchSubscribeResult: SubscribeBatchResult = SubscribeBatchResult(emptyList(), emptyList(), emptyList()),
         private val subscribeResult: SubscribeResult = SubscribeResult.Failure(FeedErrorCode.INVALID_URL),
     ) : FeedRepository {
         override val inFlightFeedIds: StateFlow<Set<Long>> = MutableStateFlow(emptySet())
         private val unreadFlow = MutableStateFlow(unreadCount)
         private val totalFlow = MutableStateFlow(totalCount)
         private val activeFeedFlow = MutableStateFlow(activeFeedCount)
+
+        var lastSubscribedCandidates: List<DiscoveredFeedCandidate> = emptyList()
+            private set
 
         override fun observePagedArticles(filter: FeedFilter): Flow<PagingData<ArticleListItem>> = emptyFlow()
 
@@ -177,6 +277,15 @@ class FeedViewModelTest {
         override fun observeTotalCount(): Flow<Int> = totalFlow
 
         override fun observeActiveFeedCount(): Flow<Int> = activeFeedFlow
+
+        override suspend fun discoverFeeds(rawInput: String): FeedDiscoveryResult = discoverResult
+
+        override suspend fun subscribeDiscoveredFeeds(
+            candidates: List<DiscoveredFeedCandidate>,
+        ): SubscribeBatchResult {
+            lastSubscribedCandidates = candidates
+            return batchSubscribeResult
+        }
 
         override suspend fun subscribeFeed(rawUrl: String): SubscribeResult = subscribeResult
 
