@@ -2,11 +2,9 @@
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
 #
 # For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+#   https://d.android.com/r/tools/keep-rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Prevent R8 partial shrinking (packageScope) from repackaging Kotlin stdlib
+# multi-file facade subclasses (e.g. kotlin.text.StringsKt__*) out of their
+# package while leaving package-private superclasses behind (IllegalAccessError on ART).
+-keeppackagenames kotlin.**

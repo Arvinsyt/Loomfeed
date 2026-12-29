@@ -1,3 +1,22 @@
 <resources>
     <string name="app_name">Loomfeed</string>
+
+    <!-- Bottom navigation destinations -->
+    <string name="nav_feed">信息流</string>
+    <string name="nav_starred">收藏</string>
+    <string name="nav_subscriptions">订阅</string>
+
+    <!-- Zero-subscription empty state & actions -->
+    <string name="empty_zero_subscriptions_title">还没有订阅任何内容</string>
+    <string name="empty_zero_subscriptions_subtitle">纯本地离线阅读，添加你的第一个订阅源或导入 OPML</string>
+    <string name="action_add_feed">添加订阅</string>
+    <string name="action_import_opml">导入 OPML</string>
+
+    <!-- Starred empty state -->
+    <string name="empty_starred_title">还没有收藏的文章</string>
+    <string name="empty_starred_subtitle">左滑文章卡片或在阅读页点亮星标即可收藏，退订后也会为你保留</string>
+
+    <!-- Slice 0 placeholder entry feedback -->
+    <string name="placeholder_add_feed_hint">添加订阅功能将在下一阶段接入</string>
+    <string name="placeholder_import_opml_hint">导入 OPML 功能将在下一阶段接入</string>
 </resources>
