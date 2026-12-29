@@ -57,6 +57,7 @@ import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.DetachedUnstarConfirmDialog
@@ -261,15 +262,24 @@ fun LoomfeedApp(
             onConfirmUnsubscribeDiagnosticFeed = subscriptionsViewModel::confirmUnsubscribeDiagnosticFeed,
             onMessageShown = subscriptionsViewModel::onMessageShown,
         ),
-        scopedArticlesRoute = { scope, onNavigateBack, onViewFailingFeeds ->
+        scopedArticlesRoute = { scope, onNavigateBack, onViewFailingFeeds, onOpenArticle ->
             ScopedArticleListRoute(
                 scope = scope,
                 nowEpochMillis = clock.now().toEpochMilli(),
                 onNavigateBack = onNavigateBack,
                 onEditFeed = subscriptionsViewModel::openEditFeedSheet,
                 onViewFailingFeeds = onViewFailingFeeds,
+                onOpenArticle = onOpenArticle,
                 pendingSubscriptionsMessage = subscriptionsUiState.pendingMessage,
                 onSubscriptionsMessageShown = subscriptionsViewModel::onMessageShown,
+            )
+        },
+        readerRoute = { initialArticleId, queueSource, onNavigateBack ->
+            ReaderRoute(
+                initialArticleId = initialArticleId,
+                queueSource = queueSource,
+                nowEpochMillis = clock.now().toEpochMilli(),
+                onNavigateBack = onNavigateBack,
             )
         },
         modifier = modifier,
@@ -289,7 +299,8 @@ internal fun LoomfeedAppContent(
     starredCallbacks: StarredAppCallbacks = StarredAppCallbacks(),
     subscriptionsUiState: SubscriptionsUiState = SubscriptionsUiState(),
     subscriptionsCallbacks: SubscriptionsAppCallbacks = SubscriptionsAppCallbacks(),
-    scopedArticlesRoute: (@Composable (ArticleListScope, () -> Unit, () -> Unit) -> Unit)? = null,
+    scopedArticlesRoute: (@Composable (ArticleListScope, () -> Unit, () -> Unit, (Long, ReaderQueueSource) -> Unit) -> Unit)? = null,
+    readerRoute: (@Composable (Long, ReaderQueueSource, () -> Unit) -> Unit)? = null,
 ) {
     val resolvedStarredArticles = starredArticles
         ?: remember { flowOf(PagingData.empty<ArticleListItem>()) }.collectAsLazyPagingItems()
@@ -361,6 +372,19 @@ internal fun LoomfeedAppContent(
         }
     }
 
+    val openArticleInTab: (TopLevelTab, Long, ReaderQueueSource) -> Unit = { tab, articleId, queueSource ->
+        if (readerRoute != null) {
+            val target = LoomfeedDestination.ArticleReader(
+                initialArticleId = articleId,
+                queueSource = queueSource,
+            )
+            val stack = tabBackStacks.getValue(tab)
+            if (stack.lastOrNull() != target) {
+                stack.add(target)
+            }
+        }
+    }
+
     val decorators = listOf(
         rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
         rememberViewModelStoreNavEntryDecorator(),
@@ -375,7 +399,14 @@ internal fun LoomfeedAppContent(
                 onManualSync = callbacks.onManualSync,
                 onAddFeedClick = callbacks.onOpenAddFeedSheet,
                 onImportOpmlClick = callbacks.onImportOpmlClick,
-                onArticleClick = callbacks.onArticleClick,
+                onArticleClick = { article ->
+                    callbacks.onArticleClick(article)
+                    openArticleInTab(
+                        TopLevelTab.FEED,
+                        article.id,
+                        ReaderQueueSource.AllArticles(feedUiState.selectedFilter),
+                    )
+                },
                 onArticleLongPress = callbacks.onArticleLongPress,
                 onSwipeToggleRead = callbacks.onSwipeToggleRead,
                 onSwipeToggleStarred = callbacks.onSwipeToggleStarred,
@@ -386,7 +417,14 @@ internal fun LoomfeedAppContent(
                 uiState = starredUiState,
                 articles = resolvedStarredArticles,
                 nowEpochMillis = nowEpochMillis,
-                onArticleClick = starredCallbacks.onArticleClick,
+                onArticleClick = { article ->
+                    starredCallbacks.onArticleClick(article)
+                    openArticleInTab(
+                        TopLevelTab.STARRED,
+                        article.id,
+                        ReaderQueueSource.StarredArticles,
+                    )
+                },
                 onArticleLongPress = starredCallbacks.onArticleLongPress,
                 onSwipeToggleRead = starredCallbacks.onSwipeToggleRead,
                 onSwipeToggleStarred = starredCallbacks.onSwipeToggleStarred,
@@ -418,13 +456,24 @@ internal fun LoomfeedAppContent(
                 ArticleListScope.Folder(key.folderId),
                 popActiveStack,
                 navigateToFailingSubscriptions,
-            )
+            ) { articleId, queueSource ->
+                openArticleInTab(TopLevelTab.SUBSCRIPTIONS, articleId, queueSource)
+            }
         }
         entry<LoomfeedDestination.FeedArticles> { key ->
             scopedArticlesRoute?.invoke(
                 ArticleListScope.Feed(key.feedId),
                 popActiveStack,
                 navigateToFailingSubscriptions,
+            ) { articleId, queueSource ->
+                openArticleInTab(TopLevelTab.SUBSCRIPTIONS, articleId, queueSource)
+            }
+        }
+        entry<LoomfeedDestination.ArticleReader> { key ->
+            readerRoute?.invoke(
+                key.initialArticleId,
+                key.queueSource,
+                popActiveStack,
             )
         }
     }

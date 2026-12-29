@@ -8,11 +8,13 @@ import androidx.paging.map
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
 import com.arvinsyt.loomfeed.core.database.ArticleCardRow
+import com.arvinsyt.loomfeed.core.database.ArticleDetailRow
 import com.arvinsyt.loomfeed.core.database.ArticleEntity
 import com.arvinsyt.loomfeed.core.database.FeedEntity
 import com.arvinsyt.loomfeed.core.database.FeedWithUnreadCountRow
 import com.arvinsyt.loomfeed.core.database.FolderEntity
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
+import com.arvinsyt.loomfeed.core.database.ReaderQueueItemRow
 import com.arvinsyt.loomfeed.core.database.StoredArticleKeyRow
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
@@ -24,6 +26,9 @@ import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
@@ -289,6 +294,44 @@ class RoomFeedLocalDataSource(
             pagingSourceFactory = { articleDao.pagingStarredArticles() },
         ).flow.map { pagingData -> pagingData.map { row -> row.toDomain() } }
 
+    override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> =
+        articleDao.observeDetailById(articleId).map { row -> row?.toDomain() }
+
+    override suspend fun getReaderQueue(
+        source: ReaderQueueSource,
+        anchorArticleId: Long,
+    ): List<ReaderQueueItem> = when (source) {
+        is ReaderQueueSource.AllArticles -> when (source.filter) {
+            FeedFilter.UNREAD -> articleDao.getAllUnreadQueueItems(anchorArticleId)
+            FeedFilter.ALL -> articleDao.getAllQueueItems()
+        }.map { it.toDomain() }
+
+        is ReaderQueueSource.FolderArticles -> when (source.filter) {
+            FeedFilter.UNREAD -> articleDao.getFolderUnreadQueueItems(source.folderId, anchorArticleId)
+            FeedFilter.ALL -> articleDao.getFolderAllQueueItems(source.folderId)
+        }.map { it.toDomain() }
+
+        is ReaderQueueSource.FeedArticles -> when (source.filter) {
+            FeedFilter.UNREAD -> articleDao.getFeedUnreadQueueItems(source.feedId, anchorArticleId)
+            FeedFilter.ALL -> articleDao.getFeedAllQueueItems(source.feedId)
+        }.map { it.toDomain() }
+
+        ReaderQueueSource.StarredArticles -> articleDao.getStarredQueueItems().map { it.toDomain() }
+
+        is ReaderQueueSource.ExplicitIds -> {
+            if (source.articleIds.isEmpty()) {
+                emptyList()
+            } else {
+                val rowsById = source.articleIds
+                    .distinct()
+                    .chunked(SQLITE_BIND_CHUNK_SIZE)
+                    .flatMap { chunk -> articleDao.getQueueItemsByIds(chunk) }
+                    .associateBy { it.articleId }
+                source.articleIds.mapNotNull { id -> rowsById[id]?.toDomain() }
+            }
+        }
+    }
+
     override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> = when (scope) {
         ArticleListScope.All -> articleDao.observeUnreadCount()
         is ArticleListScope.Folder -> articleDao.observeFolderUnreadCount(scope.folderId)
@@ -418,4 +461,42 @@ private fun ArticleCardRow.toDomain(): ArticleListItem = ArticleListItem(
     effectiveDateEpochMillis = effectiveDate,
     isRead = isRead,
     isStarred = isStarred,
+)
+
+private fun ArticleEntity.toDomain(): Article = Article(
+    id = id,
+    feedId = feedId,
+    originFeedTitle = originFeedTitle,
+    originCanonicalUrl = originCanonicalUrl,
+    originSiteUrl = originSiteUrl,
+    remoteId = remoteId,
+    canonicalLink = canonicalLink,
+    contentFingerprint = contentFingerprint,
+    title = title,
+    author = author,
+    summary = summary,
+    bodyHtml = bodyHtml,
+    bodyPlainText = bodyPlainText,
+    coverImageUrl = coverImageUrl,
+    publishedAtEpochMillis = publishedAt,
+    fetchedAtEpochMillis = fetchedAt,
+    effectiveDateEpochMillis = effectiveDate,
+    isRead = isRead,
+    readAtEpochMillis = readAt,
+    isStarred = isStarred,
+    starredAtEpochMillis = starredAt,
+    readingProgressBlockIndex = readingProgressBlockIndex,
+    readingProgressBlockOffset = readingProgressBlockOffset,
+)
+
+private fun ArticleDetailRow.toDomain(): ReaderArticle = ReaderArticle(
+    article = article.toDomain(),
+    feedDisplayTitle = feedDisplayTitle,
+    feedFaviconUrl = feedFaviconUrl,
+    feedSiteUrl = feedSiteUrl,
+)
+
+private fun ReaderQueueItemRow.toDomain(): ReaderQueueItem = ReaderQueueItem(
+    articleId = articleId,
+    title = title,
 )

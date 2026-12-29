@@ -9,6 +9,7 @@ import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
+import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.Clock
@@ -52,6 +53,10 @@ class TestAppContainer(
 
     private val feedParser: FeedParser by lazy {
         FeedParser(xmlPullParserFactory)
+    }
+
+    override val articleBodyParser: ArticleBodyParser by lazy {
+        ArticleBodyParser(dispatcherProvider = dispatcherProvider)
     }
 
     val syncCoordinator: SyncCoordinator by lazy {

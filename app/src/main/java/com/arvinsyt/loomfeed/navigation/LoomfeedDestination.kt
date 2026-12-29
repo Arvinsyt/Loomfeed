@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.navigation3.runtime.NavKey
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -23,6 +24,12 @@ sealed interface LoomfeedDestination : NavKey {
 
     @Serializable
     data class FeedArticles(val feedId: Long) : LoomfeedDestination
+
+    @Serializable
+    data class ArticleReader(
+        val initialArticleId: Long,
+        val queueSource: ReaderQueueSource,
+    ) : LoomfeedDestination
 }
 
 internal enum class TopLevelTab(

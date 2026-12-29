@@ -157,6 +157,27 @@
     <string name="empty_starred_title">还没有收藏的文章</string>
     <string name="empty_starred_subtitle">左滑文章卡片或在阅读页点亮星标即可收藏，退订后也会为你保留</string>
 
+    <!-- Article Reader -->
+    <string name="reader_code_default_label">代码</string>
+    <string name="reader_action_copy_code">复制</string>
+    <string name="reader_action_copied">已复制</string>
+    <string name="reader_snackbar_code_copied">代码已复制到剪贴板</string>
+    <string name="reader_footnote_title">脚注 [%1$s]</string>
+    <string name="reader_action_close">关闭</string>
+    <string name="reader_open_original_with_host">阅读原文（%1$s）</string>
+    <string name="reader_open_original">阅读原文</string>
+    <string name="reader_prev_article">上一篇</string>
+    <string name="reader_next_article">下一篇</string>
+    <string name="reader_first_article_hint">已是第一篇</string>
+    <string name="reader_last_article_hint">已是最后一篇</string>
+    <string name="reader_complex_table_title">复杂数据表格</string>
+    <string name="reader_complex_table_summary">%1$d 列 × %2$d 行</string>
+    <string name="reader_complex_table_summary_merged">%1$d 列 × %2$d 行 · 含合并单元格</string>
+    <string name="reader_action_open_table_in_original">查看原文表格</string>
+    <string name="reader_snackbar_complex_table_no_link">该文章未提供原文链接，暂无法查看复杂表格</string>
+    <string name="reader_empty_body_title">该订阅源未提供正文内容</string>
+    <string name="reader_empty_body_subtitle">可点击下方按钮在浏览器中阅读完整原文</string>
+
     <!-- Placeholder entry feedback for later slices -->
     <string name="placeholder_import_opml_hint">导入 OPML 功能将在下一阶段接入</string>
 </resources>

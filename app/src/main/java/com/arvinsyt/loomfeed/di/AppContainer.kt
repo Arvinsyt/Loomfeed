@@ -13,6 +13,7 @@ import com.arvinsyt.loomfeed.core.data.RoomFeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
 import com.arvinsyt.loomfeed.core.datastore.LoomfeedPreferencesDataStoreFactory
+import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.Clock
@@ -36,6 +37,7 @@ interface AppContainer {
     val httpClient: OkHttpClient
     val coilHttpClient: OkHttpClient
     val preferencesDataStore: DataStore<Preferences>
+    val articleBodyParser: ArticleBodyParser
     val feedRepository: FeedRepository
 }
 
@@ -91,6 +93,10 @@ class DefaultAppContainer(
 
     private val feedParser: FeedParser by lazy {
         FeedParser(xmlPullParserFactory)
+    }
+
+    override val articleBodyParser: ArticleBodyParser by lazy {
+        ArticleBodyParser(dispatcherProvider = dispatcherProvider)
     }
 
     private val feedLocalDataSource: FeedLocalDataSource by lazy {

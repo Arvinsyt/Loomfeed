@@ -1,0 +1,772 @@
+package com.arvinsyt.loomfeed.feature.reader
+
+import android.content.ClipData
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import coil3.compose.AsyncImage
+import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
+import com.arvinsyt.loomfeed.core.feed.InlineSpan
+import com.arvinsyt.loomfeed.core.feed.RichText
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun ArticleBodyBlockView(
+    block: ArticleBodyBlock,
+    bodyTextStyle: TextStyle,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+    onCodeCopied: () -> Unit,
+    onOpenComplexTable: (ArticleBodyBlock.ComplexTable) -> Unit,
+    modifier: Modifier = Modifier,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    when (block) {
+        is ArticleBodyBlock.Heading -> HeadingBlockView(
+            block = block,
+            onOpenLink = onOpenLink,
+            onOpenFootnote = onOpenFootnote,
+            modifier = modifier,
+        )
+
+        is ArticleBodyBlock.ParagraphGroup -> ParagraphGroupView(
+            block = block,
+            bodyTextStyle = bodyTextStyle,
+            textColor = textColor,
+            onOpenLink = onOpenLink,
+            onOpenFootnote = onOpenFootnote,
+            modifier = modifier,
+        )
+
+        is ArticleBodyBlock.Blockquote -> BlockquoteView(
+            block = block,
+            bodyTextStyle = bodyTextStyle,
+            onOpenLink = onOpenLink,
+            onOpenFootnote = onOpenFootnote,
+            onCodeCopied = onCodeCopied,
+            onOpenComplexTable = onOpenComplexTable,
+            modifier = modifier,
+        )
+
+        is ArticleBodyBlock.ListBlock -> ListBlockView(
+            block = block,
+            bodyTextStyle = bodyTextStyle,
+            textColor = textColor,
+            onOpenLink = onOpenLink,
+            onOpenFootnote = onOpenFootnote,
+            modifier = modifier,
+        )
+
+        ArticleBodyBlock.Divider -> DividerBlockView(modifier = modifier)
+
+        is ArticleBodyBlock.ImageBlock -> ImageBlockView(
+            block = block,
+            onOpenLink = onOpenLink,
+            modifier = modifier,
+        )
+
+        is ArticleBodyBlock.CodeBlock -> CodeBlockView(
+            block = block,
+            bodyTextStyle = bodyTextStyle,
+            onCodeCopied = onCodeCopied,
+            modifier = modifier,
+        )
+
+        is ArticleBodyBlock.SimpleTable -> SimpleTableView(
+            block = block,
+            onOpenLink = onOpenLink,
+            onOpenFootnote = onOpenFootnote,
+            modifier = modifier,
+        )
+
+        is ArticleBodyBlock.ComplexTable -> ComplexTableCardView(
+            block = block,
+            onOpenComplexTable = { onOpenComplexTable(block) },
+            modifier = modifier,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HeadingBlockView(
+    block: ArticleBodyBlock.Heading,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val style = when (block.level) {
+        1 -> typography.headlineSmall
+        2 -> typography.titleLarge
+        3 -> typography.titleMediumEmphasized
+        else -> typography.titleMedium
+    }
+    val annotated = remember(block.text, colorScheme) {
+        buildRichTextAnnotatedString(
+            richText = block.text,
+            colorScheme = colorScheme,
+            onOpenLink = onOpenLink,
+            onOpenFootnote = onOpenFootnote,
+        )
+    }
+    SelectionContainer(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = annotated,
+            style = style,
+            color = colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .semantics { heading() },
+        )
+    }
+}
+
+@Composable
+private fun ParagraphGroupView(
+    block: ArticleBodyBlock.ParagraphGroup,
+    bodyTextStyle: TextStyle,
+    textColor: Color,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    SelectionContainer(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            block.paragraphs.forEach { paragraph ->
+                val annotated = remember(paragraph, colorScheme) {
+                    buildRichTextAnnotatedString(
+                        richText = paragraph,
+                        colorScheme = colorScheme,
+                        onOpenLink = onOpenLink,
+                        onOpenFootnote = onOpenFootnote,
+                    )
+                }
+                Text(
+                    text = annotated,
+                    style = bodyTextStyle,
+                    color = textColor,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockquoteView(
+    block: ArticleBodyBlock.Blockquote,
+    bodyTextStyle: TextStyle,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+    onCodeCopied: () -> Unit,
+    onOpenComplexTable: (ArticleBodyBlock.ComplexTable) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val stripeColor = colorScheme.primary
+    val quoteTextStyle = bodyTextStyle.copy(
+        fontSize = bodyTextStyle.fontSize * 0.96f,
+        lineHeight = bodyTextStyle.lineHeight * 0.96f,
+    )
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = BlockquoteShape,
+        color = colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val stripeWidth = 3.5.dp.toPx()
+                    drawRect(
+                        color = stripeColor,
+                        topLeft = Offset.Zero,
+                        size = Size(width = stripeWidth, height = size.height),
+                    )
+                }
+                .padding(start = 18.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            block.blocks.forEach { child ->
+                ArticleBodyBlockView(
+                    block = child,
+                    bodyTextStyle = quoteTextStyle,
+                    textColor = colorScheme.onSurfaceVariant,
+                    onOpenLink = onOpenLink,
+                    onOpenFootnote = onOpenFootnote,
+                    onCodeCopied = onCodeCopied,
+                    onOpenComplexTable = onOpenComplexTable,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListBlockView(
+    block: ArticleBodyBlock.ListBlock,
+    bodyTextStyle: TextStyle,
+    textColor: Color,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    depth: Int = 0,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = (depth * 14).dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            block.items.forEachIndexed { index, item ->
+                val marker = if (block.ordered) {
+                    "${block.startIndex + index}."
+                } else {
+                    "•"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = marker,
+                        style = bodyTextStyle.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colorScheme.primary,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item.paragraphs.forEach { paragraph ->
+                            val annotated = remember(paragraph, colorScheme) {
+                                buildRichTextAnnotatedString(
+                                    richText = paragraph,
+                                    colorScheme = colorScheme,
+                                    onOpenLink = onOpenLink,
+                                    onOpenFootnote = onOpenFootnote,
+                                )
+                            }
+                            Text(
+                                text = annotated,
+                                style = bodyTextStyle,
+                                color = textColor,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        item.nestedLists.forEach { nested ->
+                            ListBlockView(
+                                block = nested,
+                                bodyTextStyle = bodyTextStyle,
+                                textColor = textColor,
+                                onOpenLink = onOpenLink,
+                                onOpenFootnote = onOpenFootnote,
+                                depth = depth + 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (depth == 0) {
+        SelectionContainer(modifier = modifier.fillMaxWidth()) {
+            content()
+        }
+    } else {
+        content()
+    }
+}
+
+@Composable
+private fun DividerBlockView(
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.fillMaxWidth(0.45f),
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+    }
+}
+
+@Composable
+private fun ImageBlockView(
+    block: ArticleBodyBlock.ImageBlock,
+    onOpenLink: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var loadFailed by remember(block.imageUrl) { mutableStateOf(false) }
+
+    if (loadFailed && block.caption.isNullOrBlank()) {
+        return
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (!loadFailed) {
+            val imageModifier = Modifier
+                .fillMaxWidth()
+                .clip(ImageShape)
+                .background(colorScheme.surfaceContainerLow)
+                .let { base ->
+                    val targetUrl = block.linkUrl
+                    if (targetUrl != null) {
+                        base.clickable { onOpenLink(targetUrl) }
+                    } else {
+                        base
+                    }
+                }
+            AsyncImage(
+                model = block.imageUrl,
+                contentDescription = block.alt ?: block.caption,
+                contentScale = ContentScale.FillWidth,
+                onError = { loadFailed = true },
+                modifier = imageModifier,
+            )
+        }
+        val caption = block.caption
+        if (!caption.isNullOrBlank()) {
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CodeBlockView(
+    block: ArticleBodyBlock.CodeBlock,
+    bodyTextStyle: TextStyle,
+    onCodeCopied: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var copied by remember(block.code) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_800L)
+            copied = false
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CodeCardShape,
+        color = colorScheme.surfaceContainerHighest,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, top = 6.dp, end = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = block.language?.uppercase() ?: stringResource(R.string.reader_code_default_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant,
+                )
+
+                Surface(
+                    onClick = {
+                        scope.launch {
+                            clipboard.setClipEntry(
+                                ClipEntry(ClipData.newPlainText("code", block.code)),
+                            )
+                            copied = true
+                            onCodeCopied()
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (copied) {
+                        colorScheme.primaryContainer
+                    } else {
+                        colorScheme.surfaceContainerLow
+                    },
+                    contentColor = if (copied) {
+                        colorScheme.onPrimaryContainer
+                    } else {
+                        colorScheme.onSurface
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                id = if (copied) R.drawable.ic_check else R.drawable.ic_content_copy,
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (copied) R.string.reader_action_copied else R.string.reader_action_copy_code,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = colorScheme.outlineVariant,
+            )
+
+            SelectionContainer {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = block.code,
+                        style = bodyTextStyle.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = bodyTextStyle.fontSize * 0.875f,
+                            lineHeight = bodyTextStyle.fontSize * 1.4f,
+                        ),
+                        color = colorScheme.onSurface,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimpleTableView(
+    block: ArticleBodyBlock.SimpleTable,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val cellStyle = MaterialTheme.typography.bodyMedium
+    val headerStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = SimpleTableShape,
+        color = colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+    ) {
+        SelectionContainer {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (block.headers.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .background(colorScheme.surfaceContainerLow),
+                    ) {
+                        block.headers.forEach { cell ->
+                            val annotated = remember(cell, colorScheme) {
+                                buildRichTextAnnotatedString(
+                                    richText = cell,
+                                    colorScheme = colorScheme,
+                                    onOpenLink = onOpenLink,
+                                    onOpenFootnote = onOpenFootnote,
+                                )
+                            }
+                            Text(
+                                text = annotated,
+                                style = headerStyle,
+                                color = colorScheme.onSurface,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
+                    if (block.rows.isNotEmpty()) {
+                        HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
+                    }
+                }
+
+                block.rows.forEachIndexed { rowIndex, row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                    ) {
+                        row.forEach { cell ->
+                            val annotated = remember(cell, colorScheme) {
+                                buildRichTextAnnotatedString(
+                                    richText = cell,
+                                    colorScheme = colorScheme,
+                                    onOpenLink = onOpenLink,
+                                    onOpenFootnote = onOpenFootnote,
+                                )
+                            }
+                            Text(
+                                text = annotated,
+                                style = cellStyle,
+                                color = colorScheme.onSurface,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                    if (rowIndex < block.rows.lastIndex) {
+                        HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComplexTableCardView(
+    block: ArticleBodyBlock.ComplexTable,
+    onOpenComplexTable: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val summary = if (block.hasMergedCells) {
+        stringResource(R.string.reader_complex_table_summary_merged, block.columnCount, block.rowCount)
+    } else {
+        stringResource(R.string.reader_complex_table_summary, block.columnCount, block.rowCount)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CodeCardShape,
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_table_chart),
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = block.caption ?: stringResource(R.string.reader_complex_table_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colorScheme.onSurface,
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(
+                onClick = onOpenComplexTable,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.reader_action_open_table_in_original),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+internal fun buildRichTextAnnotatedString(
+    richText: RichText,
+    colorScheme: ColorScheme,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+): AnnotatedString = buildAnnotatedString {
+    append(richText.text)
+    val length = richText.text.length
+    for (span in richText.spans) {
+        val start = span.start.coerceIn(0, length)
+        val end = span.end.coerceIn(0, length)
+        if (start >= end) continue
+
+        when (span) {
+            is InlineSpan.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, end)
+            is InlineSpan.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, end)
+            is InlineSpan.Underline -> addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, end)
+            is InlineSpan.Strikethrough -> addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), start, end)
+            is InlineSpan.Code -> addStyle(
+                SpanStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 0.875.em,
+                    background = colorScheme.surfaceContainerHigh,
+                    color = colorScheme.onSurface,
+                ),
+                start,
+                end,
+            )
+
+            is InlineSpan.Superscript -> addStyle(
+                SpanStyle(
+                    baselineShift = BaselineShift.Superscript,
+                    fontSize = 0.75.em,
+                ),
+                start,
+                end,
+            )
+
+            is InlineSpan.Subscript -> addStyle(
+                SpanStyle(
+                    baselineShift = BaselineShift.Subscript,
+                    fontSize = 0.75.em,
+                ),
+                start,
+                end,
+            )
+
+            is InlineSpan.Mark -> addStyle(
+                SpanStyle(
+                    background = colorScheme.tertiaryContainer,
+                    color = colorScheme.onTertiaryContainer,
+                ),
+                start,
+                end,
+            )
+
+            is InlineSpan.Link -> addLink(
+                clickable = LinkAnnotation.Clickable(
+                    tag = "link:${span.url}",
+                    styles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = colorScheme.primary,
+                            textDecoration = TextDecoration.Underline,
+                        ),
+                    ),
+                    linkInteractionListener = { onOpenLink(span.url) },
+                ),
+                start = start,
+                end = end,
+            )
+
+            is InlineSpan.FootnoteRef -> addLink(
+                clickable = LinkAnnotation.Clickable(
+                    tag = "footnote:${span.footnoteId}",
+                    styles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = colorScheme.onPrimaryContainer,
+                            background = colorScheme.primaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 0.75.em,
+                            baselineShift = BaselineShift.Superscript,
+                        ),
+                    ),
+                    linkInteractionListener = { onOpenFootnote(span.footnoteId) },
+                ),
+                start = start,
+                end = end,
+            )
+        }
+    }
+}
+
+private val BlockquoteShape = RoundedCornerShape(14.dp)
+private val ImageShape = RoundedCornerShape(14.dp)
+private val CodeCardShape = RoundedCornerShape(16.dp)
+private val SimpleTableShape = RoundedCornerShape(14.dp)

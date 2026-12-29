@@ -3,10 +3,29 @@ package com.arvinsyt.loomfeed.core.database
 import androidx.paging.PagingSource
 import androidx.room3.ColumnInfo
 import androidx.room3.Dao
+import androidx.room3.Embedded
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import kotlinx.coroutines.flow.Flow
+
+data class ArticleDetailRow(
+    @Embedded
+    val article: ArticleEntity,
+    @ColumnInfo(name = "feed_display_title")
+    val feedDisplayTitle: String,
+    @ColumnInfo(name = "feed_favicon_url")
+    val feedFaviconUrl: String?,
+    @ColumnInfo(name = "feed_site_url")
+    val feedSiteUrl: String?,
+)
+
+data class ReaderQueueItemRow(
+    @ColumnInfo(name = "article_id")
+    val articleId: Long,
+    @ColumnInfo(name = "title")
+    val title: String,
+)
 
 data class ArticleCardRow(
     @ColumnInfo(name = "id")
@@ -63,6 +82,111 @@ interface ArticleDao {
 
     @Query("SELECT * FROM articles WHERE id = :articleId LIMIT 1")
     suspend fun getById(articleId: Long): ArticleEntity?
+
+    @Query(
+        """
+        SELECT
+            a.*,
+            COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
+            f.favicon_url AS feed_favicon_url,
+            COALESCE(f.site_url, a.origin_site_url) AS feed_site_url
+        FROM articles a
+        LEFT JOIN feeds f ON a.feed_id = f.id
+        WHERE a.id = :articleId
+        LIMIT 1
+        """,
+    )
+    fun observeDetailById(articleId: Long): Flow<ArticleDetailRow?>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        WHERE a.feed_id IS NOT NULL
+          AND (a.is_read = 0 OR a.id = :anchorArticleId)
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getAllUnreadQueueItems(anchorArticleId: Long): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        WHERE a.feed_id IS NOT NULL
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getAllQueueItems(): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        INNER JOIN feeds f ON a.feed_id = f.id
+        WHERE f.folder_id = :folderId
+          AND (a.is_read = 0 OR a.id = :anchorArticleId)
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getFolderUnreadQueueItems(
+        folderId: Long,
+        anchorArticleId: Long,
+    ): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        INNER JOIN feeds f ON a.feed_id = f.id
+        WHERE f.folder_id = :folderId
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getFolderAllQueueItems(folderId: Long): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        WHERE a.feed_id = :feedId
+          AND (a.is_read = 0 OR a.id = :anchorArticleId)
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getFeedUnreadQueueItems(
+        feedId: Long,
+        anchorArticleId: Long,
+    ): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        WHERE a.feed_id = :feedId
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getFeedAllQueueItems(feedId: Long): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        WHERE a.is_starred = 1
+        ORDER BY a.starred_at DESC, a.id DESC
+        """,
+    )
+    suspend fun getStarredQueueItems(): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM articles a
+        WHERE a.id IN (:articleIds)
+        """,
+    )
+    suspend fun getQueueItemsByIds(articleIds: List<Long>): List<ReaderQueueItemRow>
 
     @Query("SELECT id FROM articles WHERE feed_id = :feedId AND is_starred = 0")
     suspend fun getUnstarredIdsByFeedId(feedId: Long): List<Long>

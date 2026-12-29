@@ -17,6 +17,9 @@ import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -369,6 +372,56 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
                 .map { article -> article.toListItem(feedsById) }
         },
     )
+
+    override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> =
+        combine(articlesFlow, feedsFlow) { articles, feeds ->
+            val article = articles.firstOrNull { it.id == articleId } ?: return@combine null
+            val feed = article.feedId?.let { id -> feeds.firstOrNull { it.id == id } }
+            ReaderArticle(
+                article = article,
+                feedDisplayTitle = feed?.displayTitle ?: article.originFeedTitle.orEmpty(),
+                feedFaviconUrl = feed?.faviconUrl,
+                feedSiteUrl = feed?.siteUrl ?: article.originSiteUrl,
+            )
+        }
+
+    override suspend fun getReaderQueue(
+        source: ReaderQueueSource,
+        anchorArticleId: Long,
+    ): List<ReaderQueueItem> = when (source) {
+        is ReaderQueueSource.AllArticles -> buildArticleListItems(
+            scope = ArticleListScope.All,
+            filter = source.filter,
+            retainedReadArticleIds = setOf(anchorArticleId),
+        ).map { ReaderQueueItem(articleId = it.id, title = it.title) }
+
+        is ReaderQueueSource.FolderArticles -> buildArticleListItems(
+            scope = ArticleListScope.Folder(source.folderId),
+            filter = source.filter,
+            retainedReadArticleIds = setOf(anchorArticleId),
+        ).map { ReaderQueueItem(articleId = it.id, title = it.title) }
+
+        is ReaderQueueSource.FeedArticles -> buildArticleListItems(
+            scope = ArticleListScope.Feed(source.feedId),
+            filter = source.filter,
+            retainedReadArticleIds = setOf(anchorArticleId),
+        ).map { ReaderQueueItem(articleId = it.id, title = it.title) }
+
+        ReaderQueueSource.StarredArticles -> articlesFlow.value
+            .filter { it.isStarred }
+            .sortedWith(
+                compareByDescending<Article> { it.starredAtEpochMillis ?: Long.MIN_VALUE }
+                    .thenByDescending { it.id },
+            )
+            .map { ReaderQueueItem(articleId = it.id, title = it.title) }
+
+        is ReaderQueueSource.ExplicitIds -> {
+            val byId = articlesFlow.value.associateBy { it.id }
+            source.articleIds.mapNotNull { id ->
+                byId[id]?.let { ReaderQueueItem(articleId = it.id, title = it.title) }
+            }
+        }
+    }
 
     private fun observePagedSnapshot(
         invalidationTrigger: Flow<Unit>,

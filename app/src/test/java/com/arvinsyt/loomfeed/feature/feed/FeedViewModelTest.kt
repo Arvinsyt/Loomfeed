@@ -14,6 +14,9 @@ import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.FolderMutationResult
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
@@ -678,6 +681,13 @@ class FeedViewModelTest {
         ): Flow<PagingData<ArticleListItem>> = emptyFlow()
 
         override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> = emptyFlow()
+
+        override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> = MutableStateFlow(null)
+
+        override suspend fun getReaderQueue(
+            source: ReaderQueueSource,
+            anchorArticleId: Long,
+        ): List<ReaderQueueItem> = emptyList()
 
         override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> = unreadFlow
 

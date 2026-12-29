@@ -35,6 +35,7 @@ import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.MarkAllAsReadDialog
 import com.arvinsyt.loomfeed.core.ui.openArticleInBrowser
@@ -154,6 +155,7 @@ internal fun ScopedArticleListRoute(
     onNavigateBack: () -> Unit,
     onEditFeed: (Feed) -> Unit,
     onViewFailingFeeds: () -> Unit = {},
+    onOpenArticle: (Long, ReaderQueueSource) -> Unit = { _, _ -> },
     pendingSubscriptionsMessage: SubscriptionsSnackbarMessage?,
     onSubscriptionsMessageShown: (Long) -> Unit,
 ) {
@@ -189,6 +191,7 @@ internal fun ScopedArticleListRoute(
         onNavigateBack = onNavigateBack,
         onEditFeed = onEditFeed,
         onViewFailingFeeds = onViewFailingFeeds,
+        onOpenArticle = onOpenArticle,
         pendingSubscriptionsMessage = pendingSubscriptionsMessage,
         onSubscriptionsMessageShown = onSubscriptionsMessageShown,
     )
@@ -204,6 +207,7 @@ internal fun ScopedArticleListContent(
     onNavigateBack: () -> Unit,
     onEditFeed: (Feed) -> Unit,
     onViewFailingFeeds: () -> Unit = {},
+    onOpenArticle: (Long, ReaderQueueSource) -> Unit = { _, _ -> },
     pendingSubscriptionsMessage: SubscriptionsSnackbarMessage? = null,
     onSubscriptionsMessageShown: (Long) -> Unit = {},
 ) {
@@ -281,7 +285,21 @@ internal fun ScopedArticleListContent(
             onManualSync = callbacks.onManualSync,
             onAddFeedClick = {},
             onImportOpmlClick = {},
-            onArticleClick = callbacks.onArticleClick,
+            onArticleClick = { article ->
+                callbacks.onArticleClick(article)
+                val queueSource = when (val currentScope = uiState.scope) {
+                    ArticleListScope.All -> ReaderQueueSource.AllArticles(uiState.selectedFilter)
+                    is ArticleListScope.Folder -> ReaderQueueSource.FolderArticles(
+                        folderId = currentScope.folderId,
+                        filter = uiState.selectedFilter,
+                    )
+                    is ArticleListScope.Feed -> ReaderQueueSource.FeedArticles(
+                        feedId = currentScope.feedId,
+                        filter = uiState.selectedFilter,
+                    )
+                }
+                onOpenArticle(article.id, queueSource)
+            },
             onArticleLongPress = callbacks.onArticleLongPress,
             onSwipeToggleRead = callbacks.onSwipeToggleRead,
             onSwipeToggleStarred = callbacks.onSwipeToggleStarred,

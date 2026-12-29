@@ -39,7 +39,7 @@ object ArticleContentSanitizer {
             "blockquote", "pre", "code",
             "a", "img", "figure", "figcaption",
             "table", "thead", "tbody", "tfoot", "tr", "th", "td",
-            "strong", "b", "em", "i", "del", "s", "u", "sub", "sup",
+            "strong", "b", "em", "i", "del", "s", "u", "sub", "sup", "mark",
             "span", "div", "section", "article",
         )
         .addAttributes("a", "href", "title", "id")
@@ -50,6 +50,11 @@ object ArticleContentSanitizer {
         .addAttributes("ol", "start")
         .addAttributes("sup", "id")
         .addAttributes("li", "id")
+        .addAttributes("p", "id")
+        .addAttributes("div", "id")
+        .addAttributes("section", "id")
+        .addAttributes("dd", "id")
+        .addAttributes("span", "id")
         .addProtocols("a", "href", "http", "https", "mailto")
         .addProtocols("img", "src", "http", "https")
 

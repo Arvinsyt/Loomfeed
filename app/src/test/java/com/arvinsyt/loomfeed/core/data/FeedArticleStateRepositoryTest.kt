@@ -5,6 +5,7 @@ import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
 import com.arvinsyt.loomfeed.testing.TestAppContainer
@@ -250,5 +251,56 @@ class FeedArticleStateRepositoryTest {
         assertTrue(byId.getValue(ids[4]).isRead)
         assertEquals(60_000L, byId.getValue(ids[4]).readAtEpochMillis)
         assertFalse("Post-cutoff article stays unread across All scope too", byId.getValue(ids[1]).isRead)
+    }
+
+    @Test
+    fun observeReaderArticleAndReaderQueue_preserveOrderAndIncludeAnchorArticleWhenMarkedRead() = runTest {
+        val clock = FakeClock(Instant.ofEpochMilli(10_000L))
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(clock = clock, feedLocalDataSource = localDataSource)
+        val repo = container.feedRepository
+
+        val folderId = localDataSource.insertFolder(Folder(name = "阅读", createdAtEpochMillis = 500L))
+        val feedId = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://journal.example.com/feed.xml",
+                siteUrl = "https://journal.example.com",
+                remoteTitle = "远端刊物",
+                customTitle = "纸感月刊",
+                folderId = folderId,
+                createdAtEpochMillis = 1_000L,
+            ),
+        )
+        val ids = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedId, title = "文章一", fetchedAt = 3_000L, effectiveDate = 3_000L, isRead = false),
+                sampleArticle(feedId = feedId, title = "文章二", fetchedAt = 2_000L, effectiveDate = 2_000L, isRead = true),
+                sampleArticle(feedId = feedId, title = "文章三", fetchedAt = 1_000L, effectiveDate = 1_000L, isRead = false, isStarred = true, starredAt = 8_000L),
+            ),
+        )
+
+        val detail = repo.observeReaderArticle(ids[0]).first()!!
+        assertEquals("纸感月刊", detail.feedDisplayTitle)
+        assertEquals("https://journal.example.com", detail.feedSiteUrl)
+        assertFalse(detail.isDetached)
+
+        // Even if anchorArticleId (ids[1]) is already marked Read, UNREAD snapshot queue still includes it in order
+        val unreadQueue = repo.getReaderQueue(
+            source = ReaderQueueSource.AllArticles(FeedFilter.UNREAD),
+            anchorArticleId = ids[1],
+        )
+        assertEquals(listOf(ids[0], ids[1], ids[2]), unreadQueue.map { it.articleId })
+
+        val folderAllQueue = repo.getReaderQueue(
+            source = ReaderQueueSource.FolderArticles(folderId, FeedFilter.ALL),
+            anchorArticleId = ids[0],
+        )
+        assertEquals(listOf("文章一", "文章二", "文章三"), folderAllQueue.map { it.title })
+
+        val starredQueue = repo.getReaderQueue(
+            source = ReaderQueueSource.StarredArticles,
+            anchorArticleId = ids[2],
+        )
+        assertEquals(listOf(ids[2]), starredQueue.map { it.articleId })
     }
 }

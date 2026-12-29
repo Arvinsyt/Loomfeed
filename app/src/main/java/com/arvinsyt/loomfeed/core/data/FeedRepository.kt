@@ -12,6 +12,9 @@ import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.FolderMutationResult
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
@@ -38,6 +41,13 @@ interface FeedRepository {
     ): Flow<PagingData<ArticleListItem>>
 
     fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>>
+
+    fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?>
+
+    suspend fun getReaderQueue(
+        source: ReaderQueueSource,
+        anchorArticleId: Long,
+    ): List<ReaderQueueItem>
 
     fun observeUnreadCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
 
@@ -120,6 +130,14 @@ class DefaultFeedRepository(
 
     override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> =
         localDataSource.observePagedStarredArticles()
+
+    override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> =
+        localDataSource.observeReaderArticle(articleId)
+
+    override suspend fun getReaderQueue(
+        source: ReaderQueueSource,
+        anchorArticleId: Long,
+    ): List<ReaderQueueItem> = localDataSource.getReaderQueue(source, anchorArticleId)
 
     override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> =
         localDataSource.observeUnreadCount(scope)

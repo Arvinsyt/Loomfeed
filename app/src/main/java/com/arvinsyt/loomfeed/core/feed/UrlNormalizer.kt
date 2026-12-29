@@ -63,6 +63,15 @@ object UrlNormalizer {
     fun originFaviconUrl(rawUrl: String): String? =
         originUrl(rawUrl)?.let { "$it/favicon.ico" }
 
+    fun extractDisplayHost(rawUrl: String?): String? {
+        val normalized = rawUrl?.let(::normalize) ?: return null
+        val host = runCatching { URI(normalized).host }.getOrNull()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return host.removePrefix("www.").ifEmpty { host }
+    }
+
     fun resolveUrl(baseUrl: String?, candidate: String?): String? {
         val trimmed = candidate?.trim().orEmpty()
         if (trimmed.isEmpty()) return null

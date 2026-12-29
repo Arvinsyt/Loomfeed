@@ -9,6 +9,9 @@ import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,6 +127,13 @@ interface FeedLocalDataSource {
     ): Flow<PagingData<ArticleListItem>>
 
     fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>>
+
+    fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?>
+
+    suspend fun getReaderQueue(
+        source: ReaderQueueSource,
+        anchorArticleId: Long,
+    ): List<ReaderQueueItem>
 
     fun observeUnreadCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
 

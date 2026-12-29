@@ -18,6 +18,7 @@ import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.NetworkStatus
+import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.core.network.FeedFetchResult
@@ -556,6 +557,52 @@ class RoomFeedLocalDataSourceTest {
         val syncResult = coordinator.syncFeed(resub.feed.id) as SyncSingleResult.Updated
         assertEquals(0, syncResult.insertedCount)
         assertEquals(2, localDataSource.observeTotalCount(ArticleListScope.Feed(resub.feed.id)).first())
+    }
+
+    @Test
+    fun observeReaderArticleAndReaderQueue_workForActiveAndDetachedArticlesInRoom() = runTest {
+        val folderId = localDataSource.insertFolder(Folder(name = "深度", createdAtEpochMillis = 100L))
+        val feedId = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://deep.example.com/rss.xml",
+                siteUrl = "https://deep.example.com",
+                remoteTitle = "深度远端",
+                customTitle = "深度自定义",
+                folderId = folderId,
+                createdAtEpochMillis = 200L,
+            ),
+        )
+        val ids = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedId, title = "最新文章", effectiveDate = 3_000L, isRead = false),
+                sampleArticle(feedId = feedId, title = "中间已读", effectiveDate = 2_000L, isRead = true),
+                sampleArticle(feedId = feedId, title = "最早收藏", effectiveDate = 1_000L, isRead = false, isStarred = true, starredAt = 9_000L),
+            ),
+        )
+
+        val detail = localDataSource.observeReaderArticle(ids[0]).first()!!
+        assertEquals("深度自定义", detail.feedDisplayTitle)
+        assertEquals("https://deep.example.com", detail.feedSiteUrl)
+        assertFalse(detail.isDetached)
+
+        val unreadWithAnchor = localDataSource.getReaderQueue(
+            source = ReaderQueueSource.FolderArticles(folderId, FeedFilter.UNREAD),
+            anchorArticleId = ids[1],
+        )
+        assertEquals(listOf(ids[0], ids[1], ids[2]), unreadWithAnchor.map { it.articleId })
+
+        val explicitOrder = localDataSource.getReaderQueue(
+            source = ReaderQueueSource.ExplicitIds(listOf(ids[2], ids[0])),
+            anchorArticleId = ids[2],
+        )
+        assertEquals(listOf("最早收藏", "最新文章"), explicitOrder.map { it.title })
+
+        // Unsubscribe -> starred becomes Detached Article and remains observable in reader
+        assertTrue(localDataSource.unsubscribeFeed(feedId))
+        val detachedDetail = localDataSource.observeReaderArticle(ids[2]).first()!!
+        assertTrue(detachedDetail.isDetached)
+        assertEquals("深度自定义", detachedDetail.feedDisplayTitle)
+        assertEquals("https://deep.example.com", detachedDetail.feedSiteUrl)
     }
 
     private fun sampleArticle(
