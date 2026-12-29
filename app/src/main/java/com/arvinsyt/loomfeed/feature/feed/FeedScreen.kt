@@ -133,7 +133,7 @@ fun FeedScreen(
                             onSwipeToggleRead = { onSwipeToggleRead(article) },
                             onSwipeToggleStarred = { onSwipeToggleStarred(article) },
                             modifier = Modifier.animateItem(
-                                fadeInSpec = motionScheme.fastEffectsSpec(),
+                                fadeInSpec = null,
                                 placementSpec = motionScheme.defaultSpatialSpec(),
                                 fadeOutSpec = motionScheme.fastEffectsSpec(),
                             ),

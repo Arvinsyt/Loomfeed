@@ -3,7 +3,6 @@ package com.arvinsyt.loomfeed.feature.feed
 import androidx.paging.PagingData
 import androidx.paging.testing.asSnapshot
 import com.arvinsyt.loomfeed.core.data.FeedRepository
-import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.Feed
@@ -18,6 +17,7 @@ import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
 import com.arvinsyt.loomfeed.testing.TestAppContainer
+import com.arvinsyt.loomfeed.testing.sampleArticle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -278,7 +278,7 @@ class FeedViewModelTest {
         val initialItems = viewModel.articles.asSnapshot()
         assertEquals(listOf("文章一", "文章二"), initialItems.map { it.title })
 
-        viewModel.onSwipeToggleRead(initialItems.first())
+        viewModel.toggleArticleReadStatus(initialItems.first())
         val afterSwipe = localDataSource.snapshotArticles().single { it.id == ids[0] }
         assertTrue(afterSwipe.isRead)
         assertEquals(10_000L, afterSwipe.readAtEpochMillis)
@@ -369,7 +369,7 @@ class FeedViewModelTest {
         val collector = backgroundScope.launch { viewModel.uiState.collect {} }
 
         val item = viewModel.articles.asSnapshot().single()
-        viewModel.onSwipeToggleStarred(item)
+        viewModel.toggleArticleStarredStatus(item)
 
         var stored = localDataSource.snapshotArticles().single { it.id == articleId }
         assertTrue(stored.isStarred)
@@ -473,32 +473,6 @@ class FeedViewModelTest {
 
         collector.cancel()
     }
-
-    private fun sampleArticle(
-        feedId: Long,
-        title: String,
-        fetchedAt: Long,
-        effectiveDate: Long,
-        isRead: Boolean = false,
-        readAt: Long? = null,
-        isStarred: Boolean = false,
-        starredAt: Long? = null,
-    ): Article = Article(
-        feedId = feedId,
-        remoteId = "guid-$title",
-        canonicalLink = "https://example.com/$title",
-        contentFingerprint = "fp-$title",
-        title = title,
-        summary = "摘要-$title",
-        bodyHtml = "<p>$title</p>",
-        bodyPlainText = title,
-        fetchedAtEpochMillis = fetchedAt,
-        effectiveDateEpochMillis = effectiveDate,
-        isRead = isRead,
-        readAtEpochMillis = readAt,
-        isStarred = isStarred,
-        starredAtEpochMillis = starredAt,
-    )
 
     private class FakeFeedRepository(
         unreadCount: Int = 0,

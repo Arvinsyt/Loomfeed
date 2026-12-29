@@ -96,17 +96,9 @@ class FeedScreenUiTest {
                     ),
                     feedArticles = pagingItems,
                     nowEpochMillis = nowMs,
-                    onSelectFilter = { selectedFilter = it },
-                    onManualSync = {},
-                    onOpenAddFeedSheet = {},
-                    onDismissAddFeedSheet = {},
-                    onAddFeedUrlChanged = {},
-                    onDiscoverFeeds = {},
-                    onToggleDiscoveredCandidate = {},
-                    onSubscribeSelectedFeeds = {},
-                    onImportOpmlClick = {},
-                    onArticleClick = {},
-                    onMessageShown = {},
+                    callbacks = FeedAppCallbacks(
+                        onSelectFilter = { selectedFilter = it },
+                    ),
                 )
             }
         }
@@ -183,27 +175,20 @@ class FeedScreenUiTest {
                     feedUiState = FeedUiState(addFeedSheet = sheetState),
                     feedArticles = emptyPaging,
                     nowEpochMillis = 1_767_000_000_000L,
-                    onSelectFilter = {},
-                    onManualSync = {},
-                    onOpenAddFeedSheet = {},
-                    onDismissAddFeedSheet = {},
-                    onAddFeedUrlChanged = {},
-                    onDiscoverFeeds = {},
-                    onToggleDiscoveredCandidate = { targetUrl ->
-                        sheetState = sheetState.copy(
-                            discoveredCandidates = sheetState.discoveredCandidates.map { item ->
-                                if (item.candidate.canonicalUrl == targetUrl && !item.candidate.isAlreadySubscribed) {
-                                    item.copy(isSelected = !item.isSelected)
-                                } else {
-                                    item
-                                }
-                            },
-                        )
-                    },
-                    onSubscribeSelectedFeeds = { subscribeClicked = true },
-                    onImportOpmlClick = {},
-                    onArticleClick = {},
-                    onMessageShown = {},
+                    callbacks = FeedAppCallbacks(
+                        onToggleDiscoveredCandidate = { targetUrl ->
+                            sheetState = sheetState.copy(
+                                discoveredCandidates = sheetState.discoveredCandidates.map { item ->
+                                    if (item.candidate.canonicalUrl == targetUrl && !item.candidate.isAlreadySubscribed) {
+                                        item.copy(isSelected = !item.isSelected)
+                                    } else {
+                                        item
+                                    }
+                                },
+                            )
+                        },
+                        onSubscribeSelectedFeeds = { subscribeClicked = true },
+                    ),
                 )
             }
         }
@@ -215,6 +200,7 @@ class FeedScreenUiTest {
 
         composeRule.onNodeWithText("快讯 JSON").performClick()
         composeRule.onNodeWithText(context.getString(R.string.action_subscribe_selected, 2)).performClick()
+        composeRule.waitForIdle()
         assertTrue(subscribeClicked)
     }
 
@@ -270,39 +256,31 @@ class FeedScreenUiTest {
                     ),
                     feedArticles = pagingItems,
                     nowEpochMillis = nowMs,
-                    onSelectFilter = {},
-                    onManualSync = {},
-                    onOpenAddFeedSheet = {},
-                    onDismissAddFeedSheet = {},
-                    onAddFeedUrlChanged = {},
-                    onDiscoverFeeds = {},
-                    onToggleDiscoveredCandidate = {},
-                    onSubscribeSelectedFeeds = {},
-                    onImportOpmlClick = {},
-                    onArticleClick = {},
-                    onSwipeToggleRead = { target ->
-                        allArticles = allArticles.map { item ->
-                            if (item.id == target.id) item.copy(isRead = !item.isRead) else item
-                        }
-                        if (!target.isRead) {
-                            val id = nextMsgId++
-                            pendingMessage = FeedSnackbarMessage.MarkedReadWithUndo(id = id, articleId = target.id)
-                        }
-                    },
-                    onSwipeToggleStarred = { target ->
-                        allArticles = allArticles.map { item ->
-                            if (item.id == target.id) item.copy(isStarred = !item.isStarred) else item
-                        }
-                    },
-                    onUndoMarkAsRead = { articleId, messageId ->
-                        if (pendingMessage?.id == messageId) pendingMessage = null
-                        allArticles = allArticles.map { item ->
-                            if (item.id == articleId) item.copy(isRead = false) else item
-                        }
-                    },
-                    onMessageShown = { messageId ->
-                        if (pendingMessage?.id == messageId) pendingMessage = null
-                    },
+                    callbacks = FeedAppCallbacks(
+                        onSwipeToggleRead = { target ->
+                            allArticles = allArticles.map { item ->
+                                if (item.id == target.id) item.copy(isRead = !item.isRead) else item
+                            }
+                            if (!target.isRead) {
+                                val id = nextMsgId++
+                                pendingMessage = FeedSnackbarMessage.MarkedReadWithUndo(id = id, articleId = target.id)
+                            }
+                        },
+                        onSwipeToggleStarred = { target ->
+                            allArticles = allArticles.map { item ->
+                                if (item.id == target.id) item.copy(isStarred = !item.isStarred) else item
+                            }
+                        },
+                        onUndoMarkAsRead = { articleId, messageId ->
+                            if (pendingMessage?.id == messageId) pendingMessage = null
+                            allArticles = allArticles.map { item ->
+                                if (item.id == articleId) item.copy(isRead = false) else item
+                            }
+                        },
+                        onMessageShown = { messageId ->
+                            if (pendingMessage?.id == messageId) pendingMessage = null
+                        },
+                    ),
                 )
             }
         }
@@ -367,35 +345,26 @@ class FeedScreenUiTest {
                     ),
                     feedArticles = pagingItems,
                     nowEpochMillis = nowMs,
-                    onSelectFilter = {},
-                    onManualSync = {},
-                    onOpenAddFeedSheet = {},
-                    onDismissAddFeedSheet = {},
-                    onAddFeedUrlChanged = {},
-                    onDiscoverFeeds = {},
-                    onToggleDiscoveredCandidate = {},
-                    onSubscribeSelectedFeeds = {},
-                    onImportOpmlClick = {},
-                    onArticleClick = {},
-                    onArticleLongPress = { contextMenuArticle = it },
-                    onDismissArticleContextMenu = { contextMenuArticle = null },
-                    onShareArticle = {
-                        sharedArticleId = it.id
-                        contextMenuArticle = null
-                    },
-                    onOpenMarkAllAsRead = {
-                        markAllDialog = MarkAllAsReadDialogState(
-                            scope = MarkAllAsReadScope.All,
-                            cutoffEpochMillis = nowMs,
-                            unreadCountSnapshot = 1,
-                        )
-                    },
-                    onConfirmMarkAllAsRead = {
-                        confirmedMarkAll = true
-                        markAllDialog = null
-                    },
-                    onDismissMarkAllAsRead = { markAllDialog = null },
-                    onMessageShown = {},
+                    callbacks = FeedAppCallbacks(
+                        onArticleLongPress = { contextMenuArticle = it },
+                        onDismissArticleContextMenu = { contextMenuArticle = null },
+                        onShareArticle = {
+                            sharedArticleId = it.id
+                            contextMenuArticle = null
+                        },
+                        onOpenMarkAllAsRead = {
+                            markAllDialog = MarkAllAsReadDialogState(
+                                scope = MarkAllAsReadScope.All,
+                                cutoffEpochMillis = nowMs,
+                                unreadCountSnapshot = 1,
+                            )
+                        },
+                        onConfirmMarkAllAsRead = {
+                            confirmedMarkAll = true
+                            markAllDialog = null
+                        },
+                        onDismissMarkAllAsRead = { markAllDialog = null },
+                    ),
                 )
             }
         }
@@ -408,12 +377,14 @@ class FeedScreenUiTest {
         ).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.action_open_original)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.action_share_article)).performClick()
+        composeRule.waitForIdle()
         assertEquals(201L, sharedArticleId)
 
         // Top bar Mark All as Read opens confirmation dialog and confirms
         composeRule.onNodeWithContentDescription(context.getString(R.string.cd_mark_all_as_read)).performClick()
         composeRule.onNodeWithText(context.getString(R.string.dialog_mark_all_read_title)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.action_confirm_mark_all_read)).performClick()
+        composeRule.waitForIdle()
         assertTrue(confirmedMarkAll)
     }
 }

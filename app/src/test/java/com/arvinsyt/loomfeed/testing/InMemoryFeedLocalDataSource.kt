@@ -116,26 +116,27 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
         articleId: Long,
         isRead: Boolean,
         readAtEpochMillis: Long?,
-    ): Boolean = mutex.withLock {
-        var updated = false
-        articlesFlow.value = articlesFlow.value.map { existing ->
-            if (existing.id != articleId) {
-                existing
-            } else {
-                updated = true
-                existing.copy(
-                    isRead = isRead,
-                    readAtEpochMillis = readAtEpochMillis,
-                )
-            }
-        }
-        updated
+    ): Boolean = updateArticleById(articleId) { existing ->
+        existing.copy(
+            isRead = isRead,
+            readAtEpochMillis = readAtEpochMillis,
+        )
     }
 
     override suspend fun setArticleStarredStatus(
         articleId: Long,
         isStarred: Boolean,
         starredAtEpochMillis: Long?,
+    ): Boolean = updateArticleById(articleId) { existing ->
+        existing.copy(
+            isStarred = isStarred,
+            starredAtEpochMillis = starredAtEpochMillis,
+        )
+    }
+
+    private suspend fun updateArticleById(
+        articleId: Long,
+        transform: (Article) -> Article,
     ): Boolean = mutex.withLock {
         var updated = false
         articlesFlow.value = articlesFlow.value.map { existing ->
@@ -143,10 +144,7 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
                 existing
             } else {
                 updated = true
-                existing.copy(
-                    isStarred = isStarred,
-                    starredAtEpochMillis = starredAtEpochMillis,
-                )
+                transform(existing)
             }
         }
         updated

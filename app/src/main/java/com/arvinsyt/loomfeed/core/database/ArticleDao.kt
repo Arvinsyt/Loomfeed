@@ -104,20 +104,7 @@ interface ArticleDao {
 
     @Query(
         """
-        SELECT
-            a.id AS id,
-            a.feed_id AS feed_id,
-            COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
-            f.favicon_url AS feed_favicon_url,
-            a.canonical_link AS canonical_link,
-            a.title AS title,
-            a.summary AS summary,
-            a.cover_image_url AS cover_image_url,
-            a.effective_date AS effective_date,
-            a.is_read AS is_read,
-            a.is_starred AS is_starred
-        FROM articles a
-        LEFT JOIN feeds f ON a.feed_id = f.id
+        $ARTICLE_CARD_SELECT
         WHERE a.is_read = 0
         ORDER BY a.effective_date DESC, a.id DESC
         """,
@@ -126,20 +113,7 @@ interface ArticleDao {
 
     @Query(
         """
-        SELECT
-            a.id AS id,
-            a.feed_id AS feed_id,
-            COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
-            f.favicon_url AS feed_favicon_url,
-            a.canonical_link AS canonical_link,
-            a.title AS title,
-            a.summary AS summary,
-            a.cover_image_url AS cover_image_url,
-            a.effective_date AS effective_date,
-            a.is_read AS is_read,
-            a.is_starred AS is_starred
-        FROM articles a
-        LEFT JOIN feeds f ON a.feed_id = f.id
+        $ARTICLE_CARD_SELECT
         WHERE a.is_read = 0 OR a.id IN (:retainedArticleIds)
         ORDER BY a.effective_date DESC, a.id DESC
         """,
@@ -148,20 +122,7 @@ interface ArticleDao {
 
     @Query(
         """
-        SELECT
-            a.id AS id,
-            a.feed_id AS feed_id,
-            COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
-            f.favicon_url AS feed_favicon_url,
-            a.canonical_link AS canonical_link,
-            a.title AS title,
-            a.summary AS summary,
-            a.cover_image_url AS cover_image_url,
-            a.effective_date AS effective_date,
-            a.is_read AS is_read,
-            a.is_starred AS is_starred
-        FROM articles a
-        LEFT JOIN feeds f ON a.feed_id = f.id
+        $ARTICLE_CARD_SELECT
         ORDER BY a.effective_date DESC, a.id DESC
         """,
     )
@@ -246,4 +207,23 @@ interface ArticleDao {
 
     @Query("SELECT COUNT(*) FROM articles")
     fun observeTotalCount(): Flow<Int>
+
+    private companion object {
+        const val ARTICLE_CARD_SELECT = """
+            SELECT
+                a.id AS id,
+                a.feed_id AS feed_id,
+                COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
+                f.favicon_url AS feed_favicon_url,
+                a.canonical_link AS canonical_link,
+                a.title AS title,
+                a.summary AS summary,
+                a.cover_image_url AS cover_image_url,
+                a.effective_date AS effective_date,
+                a.is_read AS is_read,
+                a.is_starred AS is_starred
+            FROM articles a
+            LEFT JOIN feeds f ON a.feed_id = f.id
+        """
+    }
 }

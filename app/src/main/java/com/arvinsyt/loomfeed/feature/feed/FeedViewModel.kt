@@ -170,12 +170,29 @@ class FeedViewModel(
         }
     }
 
-    fun onSwipeToggleRead(article: ArticleListItem) {
-        toggleReadStatus(article)
+    fun toggleArticleReadStatus(article: ArticleListItem) {
+        val targetRead = !article.isRead
+        retainedReadArticleIds.update { it - article.id }
+        viewModelScope.launch {
+            val updated = feedRepository.setArticleReadStatus(article.id, isRead = targetRead)
+            if (updated && targetRead && localState.value.selectedFilter == FeedFilter.UNREAD) {
+                localState.update {
+                    it.copy(
+                        pendingMessage = FeedSnackbarMessage.MarkedReadWithUndo(
+                            id = nextMessageId(),
+                            articleId = article.id,
+                        ),
+                    )
+                }
+            }
+        }
     }
 
-    fun onSwipeToggleStarred(article: ArticleListItem) {
-        toggleStarredStatus(article)
+    fun toggleArticleStarredStatus(article: ArticleListItem) {
+        val targetStarred = !article.isStarred
+        viewModelScope.launch {
+            feedRepository.setArticleStarredStatus(article.id, isStarred = targetStarred)
+        }
     }
 
     fun onUndoMarkAsRead(articleId: Long, messageId: Long) {
@@ -197,23 +214,23 @@ class FeedViewModel(
     fun onContextToggleRead() {
         val article = localState.value.contextMenuArticle ?: return
         dismissArticleContextMenu()
-        toggleReadStatus(article)
+        toggleArticleReadStatus(article)
     }
 
     fun onContextToggleStarred() {
         val article = localState.value.contextMenuArticle ?: return
         dismissArticleContextMenu()
-        toggleStarredStatus(article)
+        toggleArticleStarredStatus(article)
     }
 
-    fun openMarkAllAsReadDialog(scope: MarkAllAsReadScope = MarkAllAsReadScope.All) {
+    fun openMarkAllAsReadDialog() {
         val unreadSnapshot = uiState.value.unreadCount
-        if (unreadSnapshot <= 0 && scope == MarkAllAsReadScope.All) return
+        if (unreadSnapshot <= 0) return
         val cutoffEpochMillis = clock.now().toEpochMilli()
         localState.update {
             it.copy(
                 markAllAsReadDialog = MarkAllAsReadDialogState(
-                    scope = scope,
+                    scope = MarkAllAsReadScope.All,
                     cutoffEpochMillis = cutoffEpochMillis,
                     unreadCountSnapshot = unreadSnapshot,
                 ),
@@ -234,31 +251,6 @@ class FeedViewModel(
                 scope = dialog.scope,
                 cutoffEpochMillis = dialog.cutoffEpochMillis,
             )
-        }
-    }
-
-    private fun toggleReadStatus(article: ArticleListItem) {
-        val targetRead = !article.isRead
-        retainedReadArticleIds.update { it - article.id }
-        viewModelScope.launch {
-            val updated = feedRepository.setArticleReadStatus(article.id, isRead = targetRead)
-            if (updated && targetRead && localState.value.selectedFilter == FeedFilter.UNREAD) {
-                localState.update {
-                    it.copy(
-                        pendingMessage = FeedSnackbarMessage.MarkedReadWithUndo(
-                            id = nextMessageId(),
-                            articleId = article.id,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    private fun toggleStarredStatus(article: ArticleListItem) {
-        val targetStarred = !article.isStarred
-        viewModelScope.launch {
-            feedRepository.setArticleStarredStatus(article.id, isStarred = targetStarred)
         }
     }
 

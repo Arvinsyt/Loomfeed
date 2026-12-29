@@ -3,17 +3,17 @@ package com.arvinsyt.loomfeed.core.ui
 import kotlin.math.abs
 import kotlin.math.sign
 
-const val SWIPE_THRESHOLD_DP = 72f
-const val SWIPE_MAX_OFFSET_DP = 112f
-const val SWIPE_EDGE_GUARD_MIN_DP = 24f
-const val SWIPE_DIRECTION_CONE_RATIO = 1.5f
+internal const val SWIPE_THRESHOLD_DP = 72f
+internal const val SWIPE_MAX_OFFSET_DP = 112f
+internal const val SWIPE_EDGE_GUARD_MIN_DP = 24f
+private const val SWIPE_DIRECTION_CONE_RATIO = 1.5f
 
-enum class SwipeCardAction {
+internal enum class SwipeCardAction {
     TOGGLE_READ,
     TOGGLE_STARRED,
 }
 
-fun calculateRubberBandOffset(
+internal fun calculateRubberBandOffset(
     rawDeltaPx: Float,
     thresholdPx: Float,
     maxOffsetPx: Float,
@@ -31,7 +31,7 @@ fun calculateRubberBandOffset(
     return sign(rawDeltaPx) * damped.coerceAtMost(maxOffsetPx)
 }
 
-fun isWithinSystemEdgeGuard(
+internal fun isWithinSystemEdgeGuard(
     touchXInWindowPx: Float,
     windowWidthPx: Float,
     systemGestureLeftPx: Float,
@@ -44,18 +44,18 @@ fun isWithinSystemEdgeGuard(
     return touchXInWindowPx < leftGuard || touchXInWindowPx > (windowWidthPx - rightGuard)
 }
 
-fun isHorizontalSwipeInCone(
+internal fun isHorizontalSwipeInCone(
     dx: Float,
     dy: Float,
 ): Boolean = abs(dx) > SWIPE_DIRECTION_CONE_RATIO * abs(dy)
 
-fun shouldTriggerThresholdHaptic(
-    previousOffsetPx: Float,
+internal fun shouldTriggerThresholdHaptic(
+    alreadyTriggeredInGesture: Boolean,
     newOffsetPx: Float,
     thresholdPx: Float,
-): Boolean = abs(previousOffsetPx) < thresholdPx && abs(newOffsetPx) >= thresholdPx
+): Boolean = !alreadyTriggeredInGesture && abs(newOffsetPx) >= thresholdPx
 
-fun resolveSwipeAction(
+internal fun resolveSwipeAction(
     finalOffsetPx: Float,
     thresholdPx: Float,
 ): SwipeCardAction? = when {

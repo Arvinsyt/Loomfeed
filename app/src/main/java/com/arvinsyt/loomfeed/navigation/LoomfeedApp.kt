@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,33 @@ import kotlinx.coroutines.flow.flowOf
 
 private const val PREVIEW_NOW_EPOCH_MILLIS = 1_767_000_000_000L
 
+@Immutable
+internal data class FeedAppCallbacks(
+    val onSelectFilter: (FeedFilter) -> Unit = {},
+    val onManualSync: () -> Unit = {},
+    val onOpenAddFeedSheet: () -> Unit = {},
+    val onDismissAddFeedSheet: () -> Unit = {},
+    val onAddFeedUrlChanged: (String) -> Unit = {},
+    val onDiscoverFeeds: () -> Unit = {},
+    val onToggleDiscoveredCandidate: (String) -> Unit = {},
+    val onSubscribeSelectedFeeds: () -> Unit = {},
+    val onImportOpmlClick: () -> Unit = {},
+    val onArticleClick: (ArticleListItem) -> Unit = {},
+    val onArticleLongPress: (ArticleListItem) -> Unit = {},
+    val onSwipeToggleRead: (ArticleListItem) -> Unit = {},
+    val onSwipeToggleStarred: (ArticleListItem) -> Unit = {},
+    val onUndoMarkAsRead: (Long, Long) -> Unit = { _, _ -> },
+    val onContextToggleRead: () -> Unit = {},
+    val onContextToggleStarred: () -> Unit = {},
+    val onDismissArticleContextMenu: () -> Unit = {},
+    val onShareArticle: (ArticleListItem) -> Unit = {},
+    val onOpenOriginalArticle: (ArticleListItem) -> Unit = {},
+    val onOpenMarkAllAsRead: () -> Unit = {},
+    val onConfirmMarkAllAsRead: () -> Unit = {},
+    val onDismissMarkAllAsRead: () -> Unit = {},
+    val onMessageShown: (Long) -> Unit = {},
+)
+
 @Composable
 fun LoomfeedApp(
     modifier: Modifier = Modifier,
@@ -82,17 +110,7 @@ fun LoomfeedApp(
             feedUiState = FeedUiState(),
             feedArticles = emptyItems,
             nowEpochMillis = PREVIEW_NOW_EPOCH_MILLIS,
-            onSelectFilter = {},
-            onManualSync = {},
-            onOpenAddFeedSheet = {},
-            onDismissAddFeedSheet = {},
-            onAddFeedUrlChanged = {},
-            onDiscoverFeeds = {},
-            onToggleDiscoveredCandidate = {},
-            onSubscribeSelectedFeeds = {},
-            onImportOpmlClick = {},
-            onArticleClick = {},
-            onMessageShown = {},
+            callbacks = FeedAppCallbacks(),
             modifier = modifier,
         )
         return
@@ -118,37 +136,39 @@ fun LoomfeedApp(
         feedUiState = feedUiState,
         feedArticles = feedArticles,
         nowEpochMillis = clock.now().toEpochMilli(),
-        onSelectFilter = feedViewModel::selectFilter,
-        onManualSync = feedViewModel::onManualSync,
-        onOpenAddFeedSheet = feedViewModel::openAddFeedSheet,
-        onDismissAddFeedSheet = feedViewModel::dismissAddFeedSheet,
-        onAddFeedUrlChanged = feedViewModel::onAddFeedUrlChanged,
-        onDiscoverFeeds = feedViewModel::discoverFeeds,
-        onToggleDiscoveredCandidate = feedViewModel::toggleDiscoveredCandidate,
-        onSubscribeSelectedFeeds = feedViewModel::subscribeSelectedFeeds,
-        onImportOpmlClick = feedViewModel::onImportOpmlClick,
-        onArticleClick = feedViewModel::onArticleClick,
-        onArticleLongPress = feedViewModel::onArticleLongPress,
-        onSwipeToggleRead = feedViewModel::onSwipeToggleRead,
-        onSwipeToggleStarred = feedViewModel::onSwipeToggleStarred,
-        onUndoMarkAsRead = feedViewModel::onUndoMarkAsRead,
-        onContextToggleRead = feedViewModel::onContextToggleRead,
-        onContextToggleStarred = feedViewModel::onContextToggleStarred,
-        onDismissArticleContextMenu = feedViewModel::dismissArticleContextMenu,
-        onShareArticle = { article ->
-            feedViewModel.dismissArticleContextMenu()
-            shareArticle(context, article.title, article.canonicalLink)
-        },
-        onOpenOriginalArticle = { article ->
-            feedViewModel.dismissArticleContextMenu()
-            article.canonicalLink?.let { url ->
-                openArticleInBrowser(context, url, customTabToolbarColor)
-            }
-        },
-        onOpenMarkAllAsRead = { feedViewModel.openMarkAllAsReadDialog() },
-        onConfirmMarkAllAsRead = feedViewModel::confirmMarkAllAsRead,
-        onDismissMarkAllAsRead = feedViewModel::dismissMarkAllAsReadDialog,
-        onMessageShown = feedViewModel::onMessageShown,
+        callbacks = FeedAppCallbacks(
+            onSelectFilter = feedViewModel::selectFilter,
+            onManualSync = feedViewModel::onManualSync,
+            onOpenAddFeedSheet = feedViewModel::openAddFeedSheet,
+            onDismissAddFeedSheet = feedViewModel::dismissAddFeedSheet,
+            onAddFeedUrlChanged = feedViewModel::onAddFeedUrlChanged,
+            onDiscoverFeeds = feedViewModel::discoverFeeds,
+            onToggleDiscoveredCandidate = feedViewModel::toggleDiscoveredCandidate,
+            onSubscribeSelectedFeeds = feedViewModel::subscribeSelectedFeeds,
+            onImportOpmlClick = feedViewModel::onImportOpmlClick,
+            onArticleClick = feedViewModel::onArticleClick,
+            onArticleLongPress = feedViewModel::onArticleLongPress,
+            onSwipeToggleRead = feedViewModel::toggleArticleReadStatus,
+            onSwipeToggleStarred = feedViewModel::toggleArticleStarredStatus,
+            onUndoMarkAsRead = feedViewModel::onUndoMarkAsRead,
+            onContextToggleRead = feedViewModel::onContextToggleRead,
+            onContextToggleStarred = feedViewModel::onContextToggleStarred,
+            onDismissArticleContextMenu = feedViewModel::dismissArticleContextMenu,
+            onShareArticle = { article ->
+                feedViewModel.dismissArticleContextMenu()
+                shareArticle(context, article.title, article.canonicalLink)
+            },
+            onOpenOriginalArticle = { article ->
+                feedViewModel.dismissArticleContextMenu()
+                article.canonicalLink?.let { url ->
+                    openArticleInBrowser(context, url, customTabToolbarColor)
+                }
+            },
+            onOpenMarkAllAsRead = feedViewModel::openMarkAllAsReadDialog,
+            onConfirmMarkAllAsRead = feedViewModel::confirmMarkAllAsRead,
+            onDismissMarkAllAsRead = feedViewModel::dismissMarkAllAsReadDialog,
+            onMessageShown = feedViewModel::onMessageShown,
+        ),
         modifier = modifier,
     )
 }
@@ -159,30 +179,8 @@ internal fun LoomfeedAppContent(
     feedUiState: FeedUiState,
     feedArticles: LazyPagingItems<ArticleListItem>,
     nowEpochMillis: Long,
-    onSelectFilter: (FeedFilter) -> Unit,
-    onManualSync: () -> Unit,
-    onOpenAddFeedSheet: () -> Unit,
-    onDismissAddFeedSheet: () -> Unit,
-    onAddFeedUrlChanged: (String) -> Unit,
-    onDiscoverFeeds: () -> Unit,
-    onToggleDiscoveredCandidate: (String) -> Unit,
-    onSubscribeSelectedFeeds: () -> Unit,
-    onImportOpmlClick: () -> Unit,
-    onArticleClick: (ArticleListItem) -> Unit,
-    onMessageShown: (Long) -> Unit,
+    callbacks: FeedAppCallbacks,
     modifier: Modifier = Modifier,
-    onArticleLongPress: (ArticleListItem) -> Unit = {},
-    onSwipeToggleRead: (ArticleListItem) -> Unit = {},
-    onSwipeToggleStarred: (ArticleListItem) -> Unit = {},
-    onUndoMarkAsRead: (Long, Long) -> Unit = { _, _ -> },
-    onContextToggleRead: () -> Unit = {},
-    onContextToggleStarred: () -> Unit = {},
-    onDismissArticleContextMenu: () -> Unit = {},
-    onShareArticle: (ArticleListItem) -> Unit = {},
-    onOpenOriginalArticle: (ArticleListItem) -> Unit = {},
-    onOpenMarkAllAsRead: () -> Unit = {},
-    onConfirmMarkAllAsRead: () -> Unit = {},
-    onDismissMarkAllAsRead: () -> Unit = {},
 ) {
     var currentTab by rememberSaveable { mutableStateOf(TopLevelTab.FEED) }
     val feedBackStack = rememberNavBackStack(LoomfeedDestination.Feed)
@@ -216,9 +214,9 @@ internal fun LoomfeedAppContent(
                 result == SnackbarResult.ActionPerformed &&
                 pendingMessage is FeedSnackbarMessage.MarkedReadWithUndo
             ) {
-                onUndoMarkAsRead(pendingMessage.articleId, pendingMessage.id)
+                callbacks.onUndoMarkAsRead(pendingMessage.articleId, pendingMessage.id)
             } else {
-                onMessageShown(pendingMessage.id)
+                callbacks.onMessageShown(pendingMessage.id)
             }
         }
     }
@@ -233,14 +231,14 @@ internal fun LoomfeedAppContent(
                 uiState = feedUiState,
                 articles = feedArticles,
                 nowEpochMillis = nowEpochMillis,
-                onSelectFilter = onSelectFilter,
-                onManualSync = onManualSync,
-                onAddFeedClick = onOpenAddFeedSheet,
-                onImportOpmlClick = onImportOpmlClick,
-                onArticleClick = onArticleClick,
-                onArticleLongPress = onArticleLongPress,
-                onSwipeToggleRead = onSwipeToggleRead,
-                onSwipeToggleStarred = onSwipeToggleStarred,
+                onSelectFilter = callbacks.onSelectFilter,
+                onManualSync = callbacks.onManualSync,
+                onAddFeedClick = callbacks.onOpenAddFeedSheet,
+                onImportOpmlClick = callbacks.onImportOpmlClick,
+                onArticleClick = callbacks.onArticleClick,
+                onArticleLongPress = callbacks.onArticleLongPress,
+                onSwipeToggleRead = callbacks.onSwipeToggleRead,
+                onSwipeToggleStarred = callbacks.onSwipeToggleStarred,
             )
         }
         entry<LoomfeedDestination.Starred> {
@@ -248,8 +246,8 @@ internal fun LoomfeedAppContent(
         }
         entry<LoomfeedDestination.Subscriptions> {
             SubscriptionsScreen(
-                onAddFeedClick = onOpenAddFeedSheet,
-                onImportOpmlClick = onImportOpmlClick,
+                onAddFeedClick = callbacks.onOpenAddFeedSheet,
+                onImportOpmlClick = callbacks.onImportOpmlClick,
             )
         }
     }
@@ -287,7 +285,7 @@ internal fun LoomfeedAppContent(
                 actions = {
                     if (currentTab == TopLevelTab.FEED && feedUiState.hasActiveFeeds) {
                         IconButton(
-                            onClick = onOpenMarkAllAsRead,
+                            onClick = callbacks.onOpenMarkAllAsRead,
                             enabled = feedUiState.unreadCount > 0,
                         ) {
                             Icon(
@@ -297,7 +295,7 @@ internal fun LoomfeedAppContent(
                         }
                     }
                     if (currentTab == TopLevelTab.FEED || currentTab == TopLevelTab.SUBSCRIPTIONS) {
-                        IconButton(onClick = onOpenAddFeedSheet) {
+                        IconButton(onClick = callbacks.onOpenAddFeedSheet) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_add),
                                 contentDescription = stringResource(R.string.cd_add_feed),
@@ -385,11 +383,11 @@ internal fun LoomfeedAppContent(
     if (feedUiState.addFeedSheet.isOpen) {
         AddFeedModalBottomSheet(
             state = feedUiState.addFeedSheet,
-            onUrlInputChange = onAddFeedUrlChanged,
-            onDiscover = onDiscoverFeeds,
-            onToggleCandidate = onToggleDiscoveredCandidate,
-            onSubscribeSelected = onSubscribeSelectedFeeds,
-            onDismissRequest = onDismissAddFeedSheet,
+            onUrlInputChange = callbacks.onAddFeedUrlChanged,
+            onDiscover = callbacks.onDiscoverFeeds,
+            onToggleCandidate = callbacks.onToggleDiscoveredCandidate,
+            onSubscribeSelected = callbacks.onSubscribeSelectedFeeds,
+            onDismissRequest = callbacks.onDismissAddFeedSheet,
         )
     }
 
@@ -397,11 +395,11 @@ internal fun LoomfeedAppContent(
     if (contextMenuArticle != null) {
         ArticleContextMenuSheet(
             article = contextMenuArticle,
-            onToggleRead = onContextToggleRead,
-            onToggleStarred = onContextToggleStarred,
-            onShare = { onShareArticle(contextMenuArticle) },
-            onOpenOriginal = { onOpenOriginalArticle(contextMenuArticle) },
-            onDismissRequest = onDismissArticleContextMenu,
+            onToggleRead = callbacks.onContextToggleRead,
+            onToggleStarred = callbacks.onContextToggleStarred,
+            onShare = { callbacks.onShareArticle(contextMenuArticle) },
+            onOpenOriginal = { callbacks.onOpenOriginalArticle(contextMenuArticle) },
+            onDismissRequest = callbacks.onDismissArticleContextMenu,
         )
     }
 
@@ -409,8 +407,8 @@ internal fun LoomfeedAppContent(
     if (markAllDialog != null) {
         MarkAllAsReadDialog(
             unreadCount = markAllDialog.unreadCountSnapshot,
-            onConfirm = onConfirmMarkAllAsRead,
-            onDismissRequest = onDismissMarkAllAsRead,
+            onConfirm = callbacks.onConfirmMarkAllAsRead,
+            onDismissRequest = callbacks.onDismissMarkAllAsRead,
         )
     }
 }

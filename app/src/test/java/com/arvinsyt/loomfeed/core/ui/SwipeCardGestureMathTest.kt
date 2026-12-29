@@ -51,16 +51,21 @@ class SwipeCardGestureMathTest {
     }
 
     @Test
-    fun thresholdHapticAndAction_triggerOnceAt72dpThreshold() {
+    fun thresholdHapticAndAction_triggerOncePerGestureEvenWithBoundaryJitter() {
         val threshold = 72f
 
-        // Crossing into threshold triggers haptic once
-        assertTrue(shouldTriggerThresholdHaptic(previousOffsetPx = 70f, newOffsetPx = 72f, thresholdPx = threshold))
-        assertFalse(shouldTriggerThresholdHaptic(previousOffsetPx = 72f, newOffsetPx = 90f, thresholdPx = threshold))
-        assertFalse(shouldTriggerThresholdHaptic(previousOffsetPx = 90f, newOffsetPx = 60f, thresholdPx = threshold))
-        // Left crossing
-        assertTrue(shouldTriggerThresholdHaptic(previousOffsetPx = -71f, newOffsetPx = -72.5f, thresholdPx = threshold))
-        assertFalse(shouldTriggerThresholdHaptic(previousOffsetPx = -72.5f, newOffsetPx = -95f, thresholdPx = threshold))
+        // First crossing at 72dp triggers haptic once
+        assertFalse(shouldTriggerThresholdHaptic(alreadyTriggeredInGesture = false, newOffsetPx = 71.8f, thresholdPx = threshold))
+        assertTrue(shouldTriggerThresholdHaptic(alreadyTriggeredInGesture = false, newOffsetPx = 72f, thresholdPx = threshold))
+
+        // Subsequent movement or boundary jitter in the same gesture must not re-trigger
+        assertFalse(shouldTriggerThresholdHaptic(alreadyTriggeredInGesture = true, newOffsetPx = 90f, thresholdPx = threshold))
+        assertFalse(shouldTriggerThresholdHaptic(alreadyTriggeredInGesture = true, newOffsetPx = 71.8f, thresholdPx = threshold))
+        assertFalse(shouldTriggerThresholdHaptic(alreadyTriggeredInGesture = true, newOffsetPx = 72.1f, thresholdPx = threshold))
+
+        // Left crossing on fresh gesture
+        assertTrue(shouldTriggerThresholdHaptic(alreadyTriggeredInGesture = false, newOffsetPx = -72.5f, thresholdPx = threshold))
+        assertFalse(shouldTriggerThresholdHaptic(alreadyTriggeredInGesture = true, newOffsetPx = -95f, thresholdPx = threshold))
 
         // Action resolution
         assertEquals(SwipeCardAction.TOGGLE_READ, resolveSwipeAction(72f, threshold))

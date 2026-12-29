@@ -1,13 +1,13 @@
 package com.arvinsyt.loomfeed.core.data
 
 import androidx.paging.testing.asSnapshot
-import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
 import com.arvinsyt.loomfeed.testing.TestAppContainer
+import com.arvinsyt.loomfeed.testing.sampleArticle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -244,30 +244,4 @@ class FeedArticleStateRepositoryTest {
         assertEquals(60_000L, byId.getValue(ids[4]).readAtEpochMillis)
         assertFalse("Post-cutoff article stays unread across All scope too", byId.getValue(ids[1]).isRead)
     }
-
-    private fun sampleArticle(
-        feedId: Long,
-        title: String,
-        fetchedAt: Long,
-        effectiveDate: Long,
-        isRead: Boolean = false,
-        readAt: Long? = null,
-        isStarred: Boolean = false,
-        starredAt: Long? = null,
-    ): Article = Article(
-        feedId = feedId,
-        remoteId = "guid-$title",
-        canonicalLink = "https://example.com/$title",
-        contentFingerprint = "fp-$title",
-        title = title,
-        summary = "摘要-$title",
-        bodyHtml = "<p>$title</p>",
-        bodyPlainText = title,
-        fetchedAtEpochMillis = fetchedAt,
-        effectiveDateEpochMillis = effectiveDate,
-        isRead = isRead,
-        readAtEpochMillis = readAt,
-        isStarred = isStarred,
-        starredAtEpochMillis = starredAt,
-    )
 }

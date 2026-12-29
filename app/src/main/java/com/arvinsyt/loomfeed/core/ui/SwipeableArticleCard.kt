@@ -1,7 +1,7 @@
 package com.arvinsyt.loomfeed.core.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -25,12 +25,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,6 +51,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -83,7 +88,10 @@ fun SwipeableArticleCard(
     val currentSpringSpec by rememberUpdatedState(motionScheme.defaultSpatialSpec<Float>())
 
     val cardLeftInWindowPx = remember { mutableFloatStateOf(0f) }
-    val offsetX = remember(article.id) { Animatable(0f) }
+    var displayOffsetPx by remember(article.id) { mutableFloatStateOf(0f) }
+    // +1 for right-swipe reveal, -1 for left-swipe reveal, 0 when settled; prevents spring overshoot flashing opposite side
+    var activeSwipeDirection by remember(article.id) { mutableIntStateOf(0) }
+    var springBackJob by remember(article.id) { mutableStateOf<Job?>(null) }
 
     val toggleReadActionLabel = stringResource(
         if (article.isRead) R.string.action_mark_unread else R.string.action_mark_read,
@@ -117,6 +125,30 @@ fun SwipeableArticleCard(
         )
     }
 
+    fun launchSpringBack(fromOffset: Float) {
+        springBackJob?.cancel()
+        if (fromOffset == 0f) {
+            displayOffsetPx = 0f
+            activeSwipeDirection = 0
+            return
+        }
+        springBackJob = coroutineScope.launch {
+            try {
+                animate(
+                    initialValue = fromOffset,
+                    targetValue = 0f,
+                    animationSpec = currentSpringSpec,
+                ) { value, _ ->
+                    displayOffsetPx = value
+                }
+            } finally {
+                if (displayOffsetPx == 0f) {
+                    activeSwipeDirection = 0
+                }
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -144,73 +176,86 @@ fun SwipeableArticleCard(
                     val touchSlop = viewConfiguration.touchSlop
                     var horizontalLocked = false
                     var cancelled = false
-                    var lastOffset = offsetX.value
+                    var settled = false
+                    var baseOffsetPx = 0f
+                    var hapticTriggered = false
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-
-                        if (!change.pressed) {
-                            break
+                    fun applyHorizontalDrag(dx: Float) {
+                        val targetOffset = calculateRubberBandOffset(baseOffsetPx + dx, thresholdPx, maxOffsetPx)
+                        if (shouldTriggerThresholdHaptic(hapticTriggered, targetOffset, thresholdPx)) {
+                            hapticTriggered = true
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                         }
-
-                        if (!horizontalLocked) {
-                            if (change.isConsumed || currentIsListScrolling()) {
-                                cancelled = true
-                                break
-                            }
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
-                                if (isHorizontalSwipeInCone(dx, dy)) {
-                                    horizontalLocked = true
-                                    change.consume()
-                                    val targetOffset = calculateRubberBandOffset(dx, thresholdPx, maxOffsetPx)
-                                    if (shouldTriggerThresholdHaptic(lastOffset, targetOffset, thresholdPx)) {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                    }
-                                    lastOffset = targetOffset
-                                    coroutineScope.launch { offsetX.snapTo(targetOffset) }
-                                } else {
-                                    // Yield cleanly to vertical scrolling / fling
-                                    cancelled = true
-                                    break
-                                }
-                            }
-                        } else {
-                            if (change.isConsumed) {
-                                cancelled = true
-                                break
-                            }
-                            change.consume()
-                            val dx = change.position.x - down.position.x
-                            val targetOffset = calculateRubberBandOffset(dx, thresholdPx, maxOffsetPx)
-                            if (shouldTriggerThresholdHaptic(lastOffset, targetOffset, thresholdPx)) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                            }
-                            lastOffset = targetOffset
-                            coroutineScope.launch { offsetX.snapTo(targetOffset) }
+                        displayOffsetPx = targetOffset
+                        if (targetOffset > 0f) {
+                            activeSwipeDirection = 1
+                        } else if (targetOffset < 0f) {
+                            activeSwipeDirection = -1
                         }
                     }
 
-                    if (horizontalLocked) {
-                        val action = if (cancelled) null else resolveSwipeAction(lastOffset, thresholdPx)
-                        coroutineScope.launch {
-                            offsetX.animateTo(0f, animationSpec = currentSpringSpec)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                            if (!change.pressed) {
+                                break
+                            }
+
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+
+                            if (!horizontalLocked) {
+                                if (change.isConsumed || currentIsListScrolling()) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (abs(dx) <= touchSlop && abs(dy) <= touchSlop) {
+                                    continue
+                                }
+                                if (!isHorizontalSwipeInCone(dx, dy)) {
+                                    cancelled = true
+                                    break
+                                }
+                                horizontalLocked = true
+                                springBackJob?.cancel()
+                                springBackJob = null
+                                baseOffsetPx = displayOffsetPx
+                                hapticTriggered = abs(baseOffsetPx) >= thresholdPx
+                            } else if (change.isConsumed) {
+                                cancelled = true
+                                break
+                            }
+
+                            change.consume()
+                            applyHorizontalDrag(dx)
                         }
-                        when (action) {
-                            SwipeCardAction.TOGGLE_READ -> currentOnSwipeToggleRead()
-                            SwipeCardAction.TOGGLE_STARRED -> currentOnSwipeToggleStarred()
-                            null -> Unit
+
+                        if (horizontalLocked) {
+                            val finalOffset = displayOffsetPx
+                            val action = if (cancelled) null else resolveSwipeAction(finalOffset, thresholdPx)
+                            settled = true
+                            launchSpringBack(finalOffset)
+                            when (action) {
+                                SwipeCardAction.TOGGLE_READ -> currentOnSwipeToggleRead()
+                                SwipeCardAction.TOGGLE_STARRED -> currentOnSwipeToggleStarred()
+                                null -> Unit
+                            }
+                        }
+                    } finally {
+                        if (horizontalLocked && !settled) {
+                            launchSpringBack(displayOffsetPx)
                         }
                     }
                 }
             },
     ) {
-        val currentOffset = offsetX.value
-        if (currentOffset != 0f) {
+        val showReveal = (activeSwipeDirection > 0 && displayOffsetPx > REVEAL_VISIBILITY_EPSILON_PX) ||
+            (activeSwipeDirection < 0 && displayOffsetPx < -REVEAL_VISIBILITY_EPSILON_PX)
+        if (showReveal) {
             SwipeRevealBackground(
-                offsetPx = currentOffset,
+                offsetPx = displayOffsetPx,
                 thresholdPx = thresholdPx,
                 isRead = article.isRead,
                 isStarred = article.isStarred,
@@ -225,7 +270,7 @@ fun SwipeableArticleCard(
             onLongClick = onLongClick,
             customActions = customActions,
             modifier = Modifier.graphicsLayer {
-                translationX = offsetX.value
+                translationX = displayOffsetPx
             },
         )
     }
@@ -295,45 +340,48 @@ private fun SwipeRevealBackground(
         horizontalArrangement = if (isRightSwipe) Arrangement.Start else Arrangement.End,
     ) {
         if (isRightSwipe) {
-            Icon(
-                painter = painterResource(id = iconRes),
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    },
-            )
+            SwipeRevealIcon(iconRes = iconRes, tint = contentColor, scale = iconScale)
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = labelText,
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                maxLines = 1,
-            )
+            SwipeRevealLabel(text = labelText, color = contentColor)
         } else {
-            Text(
-                text = labelText,
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                maxLines = 1,
-            )
+            SwipeRevealLabel(text = labelText, color = contentColor)
             Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                painter = painterResource(id = iconRes),
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    },
-            )
+            SwipeRevealIcon(iconRes = iconRes, tint = contentColor, scale = iconScale)
         }
     }
 }
 
+@Composable
+private fun SwipeRevealIcon(
+    iconRes: Int,
+    tint: Color,
+    scale: Float,
+) {
+    Icon(
+        painter = painterResource(id = iconRes),
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier
+            .size(22.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    )
+}
+
+@Composable
+private fun SwipeRevealLabel(
+    text: String,
+    color: Color,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = color,
+        maxLines = 1,
+    )
+}
+
 private val SwipeCardBackgroundShape = RoundedCornerShape(16.dp)
+private const val REVEAL_VISIBILITY_EPSILON_PX = 0.5f
