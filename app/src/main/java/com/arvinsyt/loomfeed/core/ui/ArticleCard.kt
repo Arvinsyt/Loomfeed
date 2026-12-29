@@ -1,0 +1,225 @@
+package com.arvinsyt.loomfeed.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.model.ArticleListItem
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ArticleCard(
+    article: ArticleListItem,
+    nowEpochMillis: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
+
+    val containerColor = if (article.isRead) {
+        colorScheme.surfaceContainerLowest
+    } else {
+        colorScheme.surfaceContainerLow
+    }
+    val titleStyle = if (article.isRead) {
+        typography.titleMedium
+    } else {
+        typography.titleMediumEmphasized
+    }
+    val titleColor = if (article.isRead) {
+        colorScheme.onSurfaceVariant
+    } else {
+        colorScheme.onSurface
+    }
+    val thumbnailAlpha = if (article.isRead) READ_THUMBNAIL_ALPHA else 1f
+    val titleMaxLines = if (isLargeFont) 3 else 2
+    val summaryMaxLines = if (isLargeFont) 1 else 2
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {},
+        shape = CardShape,
+        color = containerColor,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!article.isRead) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.primary),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                FeedFaviconOrMonogram(
+                    faviconUrl = article.feedFaviconUrl,
+                    feedDisplayTitle = article.feedDisplayTitle,
+                )
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Text(
+                    text = article.feedDisplayTitle,
+                    style = typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+
+                Text(
+                    text = " · ${formatRelativeTime(article.effectiveDateEpochMillis, nowEpochMillis)}",
+                    style = typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (article.isStarred) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_nav_starred_filled),
+                        contentDescription = stringResource(R.string.cd_article_starred),
+                        tint = colorScheme.tertiary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = article.title,
+                        style = titleStyle,
+                        color = titleColor,
+                        maxLines = titleMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (article.summary.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = article.summary,
+                            style = typography.bodyMedium,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = summaryMaxLines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                if (!article.coverImageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = article.coverImageUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(82.dp)
+                            .clip(ThumbnailShape)
+                            .background(colorScheme.surfaceContainer)
+                            .alpha(thumbnailAlpha),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedFaviconOrMonogram(
+    faviconUrl: String?,
+    feedDisplayTitle: String,
+) {
+    var loadFailed by remember(faviconUrl) { mutableStateOf(false) }
+    val monogram = remember(feedDisplayTitle) {
+        feedDisplayTitle.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "R"
+    }
+
+    if (!faviconUrl.isNullOrBlank() && !loadFailed) {
+        AsyncImage(
+            model = faviconUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            onError = { loadFailed = true },
+            modifier = Modifier
+                .size(18.dp)
+                .clip(FaviconShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(FaviconShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = monogram,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private val CardShape = RoundedCornerShape(16.dp)
+private val ThumbnailShape = RoundedCornerShape(12.dp)
+private val FaviconShape = RoundedCornerShape(4.dp)
+private const val READ_THUMBNAIL_ALPHA = 0.72f
+private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f

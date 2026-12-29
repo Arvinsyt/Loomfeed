@@ -1,0 +1,149 @@
+package com.arvinsyt.loomfeed.core.database
+
+import androidx.paging.PagingSource
+import androidx.room3.ColumnInfo
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
+import androidx.room3.Query
+import kotlinx.coroutines.flow.Flow
+
+data class ArticleCardRow(
+    @ColumnInfo(name = "id")
+    val id: Long,
+    @ColumnInfo(name = "feed_id")
+    val feedId: Long?,
+    @ColumnInfo(name = "feed_display_title")
+    val feedDisplayTitle: String,
+    @ColumnInfo(name = "feed_favicon_url")
+    val feedFaviconUrl: String?,
+    @ColumnInfo(name = "title")
+    val title: String,
+    @ColumnInfo(name = "summary")
+    val summary: String,
+    @ColumnInfo(name = "cover_image_url")
+    val coverImageUrl: String?,
+    @ColumnInfo(name = "effective_date")
+    val effectiveDate: Long,
+    @ColumnInfo(name = "is_read")
+    val isRead: Boolean,
+    @ColumnInfo(name = "is_starred")
+    val isStarred: Boolean,
+)
+
+data class StoredArticleKeyRow(
+    @ColumnInfo(name = "id")
+    val id: Long,
+    @ColumnInfo(name = "remote_id")
+    val remoteId: String?,
+    @ColumnInfo(name = "canonical_link")
+    val canonicalLink: String?,
+    @ColumnInfo(name = "content_fingerprint")
+    val contentFingerprint: String,
+    @ColumnInfo(name = "body_html")
+    val bodyHtml: String,
+    @ColumnInfo(name = "fetched_at")
+    val fetchedAt: Long,
+)
+
+@Dao
+interface ArticleDao {
+
+    @Query(
+        """
+        SELECT id, remote_id, canonical_link, content_fingerprint, body_html, fetched_at
+        FROM articles
+        WHERE feed_id = :feedId
+        ORDER BY id ASC
+        """,
+    )
+    suspend fun getKeysByFeedId(feedId: Long): List<StoredArticleKeyRow>
+
+    @Query("SELECT * FROM articles WHERE id = :articleId LIMIT 1")
+    suspend fun getById(articleId: Long): ArticleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(articles: List<ArticleEntity>): List<Long>
+
+    @Query(
+        """
+        UPDATE articles
+        SET remote_id = :remoteId,
+            canonical_link = :canonicalLink,
+            content_fingerprint = :contentFingerprint,
+            title = :title,
+            author = :author,
+            summary = :summary,
+            body_html = :bodyHtml,
+            body_plain_text = :bodyPlainText,
+            cover_image_url = :coverImageUrl,
+            published_at = :publishedAt,
+            effective_date = :effectiveDate,
+            reading_progress_block_index = CASE WHEN :resetReadingProgress THEN 0 ELSE reading_progress_block_index END,
+            reading_progress_block_offset = CASE WHEN :resetReadingProgress THEN 0.0 ELSE reading_progress_block_offset END
+        WHERE id = :articleId
+        """,
+    )
+    suspend fun updateSyncedContent(
+        articleId: Long,
+        remoteId: String?,
+        canonicalLink: String?,
+        contentFingerprint: String,
+        title: String,
+        author: String?,
+        summary: String,
+        bodyHtml: String,
+        bodyPlainText: String,
+        coverImageUrl: String?,
+        publishedAt: Long?,
+        effectiveDate: Long,
+        resetReadingProgress: Boolean,
+    )
+
+    @Query(
+        """
+        SELECT
+            a.id AS id,
+            a.feed_id AS feed_id,
+            COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
+            f.favicon_url AS feed_favicon_url,
+            a.title AS title,
+            a.summary AS summary,
+            a.cover_image_url AS cover_image_url,
+            a.effective_date AS effective_date,
+            a.is_read AS is_read,
+            a.is_starred AS is_starred
+        FROM articles a
+        LEFT JOIN feeds f ON a.feed_id = f.id
+        WHERE a.is_read = 0
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingUnreadArticles(): PagingSource<Int, ArticleCardRow>
+
+    @Query(
+        """
+        SELECT
+            a.id AS id,
+            a.feed_id AS feed_id,
+            COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
+            f.favicon_url AS feed_favicon_url,
+            a.title AS title,
+            a.summary AS summary,
+            a.cover_image_url AS cover_image_url,
+            a.effective_date AS effective_date,
+            a.is_read AS is_read,
+            a.is_starred AS is_starred
+        FROM articles a
+        LEFT JOIN feeds f ON a.feed_id = f.id
+        ORDER BY a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingAllArticles(): PagingSource<Int, ArticleCardRow>
+
+    @Query("SELECT COUNT(*) FROM articles WHERE is_read = 0")
+    fun observeUnreadCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM articles")
+    fun observeTotalCount(): Flow<Int>
+}

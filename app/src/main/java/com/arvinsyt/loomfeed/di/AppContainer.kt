@@ -4,16 +4,24 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.arvinsyt.loomfeed.BuildConfig
+import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
+import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
+import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.RoomFeedLocalDataSource
+import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
 import com.arvinsyt.loomfeed.core.datastore.LoomfeedPreferencesDataStoreFactory
+import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DefaultDispatcherProvider
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.model.SystemClock
 import com.arvinsyt.loomfeed.core.network.ConnectivityNetworkMonitor
+import com.arvinsyt.loomfeed.core.network.FeedFetcher
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
+import com.arvinsyt.loomfeed.core.network.OkHttpFeedFetcher
 import okhttp3.OkHttpClient
 
 interface AppContainer {
@@ -24,6 +32,7 @@ interface AppContainer {
     val httpClient: OkHttpClient
     val coilHttpClient: OkHttpClient
     val preferencesDataStore: DataStore<Preferences>
+    val feedRepository: FeedRepository
 }
 
 class DefaultAppContainer(
@@ -56,5 +65,38 @@ class DefaultAppContainer(
 
     val database: LoomfeedDatabase by lazy {
         LoomfeedDatabase.create(appContext, dispatcherProvider)
+    }
+
+    private val feedFetcher: FeedFetcher by lazy {
+        OkHttpFeedFetcher(
+            httpClient = httpClient,
+            dispatcherProvider = dispatcherProvider,
+        )
+    }
+
+    private val feedParser: FeedParser by lazy {
+        FeedParser(xmlPullParserFactory)
+    }
+
+    private val feedLocalDataSource: FeedLocalDataSource by lazy {
+        RoomFeedLocalDataSource(database)
+    }
+
+    val syncCoordinator: SyncCoordinator by lazy {
+        SyncCoordinator(
+            localDataSource = feedLocalDataSource,
+            feedFetcher = feedFetcher,
+            feedParser = feedParser,
+            networkMonitor = networkMonitor,
+            clock = clock,
+            dispatcherProvider = dispatcherProvider,
+        )
+    }
+
+    override val feedRepository: FeedRepository by lazy {
+        DefaultFeedRepository(
+            localDataSource = feedLocalDataSource,
+            syncCoordinator = syncCoordinator,
+        )
     }
 }

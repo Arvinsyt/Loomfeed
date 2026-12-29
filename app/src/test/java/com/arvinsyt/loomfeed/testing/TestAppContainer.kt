@@ -3,11 +3,17 @@ package com.arvinsyt.loomfeed.testing
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
+import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
+import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.SyncCoordinator
+import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
+import com.arvinsyt.loomfeed.core.network.OkHttpFeedFetcher
 import com.arvinsyt.loomfeed.di.AppContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +28,7 @@ class TestAppContainer(
     override val xmlPullParserFactory: XmlPullParserFactory = KxmlPullParserFactory(),
     override val httpClient: OkHttpClient = LoomfeedHttpClientFactory.createBaseClient("test"),
     override val coilHttpClient: OkHttpClient = LoomfeedHttpClientFactory.createCoilClient(httpClient),
+    val feedLocalDataSource: FeedLocalDataSource = InMemoryFeedLocalDataSource(),
     preferencesFile: File? = null,
 ) : AppContainer {
 
@@ -33,6 +40,24 @@ class TestAppContainer(
         PreferenceDataStoreFactory.create(
             scope = CoroutineScope(dispatcherProvider.io + SupervisorJob()),
             produceFile = { targetFile },
+        )
+    }
+
+    val syncCoordinator: SyncCoordinator by lazy {
+        SyncCoordinator(
+            localDataSource = feedLocalDataSource,
+            feedFetcher = OkHttpFeedFetcher(httpClient, dispatcherProvider),
+            feedParser = FeedParser(xmlPullParserFactory),
+            networkMonitor = networkMonitor,
+            clock = clock,
+            dispatcherProvider = dispatcherProvider,
+        )
+    }
+
+    override val feedRepository: FeedRepository by lazy {
+        DefaultFeedRepository(
+            localDataSource = feedLocalDataSource,
+            syncCoordinator = syncCoordinator,
         )
     }
 }
