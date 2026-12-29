@@ -18,6 +18,7 @@ internal fun ReaderRoute(
     queueSource: ReaderQueueSource,
     nowEpochMillis: Long,
     onNavigateBack: () -> Unit,
+    onArticleAutoMarkedRead: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val linkOpener = rememberArticleLinkOpener(preferCustomTabs = true)
@@ -28,6 +29,7 @@ internal fun ReaderRoute(
                 queueSource = queueSource,
                 feedRepository = container.feedRepository,
                 articleBodyParser = container.articleBodyParser,
+                onArticleAutoMarkedRead = onArticleAutoMarkedRead,
             )
         },
     )
@@ -37,6 +39,7 @@ internal fun ReaderRoute(
         uiState = uiState,
         nowEpochMillis = nowEpochMillis,
         onNavigateBack = onNavigateBack,
+        onToggleStarred = readerViewModel::requestToggleStarred,
         onShareArticle = { article ->
             shareArticle(context, article.title, article.canonicalLink)
         },

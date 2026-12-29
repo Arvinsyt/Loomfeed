@@ -38,7 +38,7 @@ import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.MarkAllAsReadDialog
-import com.arvinsyt.loomfeed.core.ui.openArticleInBrowser
+import com.arvinsyt.loomfeed.core.ui.openExternalLink
 import com.arvinsyt.loomfeed.core.ui.shareArticle
 import com.arvinsyt.loomfeed.di.loomfeedViewModelFactory
 import com.arvinsyt.loomfeed.feature.feed.FeedScreen
@@ -139,7 +139,7 @@ internal fun buildFeedAppCallbacks(
     onOpenOriginalArticle = { article ->
         viewModel.dismissArticleContextMenu()
         article.canonicalLink?.let { url ->
-            openArticleInBrowser(context, url, customTabToolbarColor)
+            openExternalLink(context, url, customTabToolbarColor)
         }
     },
     onOpenMarkAllAsRead = viewModel::openMarkAllAsReadDialog,

@@ -19,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -38,14 +37,11 @@ internal fun FootnotePreviewBottomSheet(
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val colorScheme = MaterialTheme.colorScheme
-    val annotated = remember(footnote.content, colorScheme) {
-        buildRichTextAnnotatedString(
-            richText = footnote.content,
-            colorScheme = colorScheme,
-            onOpenLink = onOpenLink,
-            onOpenFootnote = {},
-        )
-    }
+    val annotated = rememberRichTextAnnotatedString(
+        richText = footnote.content,
+        onOpenLink = onOpenLink,
+        onOpenFootnote = {},
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,

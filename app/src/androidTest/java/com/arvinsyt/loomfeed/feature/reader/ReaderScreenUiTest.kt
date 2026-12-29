@@ -94,7 +94,6 @@ class ReaderScreenUiTest {
                 val currentParsed = if (current.id == 1L) parsed else parsedTwo
                 ReaderScreen(
                     uiState = ReaderUiState(
-                        isInitialLoadComplete = true,
                         article = current,
                         parsedBody = currentParsed,
                         isParsingBody = false,
@@ -104,6 +103,7 @@ class ReaderScreenUiTest {
                     ),
                     nowEpochMillis = nowMs,
                     onNavigateBack = {},
+                    onToggleStarred = {},
                     onShareArticle = {},
                     onOpenLink = { openedUrls += it },
                     onOpenFootnote = { id -> activeFootnote = currentParsed.footnotes[id] },
@@ -183,7 +183,6 @@ class ReaderScreenUiTest {
                         openedArticleId = articleId
                         ReaderScreen(
                             uiState = ReaderUiState(
-                                isInitialLoadComplete = true,
                                 article = ReaderArticle(
                                     article = Article(
                                         id = articleId,
@@ -206,6 +205,7 @@ class ReaderScreenUiTest {
                             ),
                             nowEpochMillis = nowMs,
                             onNavigateBack = onNavigateBack,
+                            onToggleStarred = {},
                             onShareArticle = {},
                             onOpenLink = {},
                             onOpenFootnote = {},

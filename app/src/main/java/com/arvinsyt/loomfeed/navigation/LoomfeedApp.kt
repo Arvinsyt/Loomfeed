@@ -62,7 +62,7 @@ import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.DetachedUnstarConfirmDialog
 import com.arvinsyt.loomfeed.core.ui.MarkAllAsReadDialog
-import com.arvinsyt.loomfeed.core.ui.openArticleInBrowser
+import com.arvinsyt.loomfeed.core.ui.openExternalLink
 import com.arvinsyt.loomfeed.core.ui.shareArticle
 import com.arvinsyt.loomfeed.di.LoomfeedApplication
 import com.arvinsyt.loomfeed.di.loomfeedViewModelFactory
@@ -231,7 +231,7 @@ fun LoomfeedApp(
             onOpenOriginalArticle = { article ->
                 starredViewModel.dismissArticleContextMenu()
                 article.canonicalLink?.let { url ->
-                    openArticleInBrowser(context, url, customTabToolbarColor)
+                    openExternalLink(context, url, customTabToolbarColor)
                 }
             },
             onMessageShown = starredViewModel::onMessageShown,
@@ -280,6 +280,11 @@ fun LoomfeedApp(
                 queueSource = queueSource,
                 nowEpochMillis = clock.now().toEpochMilli(),
                 onNavigateBack = onNavigateBack,
+                onArticleAutoMarkedRead = { readArticleId ->
+                    if (queueSource is ReaderQueueSource.AllArticles) {
+                        feedViewModel.retainReadArticle(readArticleId)
+                    }
+                },
             )
         },
         modifier = modifier,

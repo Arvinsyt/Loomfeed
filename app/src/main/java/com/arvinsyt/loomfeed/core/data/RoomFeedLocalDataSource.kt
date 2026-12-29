@@ -317,19 +317,6 @@ class RoomFeedLocalDataSource(
         }.map { it.toDomain() }
 
         ReaderQueueSource.StarredArticles -> articleDao.getStarredQueueItems().map { it.toDomain() }
-
-        is ReaderQueueSource.ExplicitIds -> {
-            if (source.articleIds.isEmpty()) {
-                emptyList()
-            } else {
-                val rowsById = source.articleIds
-                    .distinct()
-                    .chunked(SQLITE_BIND_CHUNK_SIZE)
-                    .flatMap { chunk -> articleDao.getQueueItemsByIds(chunk) }
-                    .associateBy { it.articleId }
-                source.articleIds.mapNotNull { id -> rowsById[id]?.toDomain() }
-            }
-        }
     }
 
     override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> = when (scope) {

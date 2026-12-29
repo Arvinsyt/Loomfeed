@@ -173,11 +173,13 @@ class ReaderViewModelTest {
             ),
         )
 
+        val autoMarkedIds = mutableListOf<Long>()
         val viewModel = ReaderViewModel(
             initialArticleId = ids[1],
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.UNREAD),
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            onArticleAutoMarkedRead = { autoMarkedIds += it },
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -208,6 +210,7 @@ class ReaderViewModelTest {
         assertEquals(ids[1], viewModel.uiState.value.article?.id)
         assertEquals(ids[0], viewModel.uiState.value.previousArticle?.articleId)
         assertEquals(ids[2], viewModel.uiState.value.nextArticle?.articleId)
+        assertEquals(listOf(ids[1], ids[2]), autoMarkedIds)
 
         collector.cancel()
     }
@@ -333,6 +336,48 @@ class ReaderViewModelTest {
         assertFalse(viewModel.uiState.value.shouldNavigateBack)
         assertEquals(ids[2], viewModel.uiState.value.article?.id)
         assertEquals("第3篇", viewModel.uiState.value.article?.title)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun navigatingNextOntoDeletedTailArticle_staysOnCurrentArticleInsteadOfClosingReader() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(
+            dispatcherProvider = TestDispatcherProvider(dispatcher),
+            feedLocalDataSource = localDataSource,
+        )
+
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://tail.example.com/feed.xml", remoteTitle = "尾篇源", createdAtEpochMillis = 1L),
+        )
+        val ids = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(feedId = feedId, title = "文章A", fetchedAt = 2_000L, effectiveDate = 2_000L, isStarred = true, starredAt = 2_000L),
+                sampleArticle(feedId = feedId, title = "文章B", fetchedAt = 1_000L, effectiveDate = 1_000L, isStarred = true, starredAt = 1_000L),
+            ),
+        )
+        assertTrue(container.feedRepository.unsubscribeFeed(feedId))
+
+        val viewModel = ReaderViewModel(
+            initialArticleId = ids[0],
+            queueSource = ReaderQueueSource.StarredArticles,
+            feedRepository = container.feedRepository,
+            articleBodyParser = container.articleBodyParser,
+        )
+        val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
+        runCurrent()
+
+        // Delete tail article B externally, then tap Next from A -> should stay on A and clear nextArticle
+        assertTrue(container.feedRepository.deleteDetachedArticle(ids[1]))
+        viewModel.navigateToNext()
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.shouldNavigateBack)
+        assertEquals(ids[0], viewModel.uiState.value.article?.id)
+        assertNull(viewModel.uiState.value.nextArticle)
 
         collector.cancel()
     }

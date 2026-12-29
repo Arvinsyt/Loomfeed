@@ -46,8 +46,6 @@ class ArticleBodyParser(
         return parsed
     }
 
-    internal fun cachedCount(): Int = synchronized(cacheLock) { cache.size }
-
     private data class CacheKey(
         val articleId: Long,
         val bodyHtml: String,
@@ -55,15 +53,17 @@ class ArticleBodyParser(
     )
 
     companion object {
-        const val DEFAULT_CACHE_SIZE = 10
-        const val SIMPLE_TABLE_MAX_COLUMNS = 4
-        const val SIMPLE_TABLE_MAX_ROWS = 20
+        private const val DEFAULT_CACHE_SIZE = 10
+        private const val SIMPLE_TABLE_MAX_COLUMNS = 4
+        private const val SIMPLE_TABLE_MAX_ROWS = 20
 
         private val LANGUAGE_CLASS_REGEX = Regex("""(?:^|\s)(?:language|lang)-([a-zA-Z0-9_+#.-]+)""")
         private val FOOTNOTE_ID_REGEX = Regex("""(?i)^(fn|footnote|note|endnote|ref|cite|bib)(?:[-_:.]|\d).*""")
         private val FOOTNOTE_LABEL_REGEX = Regex("""^(?:\[?\d+]?|[*†‡§]+|注\d+)$""")
         private val BACKLINK_TEXT_SET = setOf("↩", "↩︎", "↩️", "↑", "^", "⏎", "back", "返回")
         private val HEADING_TAGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
+        private val WRAPPER_CONTAINER_TAGS = setOf("div", "section", "article", "main", "aside", "header", "footer")
+        private val FOOTNOTE_BLOCK_BREAK_TAGS = setOf("p", "div", "blockquote", "li", "dd", "dt")
         private val BLOCK_TAGS = setOf(
             "p", "h1", "h2", "h3", "h4", "h5", "h6",
             "blockquote", "pre", "ul", "ol", "li", "dl", "dt", "dd",
@@ -72,7 +72,7 @@ class ArticleBodyParser(
         private val TABLE_OUTPUT_SETTINGS: Document.OutputSettings = Document.OutputSettings()
             .prettyPrint(false)
 
-        fun parseSync(
+        internal fun parseSync(
             html: String,
             baseUrl: String? = null,
         ): ParsedArticleBody {
@@ -83,15 +83,15 @@ class ArticleBodyParser(
             val document = Jsoup.parseBodyFragment(html, safeBase)
             document.outputSettings(TABLE_OUTPUT_SETTINGS)
 
+            val resolvedBase = safeBase.ifEmpty { null }
             val footnoteIndex = extractFootnotes(
                 body = document.body(),
-                baseUrl = safeBase.ifEmpty { null },
+                baseUrl = resolvedBase,
             )
-            val blocks = parseContainerBlocks(
-                container = document.body(),
-                baseUrl = safeBase.ifEmpty { null },
+            val blocks = BlockConverter(
+                baseUrl = resolvedBase,
                 footnoteIndex = footnoteIndex,
-            )
+            ).parseContainerBlocks(document.body())
             return ParsedArticleBody(
                 blocks = blocks,
                 footnotes = footnoteIndex.footnotes,
@@ -102,20 +102,28 @@ class ArticleBodyParser(
             val footnotes: Map<String, ArticleFootnote>,
             val refAnchorToFootnoteId: Map<Element, String>,
             val consumedDefinitionListItems: Set<Element>,
-        )
+        ) {
+            companion object {
+                val EMPTY = FootnoteIndex(
+                    footnotes = emptyMap(),
+                    refAnchorToFootnoteId = emptyMap(),
+                    consumedDefinitionListItems = emptySet(),
+                )
+            }
+        }
 
         private fun extractFootnotes(
             body: Element,
             baseUrl: String?,
         ): FootnoteIndex {
-            val normalizedBase = baseUrl?.let { stripFragment(it) }
+            val baseUri = baseUrl?.let { runCatching { URI(stripFragment(it)) }.getOrNull() }
             val footnotes = linkedMapOf<String, ArticleFootnote>()
             val refAnchorToFootnoteId = mutableMapOf<Element, String>()
             val consumedListItems = mutableSetOf<Element>()
 
             for (anchor in body.select("a[href]")) {
                 val rawHref = anchor.attr("href").trim()
-                val targetId = extractSameDocumentFragment(rawHref, normalizedBase) ?: continue
+                val targetId = extractCandidateDocumentFragment(rawHref, baseUri) ?: continue
                 val target = body.getElementById(targetId) ?: continue
                 if (target === body || target.tagName().lowercase(Locale.ROOT) in HEADING_TAGS) continue
                 if (isAncestorOrSelf(target, anchor)) continue
@@ -154,9 +162,9 @@ class ArticleBodyParser(
             )
         }
 
-        private fun extractSameDocumentFragment(
+        private fun extractCandidateDocumentFragment(
             rawHref: String,
-            normalizedBaseWithoutFragment: String?,
+            baseUri: URI?,
         ): String? {
             if (rawHref.isEmpty()) return null
             if (rawHref.startsWith("#")) {
@@ -166,13 +174,15 @@ class ArticleBodyParser(
             if (hashIndex <= 0 || hashIndex == rawHref.lastIndex) return null
             val fragment = rawHref.substring(hashIndex + 1).trim()
             if (fragment.isEmpty()) return null
+
             val prefix = rawHref.substring(0, hashIndex)
-            if (normalizedBaseWithoutFragment != null &&
-                stripFragment(prefix).equals(normalizedBaseWithoutFragment, ignoreCase = true)
-            ) {
-                return fragment
-            }
-            return null
+            val linkUri = runCatching { URI(stripFragment(prefix)) }.getOrNull() ?: return null
+            val linkHost = linkUri.host?.lowercase(Locale.ROOT) ?: return null
+            // Accept same-origin resolved fragments because Sync sanitization may have resolved
+            // relative "#fn:1" against xml:base or feed.canonicalUrl instead of article.canonicalLink.
+            if (baseUri == null) return fragment
+            val baseHost = baseUri.host?.lowercase(Locale.ROOT)
+            return if (baseHost == null || baseHost == linkHost) fragment else null
         }
 
         private fun stripFragment(url: String): String {
@@ -237,216 +247,592 @@ class ArticleBodyParser(
                     backLink.remove()
                 }
             }
-            val emptyFootnoteIndex = FootnoteIndex(
-                footnotes = emptyMap(),
-                refAnchorToFootnoteId = emptyMap(),
-                consumedDefinitionListItems = emptySet(),
-            )
-            return extractRichText(
-                nodes = clone.childNodes(),
+            return BlockConverter(
                 baseUrl = baseUrl,
-                footnoteIndex = emptyFootnoteIndex,
+                footnoteIndex = FootnoteIndex.EMPTY,
+            ).extractRichText(
+                nodes = clone.childNodes(),
+                preserveBlockBreaks = true,
             )
         }
 
-        private fun parseContainerBlocks(
-            container: Element,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-        ): List<ArticleBodyBlock> {
-            val result = mutableListOf<ArticleBodyBlock>()
-            val pendingParagraphs = mutableListOf<RichText>()
-            val inlineBuffer = mutableListOf<Node>()
+        private class BlockConverter(
+            private val baseUrl: String?,
+            private val footnoteIndex: FootnoteIndex,
+        ) {
+            fun parseContainerBlocks(container: Element): List<ArticleBodyBlock> {
+                val result = mutableListOf<ArticleBodyBlock>()
+                val pendingParagraphs = mutableListOf<RichText>()
+                val inlineBuffer = mutableListOf<Node>()
 
-            fun flushInlineBuffer() {
-                if (inlineBuffer.isEmpty()) return
-                val richText = extractRichText(inlineBuffer, baseUrl, footnoteIndex)
-                inlineBuffer.clear()
-                if (!richText.isBlank) {
-                    pendingParagraphs += richText
-                }
-            }
-
-            fun flushParagraphGroup() {
-                flushInlineBuffer()
-                if (pendingParagraphs.isNotEmpty()) {
-                    result += ArticleBodyBlock.ParagraphGroup(pendingParagraphs.toList())
-                    pendingParagraphs.clear()
-                }
-            }
-
-            for (child in container.childNodes()) {
-                when (child) {
-                    is TextNode -> {
-                        if (!child.isBlank) {
-                            inlineBuffer.add(child)
-                        } else if (inlineBuffer.isNotEmpty()) {
-                            inlineBuffer.add(child)
-                        }
+                fun flushParagraphGroup() {
+                    flushInlineNodesTo(inlineBuffer, pendingParagraphs)
+                    if (pendingParagraphs.isNotEmpty()) {
+                        result += ArticleBodyBlock.ParagraphGroup(pendingParagraphs.toList())
+                        pendingParagraphs.clear()
                     }
+                }
 
-                    is Element -> {
-                        val tag = child.tagName().lowercase(Locale.ROOT)
-                        when {
-                            tag in HEADING_TAGS -> {
-                                flushParagraphGroup()
-                                val level = tag.substring(1).toIntOrNull()?.coerceIn(1, 6) ?: 2
-                                val richText = extractRichText(child.childNodes(), baseUrl, footnoteIndex)
-                                if (!richText.isBlank) {
-                                    result += ArticleBodyBlock.Heading(level = level, text = richText)
-                                }
-                            }
-
-                            tag == "p" -> {
-                                flushInlineBuffer()
-                                parseParagraphElement(
-                                    paragraph = child,
-                                    baseUrl = baseUrl,
-                                    footnoteIndex = footnoteIndex,
-                                    pendingParagraphs = pendingParagraphs,
-                                    flushParagraphGroup = ::flushParagraphGroup,
-                                    emitBlock = { result += it },
-                                )
-                            }
-
-                            tag == "blockquote" -> {
-                                flushParagraphGroup()
-                                val inner = parseContainerBlocks(child, baseUrl, footnoteIndex)
-                                if (inner.isNotEmpty()) {
-                                    result += ArticleBodyBlock.Blockquote(inner)
-                                }
-                            }
-
-                            tag == "pre" -> {
-                                flushParagraphGroup()
-                                parseCodeBlock(child)?.let { result += it }
-                            }
-
-                            tag == "ul" || tag == "ol" -> {
-                                flushParagraphGroup()
-                                parseListBlock(child, baseUrl, footnoteIndex)?.let { result += it }
-                            }
-
-                            tag == "dl" -> {
-                                flushParagraphGroup()
-                                parseDefinitionList(child, baseUrl, footnoteIndex)?.let { result += it }
-                            }
-
-                            tag == "hr" -> {
-                                flushParagraphGroup()
-                                result += ArticleBodyBlock.Divider
-                            }
-
-                            tag == "figure" -> {
-                                flushParagraphGroup()
-                                parseFigureElement(child, baseUrl, footnoteIndex)?.let { result += it }
-                                    ?: result.addAll(parseContainerBlocks(child, baseUrl, footnoteIndex))
-                            }
-
-                            tag == "img" -> {
-                                flushParagraphGroup()
-                                parseImageElement(child, linkUrl = null, caption = null, baseUrl = baseUrl)
-                                    ?.let { result += it }
-                            }
-
-                            tag == "a" && isStandaloneImageAnchor(child) -> {
-                                flushParagraphGroup()
-                                val img = child.selectFirst("img")!!
-                                val linkUrl = resolveSafeLinkUrl(child.attr("href"), baseUrl)
-                                parseImageElement(img, linkUrl = linkUrl, caption = null, baseUrl = baseUrl)
-                                    ?.let { result += it }
-                            }
-
-                            tag == "table" -> {
-                                flushParagraphGroup()
-                                parseTableElement(child, baseUrl, footnoteIndex)?.let { result += it }
-                            }
-
-                            tag in setOf("div", "section", "article", "main", "aside", "header", "footer") -> {
-                                if (containsBlockChildren(child) || child.selectFirst("img, table, pre, ul, ol, blockquote, hr") != null) {
-                                    flushInlineBuffer()
-                                    val nested = parseContainerBlocks(child, baseUrl, footnoteIndex)
-                                    for (block in nested) {
-                                        if (block is ArticleBodyBlock.ParagraphGroup) {
-                                            pendingParagraphs.addAll(block.paragraphs)
-                                        } else {
-                                            flushParagraphGroup()
-                                            result += block
-                                        }
-                                    }
-                                } else {
-                                    flushInlineBuffer()
-                                    val text = extractRichText(child.childNodes(), baseUrl, footnoteIndex)
-                                    if (!text.isBlank) {
-                                        pendingParagraphs += text
-                                    }
-                                }
-                            }
-
-                            else -> {
+                for (child in container.childNodes()) {
+                    when (child) {
+                        is TextNode -> {
+                            if (!child.isBlank || inlineBuffer.isNotEmpty()) {
                                 inlineBuffer.add(child)
                             }
                         }
-                    }
-                }
-            }
 
-            flushParagraphGroup()
-            return result
-        }
+                        is Element -> {
+                            val tag = child.tagName().lowercase(Locale.ROOT)
+                            when {
+                                tag in HEADING_TAGS -> {
+                                    flushParagraphGroup()
+                                    val level = tag.substring(1).toIntOrNull()?.coerceIn(1, 6) ?: 2
+                                    val richText = extractRichText(child.childNodes())
+                                    if (!richText.isBlank) {
+                                        result += ArticleBodyBlock.Heading(level = level, text = richText)
+                                    }
+                                }
 
-        private fun parseParagraphElement(
-            paragraph: Element,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-            pendingParagraphs: MutableList<RichText>,
-            flushParagraphGroup: () -> Unit,
-            emitBlock: (ArticleBodyBlock) -> Unit,
-        ) {
-            if (paragraph.selectFirst("img") == null) {
-                val richText = extractRichText(paragraph.childNodes(), baseUrl, footnoteIndex)
-                if (!richText.isBlank) {
-                    pendingParagraphs += richText
-                }
-                return
-            }
+                                tag == "p" -> {
+                                    flushInlineNodesTo(inlineBuffer, pendingParagraphs)
+                                    parseParagraphElement(
+                                        paragraph = child,
+                                        pendingParagraphs = pendingParagraphs,
+                                        flushParagraphGroup = ::flushParagraphGroup,
+                                        emitBlock = { result += it },
+                                    )
+                                }
 
-            val inlineChunk = mutableListOf<Node>()
-            fun flushChunk() {
-                if (inlineChunk.isEmpty()) return
-                val richText = extractRichText(inlineChunk, baseUrl, footnoteIndex)
-                inlineChunk.clear()
-                if (!richText.isBlank) {
-                    pendingParagraphs += richText
-                }
-            }
+                                tag == "blockquote" -> {
+                                    flushParagraphGroup()
+                                    val inner = parseContainerBlocks(child)
+                                    if (inner.isNotEmpty()) {
+                                        result += ArticleBodyBlock.Blockquote(inner)
+                                    }
+                                }
 
-            for (child in paragraph.childNodes()) {
-                when {
-                    child is Element && child.tagName().equals("img", ignoreCase = true) -> {
-                        flushChunk()
-                        val imageBlock = parseImageElement(child, linkUrl = null, caption = null, baseUrl = baseUrl)
-                        if (imageBlock != null) {
-                            flushParagraphGroup()
-                            emitBlock(imageBlock)
+                                tag == "pre" -> {
+                                    flushParagraphGroup()
+                                    parseCodeBlock(child)?.let { result += it }
+                                }
+
+                                tag == "ul" || tag == "ol" -> {
+                                    flushParagraphGroup()
+                                    parseListBlock(child)?.let { result += it }
+                                }
+
+                                tag == "dl" -> {
+                                    flushParagraphGroup()
+                                    parseDefinitionList(child)?.let { result += it }
+                                }
+
+                                tag == "hr" -> {
+                                    flushParagraphGroup()
+                                    result += ArticleBodyBlock.Divider
+                                }
+
+                                tag == "figure" -> {
+                                    flushParagraphGroup()
+                                    parseFigureElement(child)?.let { result += it }
+                                        ?: result.addAll(parseContainerBlocks(child))
+                                }
+
+                                tag == "img" || (tag == "a" && isStandaloneImageAnchor(child)) -> {
+                                    flushParagraphGroup()
+                                    extractStandaloneImageBlock(child)?.let { result += it }
+                                }
+
+                                tag == "table" -> {
+                                    flushParagraphGroup()
+                                    parseTableElement(child)?.let { result += it }
+                                }
+
+                                tag in WRAPPER_CONTAINER_TAGS -> {
+                                    if (containsBlockChildren(child) ||
+                                        child.selectFirst("img, table, pre, ul, ol, blockquote, hr") != null
+                                    ) {
+                                        flushInlineNodesTo(inlineBuffer, pendingParagraphs)
+                                        val nested = parseContainerBlocks(child)
+                                        for (block in nested) {
+                                            if (block is ArticleBodyBlock.ParagraphGroup) {
+                                                pendingParagraphs.addAll(block.paragraphs)
+                                            } else {
+                                                flushParagraphGroup()
+                                                result += block
+                                            }
+                                        }
+                                    } else {
+                                        flushInlineNodesTo(inlineBuffer, pendingParagraphs)
+                                        val text = extractRichText(child.childNodes())
+                                        if (!text.isBlank) {
+                                            pendingParagraphs += text
+                                        }
+                                    }
+                                }
+
+                                else -> inlineBuffer.add(child)
+                            }
                         }
                     }
+                }
 
-                    child is Element && child.tagName().equals("a", ignoreCase = true) && isStandaloneImageAnchor(child) -> {
-                        flushChunk()
-                        val img = child.selectFirst("img")!!
-                        val linkUrl = resolveSafeLinkUrl(child.attr("href"), baseUrl)
-                        val imageBlock = parseImageElement(img, linkUrl = linkUrl, caption = null, baseUrl = baseUrl)
-                        if (imageBlock != null) {
-                            flushParagraphGroup()
-                            emitBlock(imageBlock)
-                        }
-                    }
+                flushParagraphGroup()
+                return result
+            }
 
-                    else -> inlineChunk.add(child)
+            private fun flushInlineNodesTo(
+                inlineNodes: MutableList<Node>,
+                targetParagraphs: MutableList<RichText>,
+            ) {
+                if (inlineNodes.isEmpty()) return
+                val richText = extractRichText(inlineNodes)
+                inlineNodes.clear()
+                if (!richText.isBlank) {
+                    targetParagraphs += richText
                 }
             }
-            flushChunk()
+
+            private fun parseParagraphElement(
+                paragraph: Element,
+                pendingParagraphs: MutableList<RichText>,
+                flushParagraphGroup: () -> Unit,
+                emitBlock: (ArticleBodyBlock) -> Unit,
+            ) {
+                if (paragraph.selectFirst("img") == null) {
+                    val richText = extractRichText(paragraph.childNodes())
+                    if (!richText.isBlank) {
+                        pendingParagraphs += richText
+                    }
+                    return
+                }
+
+                val inlineChunk = mutableListOf<Node>()
+
+                fun walk(nodes: List<Node>, activeLinkUrl: String?) {
+                    for (child in nodes) {
+                        if (child is Element) {
+                            val tag = child.tagName().lowercase(Locale.ROOT)
+                            when {
+                                tag == "img" -> {
+                                    flushInlineNodesTo(inlineChunk, pendingParagraphs)
+                                    val imageBlock = parseImageElement(
+                                        img = child,
+                                        linkUrl = activeLinkUrl,
+                                        caption = null,
+                                    )
+                                    if (imageBlock != null) {
+                                        flushParagraphGroup()
+                                        emitBlock(imageBlock)
+                                    }
+                                }
+
+                                child.selectFirst("img") != null -> {
+                                    val nextLinkUrl = if (tag == "a") {
+                                        resolveSafeLinkUrl(child.attr("href")) ?: activeLinkUrl
+                                    } else {
+                                        activeLinkUrl
+                                    }
+                                    walk(child.childNodes(), nextLinkUrl)
+                                }
+
+                                else -> inlineChunk.add(child)
+                            }
+                        } else {
+                            inlineChunk.add(child)
+                        }
+                    }
+                }
+
+                walk(paragraph.childNodes(), activeLinkUrl = null)
+                flushInlineNodesTo(inlineChunk, pendingParagraphs)
+            }
+
+            private fun extractStandaloneImageBlock(element: Element): ArticleBodyBlock.ImageBlock? {
+                val tag = element.tagName().lowercase(Locale.ROOT)
+                return when {
+                    tag == "img" -> parseImageElement(element, linkUrl = null, caption = null)
+                    tag == "a" && isStandaloneImageAnchor(element) -> {
+                        val img = element.selectFirst("img") ?: return null
+                        parseImageElement(
+                            img = img,
+                            linkUrl = resolveSafeLinkUrl(element.attr("href")),
+                            caption = null,
+                        )
+                    }
+
+                    else -> null
+                }
+            }
+
+            private fun parseFigureElement(figure: Element): ArticleBodyBlock? {
+                val table = figure.selectFirst("table")
+                if (table != null) {
+                    val caption = figure.selectFirst("figcaption")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                    return parseTableElement(table, externalCaption = caption)
+                }
+
+                val img = figure.selectFirst("img") ?: return null
+                val parentAnchor = img.parents().firstOrNull {
+                    it.tagName().equals("a", ignoreCase = true) && isAncestorOrSelf(figure, it)
+                }
+                val linkUrl = parentAnchor?.let { resolveSafeLinkUrl(it.attr("href")) }
+                val caption = figure.selectFirst("figcaption")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                return parseImageElement(
+                    img = img,
+                    linkUrl = linkUrl,
+                    caption = caption,
+                )
+            }
+
+            private fun parseImageElement(
+                img: Element,
+                linkUrl: String?,
+                caption: String?,
+            ): ArticleBodyBlock.ImageBlock? {
+                val rawSrc = img.attr("src").trim()
+                if (rawSrc.isEmpty() || rawSrc.startsWith("data:", ignoreCase = true)) return null
+                val resolvedSrc = UrlNormalizer.resolveUrl(baseUrl, rawSrc) ?: return null
+                val widthPx = parsePositiveIntPx(img.attr("width"))
+                val heightPx = parsePositiveIntPx(img.attr("height"))
+                if (widthPx != null && heightPx != null && widthPx <= 1 && heightPx <= 1) return null
+
+                val alt = img.attr("alt").trim().takeIf { it.isNotEmpty() }
+                    ?: img.attr("title").trim().takeIf { it.isNotEmpty() }
+
+                return ArticleBodyBlock.ImageBlock(
+                    imageUrl = resolvedSrc,
+                    alt = alt,
+                    caption = caption,
+                    linkUrl = linkUrl,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                )
+            }
+
+            private fun parseListBlock(listElement: Element): ArticleBodyBlock.ListBlock? {
+                val ordered = listElement.tagName().equals("ol", ignoreCase = true)
+                val startIndex = if (ordered) {
+                    listElement.attr("start").trim().toIntOrNull()?.coerceAtLeast(0) ?: 1
+                } else {
+                    1
+                }
+                val items = mutableListOf<ListItemBlock>()
+                for (li in listElement.children()) {
+                    if (!li.tagName().equals("li", ignoreCase = true)) continue
+                    if (li in footnoteIndex.consumedDefinitionListItems) continue
+                    parseListItem(li)?.let { items += it }
+                }
+                if (items.isEmpty()) return null
+                return ArticleBodyBlock.ListBlock(
+                    ordered = ordered,
+                    startIndex = startIndex,
+                    items = items,
+                )
+            }
+
+            private fun parseListItem(li: Element): ListItemBlock? {
+                val paragraphs = mutableListOf<RichText>()
+                val images = mutableListOf<ArticleBodyBlock.ImageBlock>()
+                val nestedLists = mutableListOf<ArticleBodyBlock.ListBlock>()
+                val inlineNodes = mutableListOf<Node>()
+
+                fun collectInlineOrImages(nodes: List<Node>, activeLinkUrl: String?) {
+                    for (child in nodes) {
+                        if (child is Element) {
+                            val tag = child.tagName().lowercase(Locale.ROOT)
+                            when {
+                                tag == "ul" || tag == "ol" -> {
+                                    flushInlineNodesTo(inlineNodes, paragraphs)
+                                    parseListBlock(child)?.let { nestedLists += it }
+                                }
+
+                                tag == "img" -> {
+                                    flushInlineNodesTo(inlineNodes, paragraphs)
+                                    parseImageElement(child, linkUrl = activeLinkUrl, caption = null)
+                                        ?.let { images += it }
+                                }
+
+                                tag == "figure" -> {
+                                    flushInlineNodesTo(inlineNodes, paragraphs)
+                                    val figImage = parseFigureElement(child) as? ArticleBodyBlock.ImageBlock
+                                    if (figImage != null) {
+                                        images += figImage
+                                    }
+                                }
+
+                                tag == "p" || tag == "div" -> {
+                                    flushInlineNodesTo(inlineNodes, paragraphs)
+                                    collectInlineOrImages(child.childNodes(), activeLinkUrl)
+                                    flushInlineNodesTo(inlineNodes, paragraphs)
+                                }
+
+                                child.selectFirst("img") != null -> {
+                                    val nextLink = if (tag == "a") {
+                                        resolveSafeLinkUrl(child.attr("href")) ?: activeLinkUrl
+                                    } else {
+                                        activeLinkUrl
+                                    }
+                                    collectInlineOrImages(child.childNodes(), nextLink)
+                                }
+
+                                else -> inlineNodes.add(child)
+                            }
+                        } else {
+                            inlineNodes.add(child)
+                        }
+                    }
+                }
+
+                collectInlineOrImages(li.childNodes(), activeLinkUrl = null)
+                flushInlineNodesTo(inlineNodes, paragraphs)
+
+                if (paragraphs.isEmpty() && images.isEmpty() && nestedLists.isEmpty()) return null
+                return ListItemBlock(
+                    paragraphs = paragraphs,
+                    images = images,
+                    nestedLists = nestedLists,
+                )
+            }
+
+            private fun parseDefinitionList(dl: Element): ArticleBodyBlock.ListBlock? {
+                val items = mutableListOf<ListItemBlock>()
+                var pendingTerm: RichText? = null
+                for (child in dl.children()) {
+                    when (child.tagName().lowercase(Locale.ROOT)) {
+                        "dt" -> {
+                            pendingTerm?.let { items += ListItemBlock(paragraphs = listOf(it)) }
+                            val rawTerm = extractRichText(child.childNodes())
+                            pendingTerm = if (!rawTerm.isBlank) {
+                                RichText(
+                                    text = rawTerm.text,
+                                    spans = rawTerm.spans + InlineSpan.Bold(0, rawTerm.text.length),
+                                )
+                            } else {
+                                null
+                            }
+                        }
+
+                        "dd" -> {
+                            val desc = extractRichText(child.childNodes())
+                            val term = pendingTerm
+                            pendingTerm = null
+                            val paragraphs = buildList {
+                                if (term != null) add(term)
+                                if (!desc.isBlank) add(desc)
+                            }
+                            if (paragraphs.isNotEmpty()) {
+                                items += ListItemBlock(paragraphs = paragraphs)
+                            }
+                        }
+                    }
+                }
+                pendingTerm?.let { items += ListItemBlock(paragraphs = listOf(it)) }
+                if (items.isEmpty()) return null
+                return ArticleBodyBlock.ListBlock(ordered = false, startIndex = 1, items = items)
+            }
+
+            private fun parseTableElement(
+                table: Element,
+                externalCaption: String? = null,
+            ): ArticleBodyBlock? {
+                val caption = externalCaption
+                    ?: table.children().firstOrNull { it.tagName().equals("caption", ignoreCase = true) }
+                        ?.text()?.trim()?.takeIf { it.isNotEmpty() }
+
+                val directRows = collectDirectTableRows(table)
+                if (directRows.isEmpty()) return null
+
+                var hasNestedTable = false
+                var hasMergedCells = false
+                var maxColumns = 0
+
+                val parsedRows = mutableListOf<Pair<Boolean, List<RichText>>>()
+                for ((isTheadRow, tr) in directRows) {
+                    val cells = tr.children().filter {
+                        it.tagName().equals("th", ignoreCase = true) ||
+                            it.tagName().equals("td", ignoreCase = true)
+                    }
+                    if (cells.isEmpty()) continue
+
+                    var allHeaderCells = true
+                    var rowColumnSpanSum = 0
+                    val cellTexts = mutableListOf<RichText>()
+                    for (cell in cells) {
+                        if (!cell.tagName().equals("th", ignoreCase = true)) {
+                            allHeaderCells = false
+                        }
+                        if (cell.selectFirst("table") != null) {
+                            hasNestedTable = true
+                        }
+                        val colspan = (cell.attr("colspan").trim().toIntOrNull() ?: 1).coerceAtLeast(1)
+                        val rowspan = (cell.attr("rowspan").trim().toIntOrNull() ?: 1).coerceAtLeast(1)
+                        rowColumnSpanSum += colspan
+                        if (colspan > 1 || rowspan > 1) {
+                            hasMergedCells = true
+                        }
+                        cellTexts += extractRichText(cell.childNodes())
+                    }
+                    if (rowColumnSpanSum > maxColumns) {
+                        maxColumns = rowColumnSpanSum
+                    }
+                    parsedRows += (isTheadRow || allHeaderCells) to cellTexts
+                }
+
+                if (parsedRows.isEmpty() || maxColumns == 0) return null
+
+                val totalRows = parsedRows.size
+                val isComplex = hasNestedTable ||
+                    hasMergedCells ||
+                    maxColumns > SIMPLE_TABLE_MAX_COLUMNS ||
+                    totalRows > SIMPLE_TABLE_MAX_ROWS
+
+                if (isComplex) {
+                    return ArticleBodyBlock.ComplexTable(
+                        rawHtml = table.outerHtml(),
+                        rowCount = totalRows,
+                        columnCount = maxColumns,
+                        hasMergedCells = hasMergedCells,
+                        caption = caption,
+                    )
+                }
+
+                val firstRowIsHeader = parsedRows.first().first
+                val headers = if (firstRowIsHeader) {
+                    padRow(parsedRows.first().second, maxColumns)
+                } else {
+                    emptyList()
+                }
+                val bodyRows = (if (firstRowIsHeader) parsedRows.drop(1) else parsedRows)
+                    .map { padRow(it.second, maxColumns) }
+
+                return ArticleBodyBlock.SimpleTable(
+                    headers = headers,
+                    rows = bodyRows,
+                )
+            }
+
+            fun extractRichText(
+                nodes: List<Node>,
+                preserveBlockBreaks: Boolean = false,
+            ): RichText {
+                val builder = RichTextBuilder()
+                appendInlineChildren(nodes, builder, preserveBlockBreaks)
+                return builder.build()
+            }
+
+            private fun appendInlineChildren(
+                nodes: List<Node>,
+                builder: RichTextBuilder,
+                preserveBlockBreaks: Boolean,
+            ) {
+                for (node in nodes) {
+                    appendInlineNode(node, builder, preserveBlockBreaks)
+                }
+            }
+
+            private fun appendInlineNode(
+                node: Node,
+                builder: RichTextBuilder,
+                preserveBlockBreaks: Boolean,
+            ) {
+                when (node) {
+                    is TextNode -> builder.appendCollapsedText(node.wholeText)
+                    is Element -> {
+                        val tag = node.tagName().lowercase(Locale.ROOT)
+                        val simpleSpanFactory: ((Int, Int) -> InlineSpan)? = when (tag) {
+                            "strong", "b" -> InlineSpan::Bold
+                            "em", "i" -> InlineSpan::Italic
+                            "u" -> InlineSpan::Underline
+                            "del", "s", "strike" -> InlineSpan::Strikethrough
+                            "code" -> InlineSpan::Code
+                            "mark" -> InlineSpan::Mark
+                            "sub" -> InlineSpan::Subscript
+                            else -> null
+                        }
+                        when {
+                            simpleSpanFactory != null -> builder.withSpan(simpleSpanFactory) {
+                                appendInlineChildren(node.childNodes(), builder, preserveBlockBreaks)
+                            }
+
+                            tag == "br" -> builder.appendNewline()
+                            tag == "img" -> Unit
+
+                            preserveBlockBreaks && tag in FOOTNOTE_BLOCK_BREAK_TAGS -> {
+                                builder.appendParagraphBreak()
+                                appendInlineChildren(node.childNodes(), builder, preserveBlockBreaks = true)
+                                builder.appendParagraphBreak()
+                            }
+
+                            tag == "sup" -> {
+                                val soleFootnoteAnchor = node.children().singleOrNull()
+                                    ?.takeIf { it.tagName().equals("a", ignoreCase = true) }
+                                    ?.takeIf { it in footnoteIndex.refAnchorToFootnoteId }
+                                if (soleFootnoteAnchor != null) {
+                                    appendFootnoteRef(soleFootnoteAnchor, builder)
+                                } else {
+                                    builder.withSpan(InlineSpan::Superscript) {
+                                        appendInlineChildren(node.childNodes(), builder, preserveBlockBreaks)
+                                    }
+                                }
+                            }
+
+                            tag == "a" -> {
+                                val footnoteId = footnoteIndex.refAnchorToFootnoteId[node]
+                                if (footnoteId != null) {
+                                    appendFootnoteRef(node, builder)
+                                } else {
+                                    val resolvedUrl = resolveSafeLinkUrl(node.attr("href"))
+                                    if (resolvedUrl != null) {
+                                        builder.withSpan({ s, e -> InlineSpan.Link(s, e, resolvedUrl) }) {
+                                            appendInlineChildren(node.childNodes(), builder, preserveBlockBreaks)
+                                        }
+                                    } else {
+                                        appendInlineChildren(node.childNodes(), builder, preserveBlockBreaks)
+                                    }
+                                }
+                            }
+
+                            else -> appendInlineChildren(node.childNodes(), builder, preserveBlockBreaks)
+                        }
+                    }
+                }
+            }
+
+            private fun appendFootnoteRef(
+                anchor: Element,
+                builder: RichTextBuilder,
+            ) {
+                val footnoteId = footnoteIndex.refAnchorToFootnoteId[anchor] ?: return
+                val label = footnoteIndex.footnotes[footnoteId]?.label
+                    ?: cleanFootnoteLabel(anchor.text(), fallbackIndex = 1)
+                val displayToken = "[$label]"
+                builder.withSpan({ s, e ->
+                    InlineSpan.FootnoteRef(
+                        start = s,
+                        end = e,
+                        footnoteId = footnoteId,
+                        label = label,
+                    )
+                }) {
+                    builder.appendLiteral(displayToken)
+                }
+            }
+
+            private fun resolveSafeLinkUrl(rawHref: String?): String? {
+                val trimmed = rawHref?.trim().orEmpty()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) return null
+                val lower = trimmed.lowercase(Locale.ROOT)
+                if (lower.startsWith("mailto:")) {
+                    return trimmed
+                }
+                val normalized = UrlNormalizer.resolveUrl(baseUrl, trimmed) ?: return null
+                val hashIndex = trimmed.indexOf('#')
+                if (hashIndex in 0 until trimmed.lastIndex) {
+                    val fragment = trimmed.substring(hashIndex)
+                    return runCatching { URI(normalized).toString() + fragment }.getOrDefault(normalized)
+                }
+                return normalized
+            }
         }
 
         private fun containsBlockChildren(element: Element): Boolean =
@@ -481,262 +867,10 @@ class ArticleBodyParser(
             return match.groupValues[1].lowercase(Locale.ROOT).takeIf { it.isNotBlank() }
         }
 
-        private fun parseFigureElement(
-            figure: Element,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-        ): ArticleBodyBlock? {
-            val table = figure.selectFirst("table")
-            if (table != null) {
-                val caption = figure.selectFirst("figcaption")?.text()?.trim()?.takeIf { it.isNotEmpty() }
-                return parseTableElement(table, baseUrl, footnoteIndex, externalCaption = caption)
-            }
-
-            val img = figure.selectFirst("img") ?: return null
-            val parentAnchor = img.parents().firstOrNull {
-                it.tagName().equals("a", ignoreCase = true) && isAncestorOrSelf(figure, it)
-            }
-            val linkUrl = parentAnchor?.let { resolveSafeLinkUrl(it.attr("href"), baseUrl) }
-            val caption = figure.selectFirst("figcaption")?.text()?.trim()?.takeIf { it.isNotEmpty() }
-            return parseImageElement(
-                img = img,
-                linkUrl = linkUrl,
-                caption = caption,
-                baseUrl = baseUrl,
-            )
-        }
-
-        private fun parseImageElement(
-            img: Element,
-            linkUrl: String?,
-            caption: String?,
-            baseUrl: String?,
-        ): ArticleBodyBlock.ImageBlock? {
-            val rawSrc = img.attr("src").trim()
-            if (rawSrc.isEmpty() || rawSrc.startsWith("data:", ignoreCase = true)) return null
-            val resolvedSrc = UrlNormalizer.resolveUrl(baseUrl, rawSrc) ?: return null
-            val widthPx = parsePositiveIntPx(img.attr("width"))
-            val heightPx = parsePositiveIntPx(img.attr("height"))
-            // Skip 1x1 tracking pixels
-            if (widthPx != null && heightPx != null && widthPx <= 1 && heightPx <= 1) return null
-
-            val alt = img.attr("alt").trim().takeIf { it.isNotEmpty() }
-                ?: img.attr("title").trim().takeIf { it.isNotEmpty() }
-
-            return ArticleBodyBlock.ImageBlock(
-                imageUrl = resolvedSrc,
-                alt = alt,
-                caption = caption,
-                linkUrl = linkUrl,
-                widthPx = widthPx,
-                heightPx = heightPx,
-            )
-        }
-
         private fun parsePositiveIntPx(raw: String?): Int? {
             val cleaned = raw?.trim()?.lowercase(Locale.ROOT)?.removeSuffix("px")?.trim() ?: return null
             if (cleaned.isEmpty() || cleaned.endsWith("%")) return null
             return cleaned.toDoubleOrNull()?.toInt()?.takeIf { it > 0 }
-        }
-
-        private fun parseListBlock(
-            listElement: Element,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-        ): ArticleBodyBlock.ListBlock? {
-            val ordered = listElement.tagName().equals("ol", ignoreCase = true)
-            val startIndex = if (ordered) {
-                listElement.attr("start").trim().toIntOrNull()?.coerceAtLeast(0) ?: 1
-            } else {
-                1
-            }
-            val items = mutableListOf<ListItemBlock>()
-            for (li in listElement.children()) {
-                if (!li.tagName().equals("li", ignoreCase = true)) continue
-                if (li in footnoteIndex.consumedDefinitionListItems) continue
-                val item = parseListItem(li, baseUrl, footnoteIndex)
-                if (item != null) {
-                    items += item
-                }
-            }
-            if (items.isEmpty()) return null
-            return ArticleBodyBlock.ListBlock(
-                ordered = ordered,
-                startIndex = startIndex,
-                items = items,
-            )
-        }
-
-        private fun parseListItem(
-            li: Element,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-        ): ListItemBlock? {
-            val paragraphs = mutableListOf<RichText>()
-            val nestedLists = mutableListOf<ArticleBodyBlock.ListBlock>()
-            val inlineNodes = mutableListOf<Node>()
-
-            fun flushInline() {
-                if (inlineNodes.isEmpty()) return
-                val text = extractRichText(inlineNodes, baseUrl, footnoteIndex)
-                inlineNodes.clear()
-                if (!text.isBlank) {
-                    paragraphs += text
-                }
-            }
-
-            for (child in li.childNodes()) {
-                if (child is Element) {
-                    val tag = child.tagName().lowercase(Locale.ROOT)
-                    when (tag) {
-                        "ul", "ol" -> {
-                            flushInline()
-                            parseListBlock(child, baseUrl, footnoteIndex)?.let { nestedLists += it }
-                        }
-
-                        "p", "div" -> {
-                            flushInline()
-                            val text = extractRichText(child.childNodes(), baseUrl, footnoteIndex)
-                            if (!text.isBlank) {
-                                paragraphs += text
-                            }
-                        }
-
-                        else -> inlineNodes.add(child)
-                    }
-                } else {
-                    inlineNodes.add(child)
-                }
-            }
-            flushInline()
-
-            if (paragraphs.isEmpty() && nestedLists.isEmpty()) return null
-            return ListItemBlock(
-                paragraphs = paragraphs,
-                nestedLists = nestedLists,
-            )
-        }
-
-        private fun parseDefinitionList(
-            dl: Element,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-        ): ArticleBodyBlock.ListBlock? {
-            val items = mutableListOf<ListItemBlock>()
-            var pendingTerm: RichText? = null
-            for (child in dl.children()) {
-                val tag = child.tagName().lowercase(Locale.ROOT)
-                when (tag) {
-                    "dt" -> {
-                        pendingTerm?.let { items += ListItemBlock(paragraphs = listOf(it)) }
-                        val rawTerm = extractRichText(child.childNodes(), baseUrl, footnoteIndex)
-                        pendingTerm = if (!rawTerm.isBlank) {
-                            RichText(
-                                text = rawTerm.text,
-                                spans = rawTerm.spans + InlineSpan.Bold(0, rawTerm.text.length),
-                            )
-                        } else {
-                            null
-                        }
-                    }
-
-                    "dd" -> {
-                        val desc = extractRichText(child.childNodes(), baseUrl, footnoteIndex)
-                        val term = pendingTerm
-                        pendingTerm = null
-                        val paragraphs = buildList {
-                            if (term != null) add(term)
-                            if (!desc.isBlank) add(desc)
-                        }
-                        if (paragraphs.isNotEmpty()) {
-                            items += ListItemBlock(paragraphs = paragraphs)
-                        }
-                    }
-                }
-            }
-            pendingTerm?.let { items += ListItemBlock(paragraphs = listOf(it)) }
-            if (items.isEmpty()) return null
-            return ArticleBodyBlock.ListBlock(ordered = false, startIndex = 1, items = items)
-        }
-
-        private fun parseTableElement(
-            table: Element,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-            externalCaption: String? = null,
-        ): ArticleBodyBlock? {
-            val caption = externalCaption
-                ?: table.children().firstOrNull { it.tagName().equals("caption", ignoreCase = true) }
-                    ?.text()?.trim()?.takeIf { it.isNotEmpty() }
-
-            val directRows = collectDirectTableRows(table)
-            if (directRows.isEmpty()) return null
-
-            var hasNestedTable = false
-            var hasMergedCells = false
-            var maxColumns = 0
-
-            val parsedRows = mutableListOf<Pair<Boolean, List<RichText>>>()
-            for ((isTheadRow, tr) in directRows) {
-                val cells = tr.children().filter {
-                    it.tagName().equals("th", ignoreCase = true) ||
-                        it.tagName().equals("td", ignoreCase = true)
-                }
-                if (cells.isEmpty()) continue
-                if (cells.size > maxColumns) {
-                    maxColumns = cells.size
-                }
-
-                var allHeaderCells = true
-                val cellTexts = mutableListOf<RichText>()
-                for (cell in cells) {
-                    if (!cell.tagName().equals("th", ignoreCase = true)) {
-                        allHeaderCells = false
-                    }
-                    if (cell.selectFirst("table") != null) {
-                        hasNestedTable = true
-                    }
-                    val colspan = cell.attr("colspan").trim().toIntOrNull() ?: 1
-                    val rowspan = cell.attr("rowspan").trim().toIntOrNull() ?: 1
-                    if (colspan > 1 || rowspan > 1) {
-                        hasMergedCells = true
-                    }
-                    cellTexts += extractRichText(cell.childNodes(), baseUrl, footnoteIndex)
-                }
-                parsedRows += (isTheadRow || allHeaderCells) to cellTexts
-            }
-
-            if (parsedRows.isEmpty() || maxColumns == 0) return null
-
-            val totalRows = parsedRows.size
-            val isComplex = hasNestedTable ||
-                hasMergedCells ||
-                maxColumns > SIMPLE_TABLE_MAX_COLUMNS ||
-                totalRows > SIMPLE_TABLE_MAX_ROWS
-
-            if (isComplex) {
-                return ArticleBodyBlock.ComplexTable(
-                    rawHtml = table.outerHtml(),
-                    rowCount = totalRows,
-                    columnCount = maxColumns,
-                    hasMergedCells = hasMergedCells,
-                    caption = caption,
-                )
-            }
-
-            val firstRowIsHeader = parsedRows.first().first
-            val headers = if (firstRowIsHeader) {
-                padRow(parsedRows.first().second, maxColumns)
-            } else {
-                emptyList()
-            }
-            val bodyRows = (if (firstRowIsHeader) parsedRows.drop(1) else parsedRows)
-                .map { padRow(it.second, maxColumns) }
-
-            return ArticleBodyBlock.SimpleTable(
-                headers = headers,
-                rows = bodyRows,
-            )
         }
 
         private fun collectDirectTableRows(table: Element): List<Pair<Boolean, Element>> {
@@ -763,134 +897,6 @@ class ArticleBodyParser(
             } else {
                 row + List(targetColumns - row.size) { RichText.EMPTY }
             }
-
-        private fun extractRichText(
-            nodes: List<Node>,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-        ): RichText {
-            val builder = RichTextBuilder()
-            for (node in nodes) {
-                appendInlineNode(node, builder, baseUrl, footnoteIndex)
-            }
-            return builder.build()
-        }
-
-        private fun appendInlineNode(
-            node: Node,
-            builder: RichTextBuilder,
-            baseUrl: String?,
-            footnoteIndex: FootnoteIndex,
-        ) {
-            when (node) {
-                is TextNode -> builder.appendCollapsedText(node.wholeText)
-                is Element -> {
-                    val tag = node.tagName().lowercase(Locale.ROOT)
-                    when (tag) {
-                        "br" -> builder.appendNewline()
-                        "img" -> Unit
-                        "strong", "b" -> builder.withSpan({ s, e -> InlineSpan.Bold(s, e) }) {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-
-                        "em", "i" -> builder.withSpan({ s, e -> InlineSpan.Italic(s, e) }) {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-
-                        "u" -> builder.withSpan({ s, e -> InlineSpan.Underline(s, e) }) {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-
-                        "del", "s", "strike" -> builder.withSpan({ s, e -> InlineSpan.Strikethrough(s, e) }) {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-
-                        "code" -> builder.withSpan({ s, e -> InlineSpan.Code(s, e) }) {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-
-                        "mark" -> builder.withSpan({ s, e -> InlineSpan.Mark(s, e) }) {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-
-                        "sup" -> {
-                            val soleFootnoteAnchor = node.children().singleOrNull()
-                                ?.takeIf { it.tagName().equals("a", ignoreCase = true) }
-                                ?.takeIf { it in footnoteIndex.refAnchorToFootnoteId }
-                            if (soleFootnoteAnchor != null) {
-                                appendFootnoteRef(soleFootnoteAnchor, builder, footnoteIndex)
-                            } else {
-                                builder.withSpan({ s, e -> InlineSpan.Superscript(s, e) }) {
-                                    node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                                }
-                            }
-                        }
-
-                        "sub" -> builder.withSpan({ s, e -> InlineSpan.Subscript(s, e) }) {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-
-                        "a" -> {
-                            val footnoteId = footnoteIndex.refAnchorToFootnoteId[node]
-                            if (footnoteId != null) {
-                                appendFootnoteRef(node, builder, footnoteIndex)
-                            } else {
-                                val resolvedUrl = resolveSafeLinkUrl(node.attr("href"), baseUrl)
-                                if (resolvedUrl != null) {
-                                    builder.withSpan({ s, e -> InlineSpan.Link(s, e, resolvedUrl) }) {
-                                        node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                                    }
-                                } else {
-                                    node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                                }
-                            }
-                        }
-
-                        else -> {
-                            node.childNodes().forEach { appendInlineNode(it, builder, baseUrl, footnoteIndex) }
-                        }
-                    }
-                }
-            }
-        }
-
-        private fun appendFootnoteRef(
-            anchor: Element,
-            builder: RichTextBuilder,
-            footnoteIndex: FootnoteIndex,
-        ) {
-            val footnoteId = footnoteIndex.refAnchorToFootnoteId[anchor] ?: return
-            val label = footnoteIndex.footnotes[footnoteId]?.label
-                ?: cleanFootnoteLabel(anchor.text(), fallbackIndex = 1)
-            val displayToken = "[$label]"
-            builder.withSpan({ s, e ->
-                InlineSpan.FootnoteRef(
-                    start = s,
-                    end = e,
-                    footnoteId = footnoteId,
-                    label = label,
-                )
-            }) {
-                builder.appendLiteral(displayToken)
-            }
-        }
-
-        private fun resolveSafeLinkUrl(rawHref: String?, baseUrl: String?): String? {
-            val trimmed = rawHref?.trim().orEmpty()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) return null
-            val lower = trimmed.lowercase(Locale.ROOT)
-            if (lower.startsWith("mailto:")) {
-                return trimmed
-            }
-            val normalized = UrlNormalizer.resolveUrl(baseUrl, trimmed) ?: return null
-            // Preserve fragment on external links when present
-            val hashIndex = trimmed.indexOf('#')
-            if (hashIndex in 0 until trimmed.lastIndex) {
-                val fragment = trimmed.substring(hashIndex)
-                return runCatching { URI(normalized).toString() + fragment }.getOrDefault(normalized)
-            }
-            return normalized
-        }
     }
 }
 
@@ -898,6 +904,7 @@ private class RichTextBuilder {
     private val sb = StringBuilder()
     private val spans = mutableListOf<InlineSpan>()
     private var pendingSpace = false
+    private var pendingParagraphBreak = false
 
     fun appendCollapsedText(raw: String) {
         var index = 0
@@ -905,14 +912,11 @@ private class RichTextBuilder {
             val cp = raw.codePointAt(index)
             val charCount = Character.charCount(cp)
             if (Character.isWhitespace(cp)) {
-                if (sb.isNotEmpty() && sb.last() != '\n') {
+                if (sb.isNotEmpty() && sb.last() != '\n' && !pendingParagraphBreak) {
                     pendingSpace = true
                 }
             } else {
-                if (pendingSpace) {
-                    sb.append(' ')
-                    pendingSpace = false
-                }
+                flushSeparators()
                 sb.appendCodePoint(cp)
             }
             index += charCount
@@ -921,7 +925,11 @@ private class RichTextBuilder {
 
     fun appendLiteral(text: String) {
         if (text.isEmpty()) return
-        pendingSpace = false
+        if (pendingParagraphBreak && sb.isNotEmpty()) {
+            flushSeparators()
+        } else {
+            pendingSpace = false
+        }
         sb.append(text)
     }
 
@@ -932,18 +940,45 @@ private class RichTextBuilder {
         }
     }
 
+    fun appendParagraphBreak() {
+        pendingSpace = false
+        if (sb.isNotEmpty()) {
+            pendingParagraphBreak = true
+        }
+    }
+
+    private fun flushSeparators() {
+        if (pendingParagraphBreak) {
+            if (sb.isNotEmpty()) {
+                if (sb.endsWith("\n\n")) {
+                    // already separated
+                } else if (sb.last() == '\n') {
+                    sb.append('\n')
+                } else {
+                    sb.append("\n\n")
+                }
+            }
+            pendingParagraphBreak = false
+            pendingSpace = false
+        } else if (pendingSpace) {
+            sb.append(' ')
+            pendingSpace = false
+        }
+    }
+
     fun withSpan(
         factory: (start: Int, end: Int) -> InlineSpan,
         block: () -> Unit,
     ) {
-        val hadPendingSpace = pendingSpace
+        val hadPendingSeparator = pendingSpace || pendingParagraphBreak
         val startBefore = sb.length
         block()
         val end = sb.length
-        val actualStart = if (hadPendingSpace && startBefore < end && sb[startBefore] == ' ') {
-            startBefore + 1
-        } else {
-            startBefore
+        var actualStart = startBefore
+        if (hadPendingSeparator) {
+            while (actualStart < end && sb[actualStart].isWhitespace()) {
+                actualStart += 1
+            }
         }
         if (actualStart < end) {
             spans += factory(actualStart, end)

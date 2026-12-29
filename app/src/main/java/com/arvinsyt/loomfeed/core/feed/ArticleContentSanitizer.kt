@@ -20,6 +20,7 @@ object ArticleContentSanitizer {
     const val SUMMARY_MAX_LENGTH = 240
 
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val SAFE_FRAGMENT_HREF_REGEX = Regex("^#[A-Za-z0-9_.:-]+$")
     private val TRACKING_HOST_KEYWORDS = listOf(
         "doubleclick.net",
         "feedburner.com/~r/",
@@ -69,7 +70,30 @@ object ArticleContentSanitizer {
     ): SanitizedArticleContent {
         val safeBase = baseUrl?.takeIf { it.isNotBlank() }.orEmpty()
         val dirtyDoc = Jsoup.parseBodyFragment(rawHtml.orEmpty(), safeBase)
+        val preservedFragmentMarker = if (safeBase.isEmpty()) {
+            val markers = mutableMapOf<String, String>()
+            var idx = 0
+            for (anchor in dirtyDoc.select("a[href]")) {
+                val href = anchor.attr("href").trim()
+                if (SAFE_FRAGMENT_HREF_REGEX.matches(href)) {
+                    val token = "https://loomfeed.fragment.invalid/${idx++}$href"
+                    markers[token] = href
+                    anchor.attr("href", token)
+                }
+            }
+            markers
+        } else {
+            emptyMap()
+        }
         val cleanDoc = Cleaner(BODY_SAFELIST).clean(dirtyDoc)
+        if (preservedFragmentMarker.isNotEmpty()) {
+            for (anchor in cleanDoc.select("a[href]")) {
+                val original = preservedFragmentMarker[anchor.attr("href")]
+                if (original != null) {
+                    anchor.attr("href", original)
+                }
+            }
+        }
         cleanDoc.outputSettings(OUTPUT_SETTINGS)
 
         val bodyHtml = cleanDoc.body().html().trim()

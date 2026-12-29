@@ -414,13 +414,6 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
                     .thenByDescending { it.id },
             )
             .map { ReaderQueueItem(articleId = it.id, title = it.title) }
-
-        is ReaderQueueSource.ExplicitIds -> {
-            val byId = articlesFlow.value.associateBy { it.id }
-            source.articleIds.mapNotNull { id ->
-                byId[id]?.let { ReaderQueueItem(articleId = it.id, title = it.title) }
-            }
-        }
     }
 
     private fun observePagedSnapshot(

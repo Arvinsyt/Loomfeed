@@ -34,9 +34,6 @@ sealed interface ReaderQueueSource {
 
     @Serializable
     data object StarredArticles : ReaderQueueSource
-
-    @Serializable
-    data class ExplicitIds(val articleIds: List<Long>) : ReaderQueueSource
 }
 
 data class ReaderQueueItem(

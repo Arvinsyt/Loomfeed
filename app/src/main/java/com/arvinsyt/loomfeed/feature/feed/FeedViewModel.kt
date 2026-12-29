@@ -225,11 +225,15 @@ class FeedViewModel(
 
     fun onArticleClick(article: ArticleListItem) {
         if (article.isRead) return
-        if (localState.value.selectedFilter == FeedFilter.UNREAD) {
-            retainedReadArticleIds.update { it + article.id }
-        }
+        retainReadArticle(article.id)
         viewModelScope.launch {
             feedRepository.setArticleReadStatus(article.id, isRead = true)
+        }
+    }
+
+    fun retainReadArticle(articleId: Long) {
+        if (localState.value.selectedFilter == FeedFilter.UNREAD) {
+            retainedReadArticleIds.update { it + articleId }
         }
     }
 

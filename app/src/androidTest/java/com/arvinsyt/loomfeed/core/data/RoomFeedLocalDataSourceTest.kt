@@ -591,11 +591,11 @@ class RoomFeedLocalDataSourceTest {
         )
         assertEquals(listOf(ids[0], ids[1], ids[2]), unreadWithAnchor.map { it.articleId })
 
-        val explicitOrder = localDataSource.getReaderQueue(
-            source = ReaderQueueSource.ExplicitIds(listOf(ids[2], ids[0])),
+        val starredQueue = localDataSource.getReaderQueue(
+            source = ReaderQueueSource.StarredArticles,
             anchorArticleId = ids[2],
         )
-        assertEquals(listOf("最早收藏", "最新文章"), explicitOrder.map { it.title })
+        assertEquals(listOf("最早收藏"), starredQueue.map { it.title })
 
         // Unsubscribe -> starred becomes Detached Article and remains observable in reader
         assertTrue(localDataSource.unsubscribeFeed(feedId))

@@ -46,7 +46,6 @@ sealed interface ReaderSnackbarMessage {
 
 @Immutable
 data class ReaderUiState(
-    val isInitialLoadComplete: Boolean = false,
     val article: ReaderArticle? = null,
     val parsedBody: ParsedArticleBody? = null,
     val isParsingBody: Boolean = false,
@@ -59,7 +58,6 @@ data class ReaderUiState(
 )
 
 private data class LocalReaderState(
-    val isInitialLoadComplete: Boolean = false,
     val article: ReaderArticle? = null,
     val parsedBody: ParsedArticleBody? = null,
     val isParsingBody: Boolean = false,
@@ -75,17 +73,29 @@ private data class ParsedBodyKey(
     val baseUrl: String?,
 )
 
+private enum class NavigationDirection {
+    PREVIOUS,
+    NEXT,
+}
+
+private data class PendingNavigationOrigin(
+    val originArticleId: Long,
+    val direction: NavigationDirection,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModel(
     private val initialArticleId: Long,
     private val queueSource: ReaderQueueSource,
     private val feedRepository: FeedRepository,
     private val articleBodyParser: ArticleBodyParser,
+    private val onArticleAutoMarkedRead: (Long) -> Unit = {},
 ) : ViewModel() {
 
     private var nextMessageId = 0L
     private var parseJob: Job? = null
     private var lastParsedKey: ParsedBodyKey? = null
+    private var pendingNavigation: PendingNavigationOrigin? = null
     private val autoMarkedReadIds = mutableSetOf<Long>()
 
     private val currentArticleId = MutableStateFlow(initialArticleId)
@@ -112,7 +122,6 @@ class ReaderViewModel(
             activeArticle.isStarred
 
         ReaderUiState(
-            isInitialLoadComplete = local.isInitialLoadComplete,
             article = activeArticle,
             parsedBody = local.parsedBody,
             isParsingBody = local.isParsingBody,
@@ -155,7 +164,9 @@ class ReaderViewModel(
     }
 
     private fun onArticleLoaded(article: ReaderArticle) {
+        pendingNavigation = null
         if (autoMarkedReadIds.add(article.id) && !article.isRead) {
+            onArticleAutoMarkedRead(article.id)
             viewModelScope.launch {
                 feedRepository.setArticleReadStatus(article.id, isRead = true)
             }
@@ -181,7 +192,6 @@ class ReaderViewModel(
         localState.update { current ->
             val articleChanged = current.article?.id != article.id
             current.copy(
-                isInitialLoadComplete = true,
                 article = article,
                 parsedBody = if (articleChanged) null else current.parsedBody,
                 isParsingBody = needsReparse,
@@ -194,19 +204,26 @@ class ReaderViewModel(
             lastParsedKey = key
             parseJob?.cancel()
             parseJob = viewModelScope.launch {
-                val parsed = articleBodyParser.parse(
-                    articleId = article.id,
-                    bodyHtml = article.bodyHtml,
-                    baseUrl = parseBaseUrl,
-                )
-                if (currentArticleId.value == article.id && lastParsedKey == key) {
-                    localState.update { current ->
-                        val refreshedFootnote = current.activeFootnote?.id?.let { parsed.footnotes[it] }
-                        current.copy(
-                            parsedBody = parsed,
-                            isParsingBody = false,
-                            activeFootnote = refreshedFootnote,
-                        )
+                var parsedResult: ParsedArticleBody? = null
+                try {
+                    parsedResult = articleBodyParser.parse(
+                        articleId = article.id,
+                        bodyHtml = article.bodyHtml,
+                        baseUrl = parseBaseUrl,
+                    )
+                } finally {
+                    if (currentArticleId.value == article.id && lastParsedKey == key) {
+                        localState.update { current ->
+                            val resolvedBody = parsedResult ?: current.parsedBody
+                            val refreshedFootnote = current.activeFootnote?.id?.let { id ->
+                                resolvedBody?.footnotes?.get(id)
+                            }
+                            current.copy(
+                                parsedBody = resolvedBody,
+                                isParsingBody = false,
+                                activeFootnote = refreshedFootnote,
+                            )
+                        }
                     }
                 }
             }
@@ -221,27 +238,42 @@ class ReaderViewModel(
         parseJob?.cancel()
         lastParsedKey = null
 
-        val nextTarget = if (removedIndex >= 0 && removedIndex < remainingQueue.size) {
-            remainingQueue[removedIndex]
-        } else {
-            null
+        val navigation = pendingNavigation
+        val candidateTarget = when (navigation?.direction) {
+            NavigationDirection.PREVIOUS -> {
+                if (removedIndex > 0) remainingQueue.getOrNull(removedIndex - 1) else null
+            }
+
+            NavigationDirection.NEXT, null -> {
+                if (removedIndex >= 0 && removedIndex < remainingQueue.size) {
+                    remainingQueue[removedIndex]
+                } else {
+                    null
+                }
+            }
         }
 
-        if (nextTarget != null) {
+        val fallbackOrigin = navigation?.originArticleId
+            ?.takeIf { originId -> remainingQueue.any { it.articleId == originId } }
+        val nextTargetId = candidateTarget?.articleId ?: fallbackOrigin
+
+        if (nextTargetId != null) {
+            if (candidateTarget == null) {
+                pendingNavigation = null
+            }
             localState.update { current ->
                 current.copy(
-                    isInitialLoadComplete = true,
                     parsedBody = null,
                     isParsingBody = true,
                     activeFootnote = null,
                     showDetachedUnstarDialog = false,
                 )
             }
-            currentArticleId.value = nextTarget.articleId
+            currentArticleId.value = nextTargetId
         } else {
+            pendingNavigation = null
             localState.update { current ->
                 current.copy(
-                    isInitialLoadComplete = true,
                     article = null,
                     parsedBody = null,
                     isParsingBody = false,
@@ -255,16 +287,30 @@ class ReaderViewModel(
 
     fun navigateToPrevious() {
         val previous = uiState.value.previousArticle ?: return
-        switchToArticle(previous.articleId)
+        switchToArticle(
+            targetArticleId = previous.articleId,
+            direction = NavigationDirection.PREVIOUS,
+        )
     }
 
     fun navigateToNext() {
         val next = uiState.value.nextArticle ?: return
-        switchToArticle(next.articleId)
+        switchToArticle(
+            targetArticleId = next.articleId,
+            direction = NavigationDirection.NEXT,
+        )
     }
 
-    private fun switchToArticle(targetArticleId: Long) {
+    private fun switchToArticle(
+        targetArticleId: Long,
+        direction: NavigationDirection,
+    ) {
         if (targetArticleId == currentArticleId.value) return
+        val originId = localState.value.article?.id ?: currentArticleId.value
+        pendingNavigation = PendingNavigationOrigin(
+            originArticleId = originId,
+            direction = direction,
+        )
         parseJob?.cancel()
         lastParsedKey = null
         localState.update { current ->
@@ -286,7 +332,7 @@ class ReaderViewModel(
     }
 
     fun requestToggleStarred() {
-        val current = localState.value.article ?: return
+        val current = uiState.value.article ?: return
         if (current.isDetached && current.isStarred) {
             localState.update { it.copy(showDetachedUnstarDialog = true) }
             return
@@ -301,8 +347,9 @@ class ReaderViewModel(
     }
 
     fun confirmUnstarDetachedArticle() {
-        val target = localState.value.article ?: return
-        if (!target.isDetached) return
+        val currentUi = uiState.value
+        if (!currentUi.showDetachedUnstarDialog) return
+        val target = currentUi.article ?: return
         localState.update { it.copy(showDetachedUnstarDialog = false) }
         viewModelScope.launch {
             val deleted = feedRepository.deleteDetachedArticle(target.id)

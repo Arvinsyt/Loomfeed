@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,14 +164,11 @@ private fun HeadingBlockView(
         3 -> typography.titleMediumEmphasized
         else -> typography.titleMedium
     }
-    val annotated = remember(block.text, colorScheme) {
-        buildRichTextAnnotatedString(
-            richText = block.text,
-            colorScheme = colorScheme,
-            onOpenLink = onOpenLink,
-            onOpenFootnote = onOpenFootnote,
-        )
-    }
+    val annotated = rememberRichTextAnnotatedString(
+        richText = block.text,
+        onOpenLink = onOpenLink,
+        onOpenFootnote = onOpenFootnote,
+    )
     SelectionContainer(modifier = modifier.fillMaxWidth()) {
         Text(
             text = annotated,
@@ -200,14 +198,11 @@ private fun ParagraphGroupView(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             block.paragraphs.forEach { paragraph ->
-                val annotated = remember(paragraph, colorScheme) {
-                    buildRichTextAnnotatedString(
-                        richText = paragraph,
-                        colorScheme = colorScheme,
-                        onOpenLink = onOpenLink,
-                        onOpenFootnote = onOpenFootnote,
-                    )
-                }
+                val annotated = rememberRichTextAnnotatedString(
+                    richText = paragraph,
+                    onOpenLink = onOpenLink,
+                    onOpenFootnote = onOpenFootnote,
+                )
                 Text(
                     text = annotated,
                     style = bodyTextStyle,
@@ -312,19 +307,22 @@ private fun ListBlockView(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         item.paragraphs.forEach { paragraph ->
-                            val annotated = remember(paragraph, colorScheme) {
-                                buildRichTextAnnotatedString(
-                                    richText = paragraph,
-                                    colorScheme = colorScheme,
-                                    onOpenLink = onOpenLink,
-                                    onOpenFootnote = onOpenFootnote,
-                                )
-                            }
+                            val annotated = rememberRichTextAnnotatedString(
+                                richText = paragraph,
+                                onOpenLink = onOpenLink,
+                                onOpenFootnote = onOpenFootnote,
+                            )
                             Text(
                                 text = annotated,
                                 style = bodyTextStyle,
                                 color = textColor,
                                 modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        item.images.forEach { imageBlock ->
+                            ImageBlockView(
+                                block = imageBlock,
+                                onOpenLink = onOpenLink,
                             )
                         }
                         item.nestedLists.forEach { nested ->
@@ -557,14 +555,11 @@ private fun SimpleTableView(
                             .background(colorScheme.surfaceContainerLow),
                     ) {
                         block.headers.forEach { cell ->
-                            val annotated = remember(cell, colorScheme) {
-                                buildRichTextAnnotatedString(
-                                    richText = cell,
-                                    colorScheme = colorScheme,
-                                    onOpenLink = onOpenLink,
-                                    onOpenFootnote = onOpenFootnote,
-                                )
-                            }
+                            val annotated = rememberRichTextAnnotatedString(
+                                richText = cell,
+                                onOpenLink = onOpenLink,
+                                onOpenFootnote = onOpenFootnote,
+                            )
                             Text(
                                 text = annotated,
                                 style = headerStyle,
@@ -587,14 +582,11 @@ private fun SimpleTableView(
                             .height(IntrinsicSize.Min),
                     ) {
                         row.forEach { cell ->
-                            val annotated = remember(cell, colorScheme) {
-                                buildRichTextAnnotatedString(
-                                    richText = cell,
-                                    colorScheme = colorScheme,
-                                    onOpenLink = onOpenLink,
-                                    onOpenFootnote = onOpenFootnote,
-                                )
-                            }
+                            val annotated = rememberRichTextAnnotatedString(
+                                richText = cell,
+                                onOpenLink = onOpenLink,
+                                onOpenFootnote = onOpenFootnote,
+                            )
                             Text(
                                 text = annotated,
                                 style = cellStyle,
@@ -674,7 +666,26 @@ private fun ComplexTableCardView(
     }
 }
 
-internal fun buildRichTextAnnotatedString(
+@Composable
+internal fun rememberRichTextAnnotatedString(
+    richText: RichText,
+    onOpenLink: (String) -> Unit,
+    onOpenFootnote: (String) -> Unit,
+): AnnotatedString {
+    val colorScheme = MaterialTheme.colorScheme
+    val currentOnOpenLink by rememberUpdatedState(onOpenLink)
+    val currentOnOpenFootnote by rememberUpdatedState(onOpenFootnote)
+    return remember(richText, colorScheme) {
+        buildRichTextAnnotatedString(
+            richText = richText,
+            colorScheme = colorScheme,
+            onOpenLink = { url -> currentOnOpenLink(url) },
+            onOpenFootnote = { id -> currentOnOpenFootnote(id) },
+        )
+    }
+}
+
+private fun buildRichTextAnnotatedString(
     richText: RichText,
     colorScheme: ColorScheme,
     onOpenLink: (String) -> Unit,

@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ fun ReaderScreen(
     uiState: ReaderUiState,
     nowEpochMillis: Long,
     onNavigateBack: () -> Unit,
+    onToggleStarred: () -> Unit,
     onShareArticle: (ReaderArticle) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenFootnote: (String) -> Unit,
@@ -106,7 +108,7 @@ fun ReaderScreen(
     }
 
     val activeArticle = uiState.article
-    val listState = remember(activeArticle?.id) { LazyListState() }
+    val listState = key(activeArticle?.id) { rememberLazyListState() }
     val isScrolledAway by remember(listState) {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > TOP_BAR_ELEVATE_OFFSET_PX
@@ -147,6 +149,25 @@ fun ReaderScreen(
                 },
                 actions = {
                     if (activeArticle != null) {
+                        IconButton(onClick = onToggleStarred) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (activeArticle.isStarred) {
+                                        R.drawable.ic_nav_starred_filled
+                                    } else {
+                                        R.drawable.ic_nav_starred_outlined
+                                    },
+                                ),
+                                contentDescription = stringResource(
+                                    if (activeArticle.isStarred) R.string.action_unstar else R.string.action_star,
+                                ),
+                                tint = if (activeArticle.isStarred) {
+                                    colorScheme.tertiary
+                                } else {
+                                    colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
                         IconButton(onClick = { onShareArticle(activeArticle) }) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_share),

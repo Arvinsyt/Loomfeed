@@ -59,6 +59,7 @@ sealed interface InlineSpan {
 
 data class ListItemBlock(
     val paragraphs: List<RichText>,
+    val images: List<ArticleBodyBlock.ImageBlock> = emptyList(),
     val nestedLists: List<ArticleBodyBlock.ListBlock> = emptyList(),
 )
 

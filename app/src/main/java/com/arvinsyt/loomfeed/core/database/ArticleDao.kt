@@ -179,15 +179,6 @@ interface ArticleDao {
     )
     suspend fun getStarredQueueItems(): List<ReaderQueueItemRow>
 
-    @Query(
-        """
-        SELECT a.id AS article_id, a.title AS title
-        FROM articles a
-        WHERE a.id IN (:articleIds)
-        """,
-    )
-    suspend fun getQueueItemsByIds(articleIds: List<Long>): List<ReaderQueueItemRow>
-
     @Query("SELECT id FROM articles WHERE feed_id = :feedId AND is_starred = 0")
     suspend fun getUnstarredIdsByFeedId(feedId: Long): List<Long>
 

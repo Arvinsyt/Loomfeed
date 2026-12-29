@@ -129,18 +129,28 @@ class ArticleBodyParserTest {
         assertEquals(2, simpleBlock.rows.size)
         assertEquals("16sp", simpleBlock.rows[0][1].text)
 
-        // Merged cells (colspan > 1) -> ComplexTable
+        // Merged cells (colspan > 1) -> ComplexTable with effective spanned column count
         val mergedHtml = """
             <table>
-              <tr><th colspan="2">汇总</th><th>备注</th></tr>
-              <tr><td>A</td><td>1</td><td>ok</td></tr>
+              <tr><th colspan="2">汇总</th><th colspan="2">备注</th></tr>
+              <tr><td>A</td><td>1</td><td>ok</td><td>done</td></tr>
             </table>
         """.trimIndent()
         val mergedBlock = ArticleBodyParser.parseSync(mergedHtml).blocks.single() as ArticleBodyBlock.ComplexTable
         assertTrue(mergedBlock.hasMergedCells)
         assertEquals(2, mergedBlock.rowCount)
-        assertEquals(3, mergedBlock.columnCount)
+        assertEquals(4, mergedBlock.columnCount)
         assertTrue(mergedBlock.rawHtml.contains("colspan=\"2\""))
+
+        // All rows using colspan="2" still compute summed column count (4, not 2)
+        val allSpannedHtml = """
+            <table>
+              <tr><th colspan="2">左组</th><th colspan="2">右组</th></tr>
+              <tr><td colspan="2">1</td><td colspan="2">2</td></tr>
+            </table>
+        """.trimIndent()
+        val allSpannedBlock = ArticleBodyParser.parseSync(allSpannedHtml).blocks.single() as ArticleBodyBlock.ComplexTable
+        assertEquals(4, allSpannedBlock.columnCount)
 
         // > 4 columns -> ComplexTable
         val wideHtml = """
@@ -232,7 +242,6 @@ class ArticleBodyParserTest {
         for (id in 2L..10L) {
             parser.parse(articleId = id, bodyHtml = "<p>文章 $id</p>")
         }
-        assertEquals(10, parser.cachedCount())
         assertEquals(10, defaultDispatchCount)
 
         // Accessing article 1 hits LRU cache without re-dispatching to Default and marks it recently used
@@ -242,7 +251,6 @@ class ArticleBodyParserTest {
 
         // Adding article 11 evicts least-recently-used article 2, keeping article 1 cached
         parser.parse(articleId = 11L, bodyHtml = "<p>文章 11</p>")
-        assertEquals(10, parser.cachedCount())
         assertEquals(11, defaultDispatchCount)
 
         assertSame(firstParsed, parser.parse(articleId = 1L, bodyHtml = "<p>文章 1</p>"))
@@ -252,6 +260,65 @@ class ArticleBodyParserTest {
         val reparsedTwo = parser.parse(articleId = 2L, bodyHtml = "<p>文章 2</p>")
         assertEquals(12, defaultDispatchCount)
         assertNotSame(firstParsed, reparsedTwo)
+    }
+
+    @Test
+    fun parseSync_handlesSanitizedFootnotesAcrossMismatchedXmlBaseBlankBaseAndMultipleParagraphs() {
+        val rawHtml = """
+            <p>正文引用<sup id="fnref:1"><a href="#fn:1">1</a></sup>。</p>
+            <ol>
+              <li id="fn:1"><p>脚注第一段。</p><p>脚注第二段。</p><a href="#fnref:1">↩</a></li>
+            </ol>
+        """.trimIndent()
+
+        // 1. Sanitized with xml:base / feed.xml, later parsed with article canonicalLink on same host
+        val sanitizedWithFeedBase = ArticleContentSanitizer.sanitize(
+            rawHtml = rawHtml,
+            rawSummary = null,
+            baseUrl = "https://example.com/feed.xml",
+            mediaCoverUrl = null,
+        )
+        val parsedMismatchedBase = ArticleBodyParser.parseSync(
+            html = sanitizedWithFeedBase.bodyHtml,
+            baseUrl = "https://example.com/posts/deep-dive",
+        )
+        val fn1 = parsedMismatchedBase.footnotes["fn:1"]!!
+        assertEquals("脚注第一段。\n\n脚注第二段。", fn1.content.text)
+
+        // 2. Sanitized with empty baseUrl still preserves fragment-only footnote links
+        val sanitizedWithBlankBase = ArticleContentSanitizer.sanitize(
+            rawHtml = rawHtml,
+            rawSummary = null,
+            baseUrl = null,
+            mediaCoverUrl = null,
+        )
+        val parsedBlankBase = ArticleBodyParser.parseSync(
+            html = sanitizedWithBlankBase.bodyHtml,
+            baseUrl = null,
+        )
+        assertEquals("脚注第一段。\n\n脚注第二段。", parsedBlankBase.footnotes["fn:1"]?.content?.text)
+    }
+
+    @Test
+    fun parseSync_extractsNestedImagesInsideParagraphWrappersAndListItems() {
+        val html = """
+            <p><span><img src="https://example.com/wrapped.png" alt="包裹图" /></span></p>
+            <p><a href="https://example.com/target">图文混排<img src="https://example.com/linked.jpg" alt="带链图" /></a></p>
+            <ul>
+              <li>列表说明<img src="https://example.com/list-img.webp" alt="列表图" /></li>
+            </ul>
+        """.trimIndent()
+
+        val parsed = ArticleBodyParser.parseSync(html, baseUrl = "https://example.com/post")
+        val images = parsed.blocks.filterIsInstance<ArticleBodyBlock.ImageBlock>()
+        assertEquals(2, images.size)
+        assertEquals("https://example.com/wrapped.png", images[0].imageUrl)
+        assertEquals("https://example.com/linked.jpg", images[1].imageUrl)
+        assertEquals("https://example.com/target", images[1].linkUrl)
+
+        val listBlock = parsed.blocks.filterIsInstance<ArticleBodyBlock.ListBlock>().single()
+        assertEquals("列表说明", listBlock.items.single().paragraphs.single().text)
+        assertEquals("https://example.com/list-img.webp", listBlock.items.single().images.single().imageUrl)
     }
 
     @Test
