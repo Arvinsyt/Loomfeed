@@ -4,21 +4,29 @@ import androidx.paging.InvalidatingPagingSourceFactory
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import androidx.paging.map
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
 import com.arvinsyt.loomfeed.core.database.ArticleCardRow
 import com.arvinsyt.loomfeed.core.database.ArticleDetailRow
 import com.arvinsyt.loomfeed.core.database.ArticleEntity
+import com.arvinsyt.loomfeed.core.database.ArticleFtsEntity
+import com.arvinsyt.loomfeed.core.database.ArticleFtsSourceRow
+import com.arvinsyt.loomfeed.core.database.ArticleSearchRow
 import com.arvinsyt.loomfeed.core.database.FeedEntity
 import com.arvinsyt.loomfeed.core.database.FeedWithUnreadCountRow
 import com.arvinsyt.loomfeed.core.database.FolderEntity
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
 import com.arvinsyt.loomfeed.core.database.ReaderQueueItemRow
 import com.arvinsyt.loomfeed.core.database.StoredArticleKeyRow
+import com.arvinsyt.loomfeed.core.feed.ArticleSearchTextProcessor
+import com.arvinsyt.loomfeed.core.feed.SearchHighlightTerm
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
+import com.arvinsyt.loomfeed.core.model.ArticleSearchResult
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
@@ -30,12 +38,16 @@ import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.ReadingProgress
+import com.arvinsyt.loomfeed.core.model.SearchScope
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RoomFeedLocalDataSource(
     private val database: LoomfeedDatabase,
@@ -47,10 +59,21 @@ class RoomFeedLocalDataSource(
     private val articleDao = database.articleDao()
     private val articleFtsDao = database.articleFtsDao()
 
+    private object ActiveTransactionElement : CoroutineContext.Element {
+        override val key: CoroutineContext.Key<*> = Key
+        object Key : CoroutineContext.Key<ActiveTransactionElement>
+    }
+
     override suspend fun <T> inTransaction(block: suspend () -> T): T =
-        database.useWriterConnection { transactor ->
-            transactor.immediateTransaction {
-                block()
+        if (coroutineContext[ActiveTransactionElement.Key] != null) {
+            block()
+        } else {
+            database.useWriterConnection { transactor ->
+                transactor.immediateTransaction {
+                    withContext(ActiveTransactionElement) {
+                        block()
+                    }
+                }
             }
         }
 
@@ -104,18 +127,34 @@ class RoomFeedLocalDataSource(
         feedDao.insert(feed.toEntity())
 
     override suspend fun updateFeed(feed: Feed) {
-        feedDao.update(feed.toEntity())
+        inTransaction {
+            val previousDisplayTitle = feedDao.getById(feed.id)?.toDomain()?.displayTitle
+            feedDao.update(feed.toEntity())
+            if (previousDisplayTitle != null && previousDisplayTitle != feed.displayTitle) {
+                reindexArticlesForFeed(feed.id)
+            }
+        }
     }
 
     override suspend fun updateFeedMetadata(
         feedId: Long,
         customTitle: String?,
         folderId: Long?,
-    ): Boolean = feedDao.updateMetadata(
-        feedId = feedId,
-        customTitle = customTitle,
-        folderId = folderId,
-    ) > 0
+    ): Boolean = inTransaction {
+        val existing = feedDao.getById(feedId)?.toDomain() ?: return@inTransaction false
+        val updated = feedDao.updateMetadata(
+            feedId = feedId,
+            customTitle = customTitle,
+            folderId = folderId,
+        ) > 0
+        if (updated) {
+            val nextDisplayTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() } ?: existing.remoteTitle
+            if (nextDisplayTitle != existing.displayTitle) {
+                reindexArticlesForFeed(feedId)
+            }
+        }
+        updated
+    }
 
     override suspend fun unsubscribeFeed(feedId: Long): Boolean = inTransaction {
         val feed = feedDao.getById(feedId)?.toDomain() ?: return@inTransaction false
@@ -140,34 +179,70 @@ class RoomFeedLocalDataSource(
 
     override suspend fun insertArticles(articles: List<Article>): List<Long> {
         if (articles.isEmpty()) return emptyList()
-        return articleDao.insertAll(articles.map { it.toEntity() })
+        return inTransaction {
+            val ids = articleDao.insertAll(articles.map { it.toEntity() })
+            reindexArticleIds(ids)
+            ids
+        }
     }
 
     override suspend fun updateArticleSyncedContent(update: ArticleSyncedContentUpdate) {
-        articleDao.updateSyncedContent(
-            articleId = update.articleId,
-            remoteId = update.remoteId,
-            canonicalLink = update.canonicalLink,
-            contentFingerprint = update.contentFingerprint,
-            title = update.title,
-            author = update.author,
-            summary = update.summary,
-            bodyHtml = update.bodyHtml,
-            bodyPlainText = update.bodyPlainText,
-            coverImageUrl = update.coverImageUrl,
-            publishedAt = update.publishedAtEpochMillis,
-            effectiveDate = update.effectiveDateEpochMillis,
-            resetReadingProgress = update.resetReadingProgress,
-        )
+        inTransaction {
+            articleDao.updateSyncedContent(
+                articleId = update.articleId,
+                remoteId = update.remoteId,
+                canonicalLink = update.canonicalLink,
+                contentFingerprint = update.contentFingerprint,
+                title = update.title,
+                author = update.author,
+                summary = update.summary,
+                bodyHtml = update.bodyHtml,
+                bodyPlainText = update.bodyPlainText,
+                coverImageUrl = update.coverImageUrl,
+                publishedAt = update.publishedAtEpochMillis,
+                effectiveDate = update.effectiveDateEpochMillis,
+                resetReadingProgress = update.resetReadingProgress,
+            )
+            articleDao.getFtsSourceById(update.articleId)?.let { source ->
+                articleFtsDao.upsert(source.toFtsEntity())
+            }
+        }
     }
 
     override suspend fun reattachDetachedArticles(
         feedId: Long,
         canonicalUrl: String,
-    ): Int = articleDao.reattachDetachedByCanonicalUrl(
-        feedId = feedId,
-        canonicalUrl = canonicalUrl,
-    )
+    ): Int = inTransaction {
+        val detachedIds = articleDao.getDetachedIdsByCanonicalUrl(canonicalUrl)
+        if (detachedIds.isEmpty()) return@inTransaction 0
+        val count = articleDao.reattachDetachedByCanonicalUrl(
+            feedId = feedId,
+            canonicalUrl = canonicalUrl,
+        )
+        if (count > 0) {
+            reindexArticleIds(detachedIds)
+        }
+        count
+    }
+
+    private suspend fun reindexArticleIds(articleIds: List<Long>) {
+        if (articleIds.isEmpty()) return
+        articleIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            val sources = articleDao.getFtsSourcesByIds(chunk)
+            if (sources.isNotEmpty()) {
+                articleFtsDao.upsertAll(sources.map { it.toFtsEntity() })
+            }
+        }
+    }
+
+    private suspend fun reindexArticlesForFeed(feedId: Long) {
+        val sources = articleDao.getFtsSourcesByFeedId(feedId)
+        if (sources.isNotEmpty()) {
+            sources.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                articleFtsDao.upsertAll(chunk.map { it.toFtsEntity() })
+            }
+        }
+    }
 
     override suspend fun deleteDetachedArticle(articleId: Long): Boolean = inTransaction {
         val deleted = articleDao.deleteDetachedById(articleId)
@@ -307,6 +382,37 @@ class RoomFeedLocalDataSource(
             pagingSourceFactory = { articleDao.pagingStarredArticles() },
         ).flow.map { pagingData -> pagingData.map { row -> row.toDomain() } }
 
+    override fun observePagedSearchResults(
+        rawQuery: String,
+        scope: SearchScope,
+    ): Flow<PagingData<ArticleSearchResult>> {
+        val compiled = ArticleSearchTextProcessor.compileQuery(rawQuery)
+            ?: return Pager(
+                config = PagingConfig(
+                    pageSize = pageSize,
+                    enablePlaceholders = false,
+                ),
+                pagingSourceFactory = { EmptyArticleSearchPagingSource() },
+            ).flow
+        return Pager(
+            config = PagingConfig(
+                pageSize = pageSize,
+                prefetchDistance = pageSize / 2,
+                enablePlaceholders = false,
+            ),
+            pagingSourceFactory = {
+                when (scope) {
+                    SearchScope.All -> articleDao.pagingSearchAll(compiled.matchExpression)
+                    SearchScope.Starred -> articleDao.pagingSearchStarred(compiled.matchExpression)
+                    is SearchScope.Folder -> articleDao.pagingSearchFolder(scope.folderId, compiled.matchExpression)
+                    is SearchScope.Feed -> articleDao.pagingSearchFeed(scope.feedId, compiled.matchExpression)
+                }
+            },
+        ).flow.map { pagingData ->
+            pagingData.map { row -> row.toSearchResult(compiled.highlightTerms) }
+        }
+    }
+
     override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> =
         articleDao.observeDetailById(articleId).map { row -> row?.toDomain() }
 
@@ -330,6 +436,22 @@ class RoomFeedLocalDataSource(
         }.map { it.toDomain() }
 
         ReaderQueueSource.StarredArticles -> articleDao.getStarredQueueItems().map { it.toDomain() }
+
+        is ReaderQueueSource.SearchResults -> {
+            val compiled = ArticleSearchTextProcessor.compileQuery(source.rawQuery) ?: return emptyList()
+            when (val searchScope = source.scope) {
+                SearchScope.All -> articleDao.getSearchAllQueueItems(compiled.matchExpression)
+                SearchScope.Starred -> articleDao.getSearchStarredQueueItems(compiled.matchExpression)
+                is SearchScope.Folder -> articleDao.getSearchFolderQueueItems(
+                    folderId = searchScope.folderId,
+                    matchQuery = compiled.matchExpression,
+                )
+                is SearchScope.Feed -> articleDao.getSearchFeedQueueItems(
+                    feedId = searchScope.feedId,
+                    matchQuery = compiled.matchExpression,
+                )
+            }.map { it.toDomain() }
+        }
     }
 
     override fun observeUnreadCount(scope: ArticleListScope): Flow<Int> = when (scope) {
@@ -345,6 +467,8 @@ class RoomFeedLocalDataSource(
     }
 
     override fun observeStarredCount(): Flow<Int> = articleDao.observeStarredCount()
+
+    override fun observeDetachedArticleCount(): Flow<Int> = articleDao.observeDetachedArticleCount()
 
     override fun observeActiveFeedCount(): Flow<Int> = feedDao.observeCount()
 
@@ -500,3 +624,48 @@ private fun ReaderQueueItemRow.toDomain(): ReaderQueueItem = ReaderQueueItem(
     articleId = articleId,
     title = title,
 )
+
+private fun ArticleFtsSourceRow.toFtsEntity(): ArticleFtsEntity = ArticleFtsEntity(
+    rowId = id,
+    titleTokens = ArticleSearchTextProcessor.pretokenizeForIndex(title),
+    feedTitleTokens = ArticleSearchTextProcessor.pretokenizeForIndex(feedDisplayTitle),
+    authorTokens = ArticleSearchTextProcessor.pretokenizeForIndex(author.orEmpty()),
+    bodyTokens = ArticleSearchTextProcessor.pretokenizeForIndex(bodyPlainText),
+)
+
+private fun ArticleSearchRow.toSearchResult(
+    highlightTerms: List<SearchHighlightTerm>,
+): ArticleSearchResult = ArticleSearchResult(
+    article = ArticleListItem(
+        id = id,
+        feedId = feedId,
+        feedDisplayTitle = feedDisplayTitle,
+        feedFaviconUrl = feedFaviconUrl,
+        canonicalLink = canonicalLink,
+        title = title,
+        summary = summary,
+        coverImageUrl = coverImageUrl,
+        effectiveDateEpochMillis = effectiveDate,
+        isRead = isRead,
+        isStarred = isStarred,
+    ),
+    author = author,
+    titleHighlighted = ArticleSearchTextProcessor.highlightText(title, highlightTerms),
+    feedTitleHighlighted = ArticleSearchTextProcessor.highlightText(feedDisplayTitle, highlightTerms),
+    snippetHighlighted = ArticleSearchTextProcessor.buildContextSnippet(
+        bodyPlainText = bodyPlainText,
+        summary = summary,
+        terms = highlightTerms,
+    ),
+)
+
+private class EmptyArticleSearchPagingSource : PagingSource<Int, ArticleSearchResult>() {
+    override fun getRefreshKey(state: PagingState<Int, ArticleSearchResult>): Int? = null
+
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, ArticleSearchResult> =
+        LoadResult.Page(
+            data = emptyList(),
+            prevKey = null,
+            nextKey = null,
+        )
+}

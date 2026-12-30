@@ -60,6 +60,12 @@ sealed interface ReaderQueueSource {
 
     @Serializable
     data object StarredArticles : ReaderQueueSource
+
+    @Serializable
+    data class SearchResults(
+        val rawQuery: String,
+        val scope: SearchScope = SearchScope.All,
+    ) : ReaderQueueSource
 }
 
 data class ReaderQueueItem(

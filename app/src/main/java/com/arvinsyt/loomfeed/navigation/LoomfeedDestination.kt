@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.navigation3.runtime.NavKey
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.SearchScope
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -29,6 +30,11 @@ sealed interface LoomfeedDestination : NavKey {
     data class ArticleReader(
         val initialArticleId: Long,
         val queueSource: ReaderQueueSource,
+    ) : LoomfeedDestination
+
+    @Serializable
+    data class Search(
+        val scope: SearchScope = SearchScope.All,
     ) : LoomfeedDestination
 }
 

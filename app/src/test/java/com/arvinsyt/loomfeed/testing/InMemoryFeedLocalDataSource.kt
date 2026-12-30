@@ -9,9 +9,11 @@ import androidx.paging.PagingState
 import com.arvinsyt.loomfeed.core.data.ArticleSyncedContentUpdate
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.StoredArticleMatchKey
+import com.arvinsyt.loomfeed.core.feed.ArticleSearchTextProcessor
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
+import com.arvinsyt.loomfeed.core.model.ArticleSearchResult
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
@@ -21,6 +23,7 @@ import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.ReadingProgress
+import com.arvinsyt.loomfeed.core.model.SearchScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -387,6 +390,21 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
         },
     )
 
+    override fun observePagedSearchResults(
+        rawQuery: String,
+        scope: SearchScope,
+    ): Flow<PagingData<ArticleSearchResult>> {
+        val compiled = ArticleSearchTextProcessor.compileQuery(rawQuery)
+            ?: return observePagedSnapshot(
+                invalidationTrigger = combine(articlesFlow, feedsFlow) { _, _ -> Unit },
+                snapshotProvider = { emptyList() },
+            )
+        return observePagedSnapshot(
+            invalidationTrigger = combine(articlesFlow, feedsFlow) { _, _ -> Unit },
+            snapshotProvider = { buildSearchResults(compiled.highlightTerms, scope) },
+        )
+    }
+
     override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> =
         combine(articlesFlow, feedsFlow) { articles, feeds ->
             val article = articles.firstOrNull { it.id == articleId } ?: return@combine null
@@ -428,12 +446,18 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
                     .thenByDescending { it.id },
             )
             .map { ReaderQueueItem(articleId = it.id, title = it.title) }
+
+        is ReaderQueueSource.SearchResults -> {
+            val compiled = ArticleSearchTextProcessor.compileQuery(source.rawQuery) ?: return emptyList()
+            buildSearchResults(compiled.highlightTerms, source.scope)
+                .map { ReaderQueueItem(articleId = it.article.id, title = it.article.title) }
+        }
     }
 
-    private fun observePagedSnapshot(
+    private fun <T : Any> observePagedSnapshot(
         invalidationTrigger: Flow<Unit>,
-        snapshotProvider: () -> List<ArticleListItem>,
-    ): Flow<PagingData<ArticleListItem>> {
+        snapshotProvider: () -> List<T>,
+    ): Flow<PagingData<T>> {
         val pagingSourceFactory = InvalidatingPagingSourceFactory {
             InMemoryListPagingSource(snapshotProvider())
         }
@@ -457,6 +481,68 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
                 invalidator.cancel()
             }
         }
+    }
+
+    private fun buildSearchResults(
+        highlightTerms: List<com.arvinsyt.loomfeed.core.feed.SearchHighlightTerm>,
+        scope: SearchScope,
+    ): List<ArticleSearchResult> {
+        if (highlightTerms.isEmpty()) return emptyList()
+        val feedsById = feedsFlow.value.associateBy { it.id }
+        val folderFeedIds = (scope as? SearchScope.Folder)?.let { folderScope ->
+            feedsFlow.value.filter { it.folderId == folderScope.folderId }.map { it.id }.toSet()
+        }
+        return articlesFlow.value
+            .asSequence()
+            .filter { article ->
+                when (scope) {
+                    SearchScope.All -> true
+                    SearchScope.Starred -> article.isStarred
+                    is SearchScope.Folder -> article.feedId != null && article.feedId in folderFeedIds.orEmpty()
+                    is SearchScope.Feed -> article.feedId == scope.feedId
+                }
+            }
+            .mapNotNull { article ->
+                val listItem = article.toListItem(feedsById)
+                val authorText = article.author.orEmpty()
+                val matchesAllTerms = highlightTerms.all { term ->
+                    val single = listOf(term)
+                    ArticleSearchTextProcessor.highlightText(article.title, single).highlights.isNotEmpty() ||
+                        ArticleSearchTextProcessor.highlightText(listItem.feedDisplayTitle, single).highlights.isNotEmpty() ||
+                        ArticleSearchTextProcessor.highlightText(authorText, single).highlights.isNotEmpty() ||
+                        ArticleSearchTextProcessor.highlightText(article.bodyPlainText, single).highlights.isNotEmpty()
+                }
+                if (!matchesAllTerms) return@mapNotNull null
+
+                val titleHl = ArticleSearchTextProcessor.highlightText(article.title, highlightTerms)
+                val feedHl = ArticleSearchTextProcessor.highlightText(listItem.feedDisplayTitle, highlightTerms)
+                val authorHl = ArticleSearchTextProcessor.highlightText(authorText, highlightTerms)
+                val bodyHl = ArticleSearchTextProcessor.highlightText(article.bodyPlainText, highlightTerms)
+                val score = titleHl.highlights.size * 10.0 +
+                    feedHl.highlights.size * 5.0 +
+                    authorHl.highlights.size * 3.0 +
+                    bodyHl.highlights.size * 1.0
+
+                val result = ArticleSearchResult(
+                    article = listItem,
+                    author = article.author,
+                    titleHighlighted = titleHl,
+                    feedTitleHighlighted = feedHl,
+                    snippetHighlighted = ArticleSearchTextProcessor.buildContextSnippet(
+                        bodyPlainText = article.bodyPlainText,
+                        summary = article.summary,
+                        terms = highlightTerms,
+                    ),
+                )
+                score to result
+            }
+            .sortedWith(
+                compareByDescending<Pair<Double, ArticleSearchResult>> { it.first }
+                    .thenByDescending { it.second.article.effectiveDateEpochMillis }
+                    .thenByDescending { it.second.article.id },
+            )
+            .map { it.second }
+            .toList()
     }
 
     private fun buildArticleListItems(
@@ -511,6 +597,9 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
     override fun observeStarredCount(): Flow<Int> =
         articlesFlow.map { articles -> articles.count { it.isStarred } }
 
+    override fun observeDetachedArticleCount(): Flow<Int> =
+        articlesFlow.map { articles -> articles.count { it.feedId == null } }
+
     override fun observeActiveFeedCount(): Flow<Int> =
         feedsFlow.map { it.size }
 
@@ -550,12 +639,12 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
     }
 }
 
-private class InMemoryListPagingSource(
-    private val items: List<ArticleListItem>,
-) : PagingSource<Int, ArticleListItem>() {
-    override fun getRefreshKey(state: PagingState<Int, ArticleListItem>): Int? = null
+private class InMemoryListPagingSource<T : Any>(
+    private val items: List<T>,
+) : PagingSource<Int, T>() {
+    override fun getRefreshKey(state: PagingState<Int, T>): Int? = null
 
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, ArticleListItem> =
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, T> =
         LoadResult.Page(
             data = items,
             prevKey = null,

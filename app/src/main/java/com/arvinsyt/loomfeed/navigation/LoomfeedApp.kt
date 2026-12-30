@@ -58,6 +58,7 @@ import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.SearchScope
 import com.arvinsyt.loomfeed.core.model.UserPreferences
 import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
@@ -272,7 +273,7 @@ fun LoomfeedApp(
             onConfirmUnsubscribeDiagnosticFeed = subscriptionsViewModel::confirmUnsubscribeDiagnosticFeed,
             onMessageShown = subscriptionsViewModel::onMessageShown,
         ),
-        scopedArticlesRoute = { scope, onNavigateBack, onViewFailingFeeds, onOpenArticle ->
+        scopedArticlesRoute = { scope, onNavigateBack, onViewFailingFeeds, onOpenArticle, onOpenSearch ->
             ScopedArticleListRoute(
                 scope = scope,
                 nowEpochMillis = clock.now().toEpochMilli(),
@@ -281,6 +282,7 @@ fun LoomfeedApp(
                 onEditFeed = subscriptionsViewModel::openEditFeedSheet,
                 onViewFailingFeeds = onViewFailingFeeds,
                 onOpenArticle = onOpenArticle,
+                onOpenSearch = onOpenSearch,
                 pendingSubscriptionsMessage = subscriptionsUiState.pendingMessage,
                 onSubscriptionsMessageShown = subscriptionsViewModel::onMessageShown,
             )
@@ -296,6 +298,14 @@ fun LoomfeedApp(
                         feedViewModel.retainReadArticle(readArticleId)
                     }
                 },
+            )
+        },
+        searchRoute = { scope, onNavigateBack, onOpenArticle ->
+            SearchRoute(
+                initialScope = scope,
+                nowEpochMillis = clock.now().toEpochMilli(),
+                onNavigateBack = onNavigateBack,
+                onOpenArticle = onOpenArticle,
             )
         },
         modifier = modifier,
@@ -315,8 +325,9 @@ internal fun LoomfeedAppContent(
     starredCallbacks: StarredAppCallbacks = StarredAppCallbacks(),
     subscriptionsUiState: SubscriptionsUiState = SubscriptionsUiState(),
     subscriptionsCallbacks: SubscriptionsAppCallbacks = SubscriptionsAppCallbacks(),
-    scopedArticlesRoute: (@Composable (ArticleListScope, () -> Unit, () -> Unit, (Long, ReaderQueueSource) -> Unit) -> Unit)? = null,
+    scopedArticlesRoute: (@Composable (ArticleListScope, () -> Unit, () -> Unit, (Long, ReaderQueueSource) -> Unit, (SearchScope) -> Unit) -> Unit)? = null,
     readerRoute: (@Composable (Long, ReaderQueueSource, () -> Unit) -> Unit)? = null,
+    searchRoute: (@Composable (SearchScope, () -> Unit, (Long, ReaderQueueSource) -> Unit) -> Unit)? = null,
 ) {
     val resolvedStarredArticles = starredArticles
         ?: remember { flowOf(PagingData.empty<ArticleListItem>()) }.collectAsLazyPagingItems()
@@ -401,6 +412,16 @@ internal fun LoomfeedAppContent(
         }
     }
 
+    val openSearchInTab: (TopLevelTab, SearchScope) -> Unit = { tab, scope ->
+        if (searchRoute != null) {
+            val target = LoomfeedDestination.Search(scope)
+            val stack = tabBackStacks.getValue(tab)
+            if (stack.lastOrNull() != target) {
+                stack.add(target)
+            }
+        }
+    }
+
     val decorators = listOf(
         rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
         rememberViewModelStoreNavEntryDecorator(),
@@ -472,18 +493,26 @@ internal fun LoomfeedAppContent(
                 ArticleListScope.Folder(key.folderId),
                 popActiveStack,
                 navigateToFailingSubscriptions,
-            ) { articleId, queueSource ->
-                openArticleInTab(TopLevelTab.SUBSCRIPTIONS, articleId, queueSource)
-            }
+                { articleId, queueSource ->
+                    openArticleInTab(TopLevelTab.SUBSCRIPTIONS, articleId, queueSource)
+                },
+                { searchScope ->
+                    openSearchInTab(TopLevelTab.SUBSCRIPTIONS, searchScope)
+                },
+            )
         }
         entry<LoomfeedDestination.FeedArticles> { key ->
             scopedArticlesRoute?.invoke(
                 ArticleListScope.Feed(key.feedId),
                 popActiveStack,
                 navigateToFailingSubscriptions,
-            ) { articleId, queueSource ->
-                openArticleInTab(TopLevelTab.SUBSCRIPTIONS, articleId, queueSource)
-            }
+                { articleId, queueSource ->
+                    openArticleInTab(TopLevelTab.SUBSCRIPTIONS, articleId, queueSource)
+                },
+                { searchScope ->
+                    openSearchInTab(TopLevelTab.SUBSCRIPTIONS, searchScope)
+                },
+            )
         }
         entry<LoomfeedDestination.ArticleReader> { key ->
             readerRoute?.invoke(
@@ -491,6 +520,14 @@ internal fun LoomfeedAppContent(
                 key.queueSource,
                 popActiveStack,
             )
+        }
+        entry<LoomfeedDestination.Search> { key ->
+            searchRoute?.invoke(
+                key.scope,
+                popActiveStack,
+            ) { articleId, queueSource ->
+                openArticleInTab(currentTab, articleId, queueSource)
+            }
         }
     }
 
@@ -529,6 +566,16 @@ internal fun LoomfeedAppContent(
                         )
                     },
                     actions = {
+                        if (currentTab == TopLevelTab.FEED && feedUiState.canSearch) {
+                            IconButton(
+                                onClick = { openSearchInTab(TopLevelTab.FEED, SearchScope.All) },
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_search),
+                                    contentDescription = stringResource(R.string.cd_search),
+                                )
+                            }
+                        }
                         if (currentTab == TopLevelTab.FEED && feedUiState.hasActiveFeeds) {
                             IconButton(
                                 onClick = callbacks.onOpenMarkAllAsRead,
@@ -545,6 +592,16 @@ internal fun LoomfeedAppContent(
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_add),
                                     contentDescription = stringResource(R.string.cd_add_feed),
+                                )
+                            }
+                        }
+                        if (currentTab == TopLevelTab.STARRED && starredUiState.hasStarredArticles) {
+                            IconButton(
+                                onClick = { openSearchInTab(TopLevelTab.STARRED, SearchScope.Starred) },
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_search),
+                                    contentDescription = stringResource(R.string.cd_search),
                                 )
                             }
                         }

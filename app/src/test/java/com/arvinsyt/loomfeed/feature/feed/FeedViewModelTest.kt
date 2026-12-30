@@ -5,6 +5,7 @@ import androidx.paging.testing.asSnapshot
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
+import com.arvinsyt.loomfeed.core.model.ArticleSearchResult
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
@@ -18,6 +19,7 @@ import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.ReadingProgress
+import com.arvinsyt.loomfeed.core.model.SearchScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
@@ -645,10 +647,37 @@ class FeedViewModelTest {
         c2.cancel()
     }
 
+    @Test
+    fun canSearch_hidesOnlyWhenNeitherActiveFeedsNorDetachedArticlesExist() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val clock = FakeClock(Instant.parse("2026-12-29T04:00:00Z"))
+
+        val emptyVm = FeedViewModel(FakeFeedRepository(activeFeedCount = 0, detachedArticleCount = 0), clock)
+        val c1 = backgroundScope.launch(dispatcher) { emptyVm.uiState.collect {} }
+        runCurrent()
+        assertFalse(emptyVm.uiState.value.canSearch)
+        c1.cancel()
+
+        val detachedOnlyVm = FeedViewModel(FakeFeedRepository(activeFeedCount = 0, detachedArticleCount = 1), clock)
+        val c2 = backgroundScope.launch(dispatcher) { detachedOnlyVm.uiState.collect {} }
+        runCurrent()
+        assertFalse(detachedOnlyVm.uiState.value.hasActiveFeeds)
+        assertTrue(detachedOnlyVm.uiState.value.canSearch)
+        c2.cancel()
+
+        val activeOnlyVm = FeedViewModel(FakeFeedRepository(activeFeedCount = 1, detachedArticleCount = 0), clock)
+        val c3 = backgroundScope.launch(dispatcher) { activeOnlyVm.uiState.collect {} }
+        runCurrent()
+        assertTrue(activeOnlyVm.uiState.value.canSearch)
+        c3.cancel()
+    }
+
     private class FakeFeedRepository(
         unreadCount: Int = 0,
         totalCount: Int = 0,
         activeFeedCount: Int = 0,
+        detachedArticleCount: Int = 0,
         folders: List<Folder> = emptyList(),
         private val syncAllResult: SyncBatchResult = SyncBatchResult.Completed(0, 0, 0),
         private val discoverResult: FeedDiscoveryResult = FeedDiscoveryResult.Failure(FeedErrorCode.NO_FEEDS_FOUND),
@@ -659,6 +688,7 @@ class FeedViewModelTest {
         private val unreadFlow = MutableStateFlow(unreadCount)
         private val totalFlow = MutableStateFlow(totalCount)
         private val activeFeedFlow = MutableStateFlow(activeFeedCount)
+        private val detachedArticleFlow = MutableStateFlow(detachedArticleCount)
         private val foldersFlow = MutableStateFlow(folders)
 
         var lastSubscribedCandidates: List<DiscoveredFeedCandidate> = emptyList()
@@ -683,6 +713,11 @@ class FeedViewModelTest {
 
         override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> = emptyFlow()
 
+        override fun observePagedSearchResults(
+            rawQuery: String,
+            scope: SearchScope,
+        ): Flow<PagingData<ArticleSearchResult>> = emptyFlow()
+
         override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> = MutableStateFlow(null)
 
         override suspend fun getReaderQueue(
@@ -695,6 +730,8 @@ class FeedViewModelTest {
         override fun observeTotalCount(scope: ArticleListScope): Flow<Int> = totalFlow
 
         override fun observeStarredCount(): Flow<Int> = MutableStateFlow(0)
+
+        override fun observeDetachedArticleCount(): Flow<Int> = detachedArticleFlow
 
         override fun observeActiveFeedCount(): Flow<Int> = activeFeedFlow
 

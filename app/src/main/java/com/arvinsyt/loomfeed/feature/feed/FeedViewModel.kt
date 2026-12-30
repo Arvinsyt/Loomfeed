@@ -101,6 +101,7 @@ data class FeedUiState(
     val unreadCount: Int = 0,
     val totalCount: Int = 0,
     val activeFeedCount: Int = 0,
+    val detachedArticleCount: Int = 0,
     val folders: List<Folder> = emptyList(),
     val isSyncing: Boolean = false,
     val addFeedSheet: AddFeedSheetState = AddFeedSheetState(),
@@ -110,6 +111,9 @@ data class FeedUiState(
 ) {
     val hasActiveFeeds: Boolean
         get() = activeFeedCount > 0
+
+    val canSearch: Boolean
+        get() = activeFeedCount > 0 || detachedArticleCount > 0
 }
 
 private data class LocalFeedInteractionState(
@@ -172,12 +176,14 @@ class FeedViewModel(
         feedRepository.observeUnreadCount(scope),
         feedRepository.observeTotalCount(scope),
         feedRepository.observeActiveFeedCount(),
+        feedRepository.observeDetachedArticleCount(),
         feedRepository.observeFolders(),
-    ) { unreadCount, totalCount, activeFeedCount, folders ->
+    ) { unreadCount, totalCount, activeFeedCount, detachedArticleCount, folders ->
         CountsAndFolders(
             unreadCount = unreadCount,
             totalCount = totalCount,
             activeFeedCount = activeFeedCount,
+            detachedArticleCount = detachedArticleCount,
             folders = folders,
         )
     }
@@ -200,6 +206,7 @@ class FeedViewModel(
             unreadCount = counts.unreadCount,
             totalCount = counts.totalCount,
             activeFeedCount = counts.activeFeedCount,
+            detachedArticleCount = counts.detachedArticleCount,
             folders = counts.folders,
             isSyncing = local.isSyncing,
             addFeedSheet = local.addFeedSheet.copy(selectedFolderId = validSelectedFolderId),
@@ -621,6 +628,7 @@ class FeedViewModel(
         val unreadCount: Int,
         val totalCount: Int,
         val activeFeedCount: Int,
+        val detachedArticleCount: Int,
         val folders: List<Folder>,
     )
 

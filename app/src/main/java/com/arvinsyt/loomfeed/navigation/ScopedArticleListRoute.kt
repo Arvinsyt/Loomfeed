@@ -36,6 +36,7 @@ import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.SearchScope
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.MarkAllAsReadDialog
 import com.arvinsyt.loomfeed.core.ui.openExternalLink
@@ -163,6 +164,7 @@ internal fun ScopedArticleListRoute(
     onEditFeed: (Feed) -> Unit,
     onViewFailingFeeds: () -> Unit = {},
     onOpenArticle: (Long, ReaderQueueSource) -> Unit = { _, _ -> },
+    onOpenSearch: (SearchScope) -> Unit = {},
     pendingSubscriptionsMessage: SubscriptionsSnackbarMessage?,
     onSubscriptionsMessageShown: (Long) -> Unit,
 ) {
@@ -199,6 +201,7 @@ internal fun ScopedArticleListRoute(
         onEditFeed = onEditFeed,
         onViewFailingFeeds = onViewFailingFeeds,
         onOpenArticle = onOpenArticle,
+        onOpenSearch = onOpenSearch,
         pendingSubscriptionsMessage = pendingSubscriptionsMessage,
         onSubscriptionsMessageShown = onSubscriptionsMessageShown,
     )
@@ -215,6 +218,7 @@ internal fun ScopedArticleListContent(
     onEditFeed: (Feed) -> Unit,
     onViewFailingFeeds: () -> Unit = {},
     onOpenArticle: (Long, ReaderQueueSource) -> Unit = { _, _ -> },
+    onOpenSearch: (SearchScope) -> Unit = {},
     pendingSubscriptionsMessage: SubscriptionsSnackbarMessage? = null,
     onSubscriptionsMessageShown: (Long) -> Unit = {},
 ) {
@@ -258,6 +262,19 @@ internal fun ScopedArticleListContent(
                     }
                 },
                 actions = {
+                    if (uiState.totalCount > 0) {
+                        val searchScope = when (val currentScope = uiState.scope) {
+                            ArticleListScope.All -> SearchScope.All
+                            is ArticleListScope.Folder -> SearchScope.Folder(currentScope.folderId)
+                            is ArticleListScope.Feed -> SearchScope.Feed(currentScope.feedId)
+                        }
+                        IconButton(onClick = { onOpenSearch(searchScope) }) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_search),
+                                contentDescription = stringResource(R.string.cd_search),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = callbacks.onOpenMarkAllAsRead,
                         enabled = uiState.unreadCount > 0,

@@ -211,6 +211,21 @@
     <string name="theme_option_dark">深色</string>
     <string name="theme_option_amoled">纯黑 AMOLED</string>
 
+    <!-- Search -->
+    <string name="cd_search">搜索文章</string>
+    <string name="cd_clear_search">清空搜索词</string>
+    <string name="search_placeholder_all">搜索标题、来源、作者或正文</string>
+    <string name="search_placeholder_starred">在收藏中搜索</string>
+    <string name="search_placeholder_named_scope">在「%1$s」中搜索</string>
+    <string name="search_scope_all">全部文章</string>
+    <string name="search_scope_current">当前范围</string>
+    <string name="search_idle_title">搜索本地文章</string>
+    <string name="search_idle_subtitle">支持中文、英文与多词组合，按标题、订阅源、作者和正文相关性排序</string>
+    <string name="search_empty_title">未找到匹配的文章</string>
+    <string name="search_empty_subtitle">试试更换关键词或减少空格分隔词</string>
+    <string name="search_empty_scoped_subtitle">当前范围内没有匹配结果，可切换至全部文章扩大搜索</string>
+    <string name="action_search_all_articles">搜索全部文章</string>
+
     <!-- Placeholder entry feedback for later slices -->
     <string name="placeholder_import_opml_hint">导入 OPML 功能将在下一阶段接入</string>
 </resources>

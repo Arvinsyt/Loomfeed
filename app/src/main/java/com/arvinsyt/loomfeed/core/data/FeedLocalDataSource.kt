@@ -4,6 +4,7 @@ import androidx.paging.PagingData
 import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
+import com.arvinsyt.loomfeed.core.model.ArticleSearchResult
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
 import com.arvinsyt.loomfeed.core.model.FeedFilter
@@ -13,6 +14,7 @@ import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.ReadingProgress
+import com.arvinsyt.loomfeed.core.model.SearchScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -134,6 +136,11 @@ interface FeedLocalDataSource {
 
     fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>>
 
+    fun observePagedSearchResults(
+        rawQuery: String,
+        scope: SearchScope = SearchScope.All,
+    ): Flow<PagingData<ArticleSearchResult>>
+
     fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?>
 
     suspend fun getReaderQueue(
@@ -146,6 +153,8 @@ interface FeedLocalDataSource {
     fun observeTotalCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
 
     fun observeStarredCount(): Flow<Int>
+
+    fun observeDetachedArticleCount(): Flow<Int>
 
     fun observeActiveFeedCount(): Flow<Int>
 }

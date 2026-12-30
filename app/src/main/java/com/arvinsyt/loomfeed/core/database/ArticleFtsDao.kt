@@ -11,6 +11,9 @@ interface ArticleFtsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(articleFts: ArticleFtsEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<ArticleFtsEntity>)
+
     @Query(
         "SELECT rowid FROM article_fts WHERE article_fts MATCH :matchQuery " +
             "ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0)",

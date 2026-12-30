@@ -127,7 +127,7 @@ class SubscriptionsAndStarredUiTest {
                         },
                         onDismissEditFeedSheet = { editFeedSheet = null },
                     ),
-                    scopedArticlesRoute = { scope, onNavigateBack, _, _ ->
+                    scopedArticlesRoute = { scope, onNavigateBack, _, _, _ ->
                         val title = when (scope) {
                             is ArticleListScope.Folder -> folderTech.name
                             is ArticleListScope.Feed -> feedInFolder.displayTitle
@@ -407,7 +407,7 @@ class SubscriptionsAndStarredUiTest {
                             diagnosticsSheet = null
                         },
                     ),
-                    scopedArticlesRoute = { scope, onNavigateBack, _, _ ->
+                    scopedArticlesRoute = { scope, onNavigateBack, _, _, _ ->
                         ScopedArticleListContent(
                             uiState = FeedUiState(
                                 scope = scope,

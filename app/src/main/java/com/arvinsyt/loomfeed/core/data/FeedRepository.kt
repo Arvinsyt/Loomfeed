@@ -3,6 +3,7 @@ package com.arvinsyt.loomfeed.core.data
 import androidx.paging.PagingData
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
+import com.arvinsyt.loomfeed.core.model.ArticleSearchResult
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.Feed
@@ -16,6 +17,7 @@ import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.ReadingProgress
+import com.arvinsyt.loomfeed.core.model.SearchScope
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
@@ -43,6 +45,11 @@ interface FeedRepository {
 
     fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>>
 
+    fun observePagedSearchResults(
+        rawQuery: String,
+        scope: SearchScope = SearchScope.All,
+    ): Flow<PagingData<ArticleSearchResult>>
+
     fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?>
 
     suspend fun getReaderQueue(
@@ -55,6 +62,8 @@ interface FeedRepository {
     fun observeTotalCount(scope: ArticleListScope = ArticleListScope.All): Flow<Int>
 
     fun observeStarredCount(): Flow<Int>
+
+    fun observeDetachedArticleCount(): Flow<Int>
 
     fun observeActiveFeedCount(): Flow<Int>
 
@@ -137,6 +146,12 @@ class DefaultFeedRepository(
     override fun observePagedStarredArticles(): Flow<PagingData<ArticleListItem>> =
         localDataSource.observePagedStarredArticles()
 
+    override fun observePagedSearchResults(
+        rawQuery: String,
+        scope: SearchScope,
+    ): Flow<PagingData<ArticleSearchResult>> =
+        localDataSource.observePagedSearchResults(rawQuery, scope)
+
     override fun observeReaderArticle(articleId: Long): Flow<ReaderArticle?> =
         localDataSource.observeReaderArticle(articleId)
 
@@ -152,6 +167,8 @@ class DefaultFeedRepository(
         localDataSource.observeTotalCount(scope)
 
     override fun observeStarredCount(): Flow<Int> = localDataSource.observeStarredCount()
+
+    override fun observeDetachedArticleCount(): Flow<Int> = localDataSource.observeDetachedArticleCount()
 
     override fun observeActiveFeedCount(): Flow<Int> = localDataSource.observeActiveFeedCount()
 

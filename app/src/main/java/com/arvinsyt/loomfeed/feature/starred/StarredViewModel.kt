@@ -29,10 +29,14 @@ sealed interface StarredSnackbarMessage {
 @Immutable
 data class StarredUiState(
     val isInitialLoadComplete: Boolean = true,
+    val starredCount: Int = 0,
     val contextMenuArticle: ArticleListItem? = null,
     val pendingDetachedUnstarArticle: ArticleListItem? = null,
     val pendingMessage: StarredSnackbarMessage? = null,
-)
+) {
+    val hasStarredArticles: Boolean
+        get() = starredCount > 0
+}
 
 private data class LocalStarredInteractionState(
     val contextMenuArticle: ArticleListItem? = null,
@@ -54,9 +58,10 @@ class StarredViewModel(
     val uiState: StateFlow<StarredUiState> = combine(
         localState,
         feedRepository.observeStarredCount(),
-    ) { local, _ ->
+    ) { local, starredCount ->
         StarredUiState(
             isInitialLoadComplete = true,
+            starredCount = starredCount,
             contextMenuArticle = local.contextMenuArticle,
             pendingDetachedUnstarArticle = local.pendingDetachedUnstarArticle,
             pendingMessage = local.pendingMessage,

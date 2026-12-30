@@ -52,6 +52,48 @@ data class ArticleCardRow(
     val isStarred: Boolean,
 )
 
+data class ArticleFtsSourceRow(
+    @ColumnInfo(name = "id")
+    val id: Long,
+    @ColumnInfo(name = "title")
+    val title: String,
+    @ColumnInfo(name = "feed_display_title")
+    val feedDisplayTitle: String,
+    @ColumnInfo(name = "author")
+    val author: String?,
+    @ColumnInfo(name = "body_plain_text")
+    val bodyPlainText: String,
+)
+
+data class ArticleSearchRow(
+    @ColumnInfo(name = "id")
+    val id: Long,
+    @ColumnInfo(name = "feed_id")
+    val feedId: Long?,
+    @ColumnInfo(name = "feed_display_title")
+    val feedDisplayTitle: String,
+    @ColumnInfo(name = "feed_favicon_url")
+    val feedFaviconUrl: String?,
+    @ColumnInfo(name = "canonical_link")
+    val canonicalLink: String?,
+    @ColumnInfo(name = "title")
+    val title: String,
+    @ColumnInfo(name = "author")
+    val author: String?,
+    @ColumnInfo(name = "summary")
+    val summary: String,
+    @ColumnInfo(name = "body_plain_text")
+    val bodyPlainText: String,
+    @ColumnInfo(name = "cover_image_url")
+    val coverImageUrl: String?,
+    @ColumnInfo(name = "effective_date")
+    val effectiveDate: Long,
+    @ColumnInfo(name = "is_read")
+    val isRead: Boolean,
+    @ColumnInfo(name = "is_starred")
+    val isStarred: Boolean,
+)
+
 data class StoredArticleKeyRow(
     @ColumnInfo(name = "id")
     val id: Long,
@@ -487,7 +529,177 @@ interface ArticleDao {
     @Query("SELECT COUNT(*) FROM articles WHERE is_starred = 1")
     fun observeStarredCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM articles WHERE feed_id IS NULL")
+    fun observeDetachedArticleCount(): Flow<Int>
+
+    @Query("SELECT id FROM articles WHERE feed_id IS NULL AND origin_canonical_url = :canonicalUrl")
+    suspend fun getDetachedIdsByCanonicalUrl(canonicalUrl: String): List<Long>
+
+    @Query(
+        """
+        $FTS_SOURCE_SELECT
+        WHERE a.id = :articleId
+        LIMIT 1
+        """,
+    )
+    suspend fun getFtsSourceById(articleId: Long): ArticleFtsSourceRow?
+
+    @Query(
+        """
+        $FTS_SOURCE_SELECT
+        WHERE a.id IN (:articleIds)
+        """,
+    )
+    suspend fun getFtsSourcesByIds(articleIds: List<Long>): List<ArticleFtsSourceRow>
+
+    @Query(
+        """
+        $FTS_SOURCE_SELECT
+        WHERE a.feed_id = :feedId
+        """,
+    )
+    suspend fun getFtsSourcesByFeedId(feedId: Long): List<ArticleFtsSourceRow>
+
+    @Query(
+        """
+        $ARTICLE_SEARCH_SELECT
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        LEFT JOIN feeds f ON a.feed_id = f.id
+        WHERE article_fts MATCH :matchQuery
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingSearchAll(matchQuery: String): PagingSource<Int, ArticleSearchRow>
+
+    @Query(
+        """
+        $ARTICLE_SEARCH_SELECT
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        LEFT JOIN feeds f ON a.feed_id = f.id
+        WHERE article_fts MATCH :matchQuery
+          AND a.is_starred = 1
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingSearchStarred(matchQuery: String): PagingSource<Int, ArticleSearchRow>
+
+    @Query(
+        """
+        $ARTICLE_SEARCH_SELECT
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        INNER JOIN feeds f ON a.feed_id = f.id
+        WHERE article_fts MATCH :matchQuery
+          AND f.folder_id = :folderId
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingSearchFolder(
+        folderId: Long,
+        matchQuery: String,
+    ): PagingSource<Int, ArticleSearchRow>
+
+    @Query(
+        """
+        $ARTICLE_SEARCH_SELECT
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        LEFT JOIN feeds f ON a.feed_id = f.id
+        WHERE article_fts MATCH :matchQuery
+          AND a.feed_id = :feedId
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    fun pagingSearchFeed(
+        feedId: Long,
+        matchQuery: String,
+    ): PagingSource<Int, ArticleSearchRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        WHERE article_fts MATCH :matchQuery
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getSearchAllQueueItems(matchQuery: String): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        WHERE article_fts MATCH :matchQuery
+          AND a.is_starred = 1
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getSearchStarredQueueItems(matchQuery: String): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        INNER JOIN feeds f ON a.feed_id = f.id
+        WHERE article_fts MATCH :matchQuery
+          AND f.folder_id = :folderId
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getSearchFolderQueueItems(
+        folderId: Long,
+        matchQuery: String,
+    ): List<ReaderQueueItemRow>
+
+    @Query(
+        """
+        SELECT a.id AS article_id, a.title AS title
+        FROM article_fts
+        INNER JOIN articles a ON a.id = article_fts.rowid
+        WHERE article_fts MATCH :matchQuery
+          AND a.feed_id = :feedId
+        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        """,
+    )
+    suspend fun getSearchFeedQueueItems(
+        feedId: Long,
+        matchQuery: String,
+    ): List<ReaderQueueItemRow>
+
     private companion object {
+        const val FTS_SOURCE_SELECT = """
+            SELECT
+                a.id AS id,
+                a.title AS title,
+                COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
+                a.author AS author,
+                a.body_plain_text AS body_plain_text
+            FROM articles a
+            LEFT JOIN feeds f ON a.feed_id = f.id
+        """
+
+        const val ARTICLE_SEARCH_SELECT = """
+            SELECT
+                a.id AS id,
+                a.feed_id AS feed_id,
+                COALESCE(NULLIF(TRIM(f.custom_title), ''), f.remote_title, a.origin_feed_title, '') AS feed_display_title,
+                f.favicon_url AS feed_favicon_url,
+                a.canonical_link AS canonical_link,
+                a.title AS title,
+                a.author AS author,
+                a.summary AS summary,
+                a.body_plain_text AS body_plain_text,
+                a.cover_image_url AS cover_image_url,
+                a.effective_date AS effective_date,
+                a.is_read AS is_read,
+                a.is_starred AS is_starred
+        """
+
         const val ARTICLE_CARD_SELECT = """
             SELECT
                 a.id AS id,
