@@ -36,6 +36,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -51,6 +53,12 @@ fun ArticleCard(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     customActions: List<CustomAccessibilityAction> = emptyList(),
+    titleOverride: AnnotatedString? = null,
+    feedDisplayTitleOverride: AnnotatedString? = null,
+    authorOverride: AnnotatedString? = null,
+    summaryOverride: AnnotatedString? = null,
+    summaryMaxLines: Int? = null,
+    largeFontSummaryMaxLines: Int? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -73,9 +81,29 @@ fun ArticleCard(
     }
     val thumbnailAlpha = if (article.isRead) READ_THUMBNAIL_ALPHA else 1f
     val titleMaxLines = if (isLargeFont) 3 else 2
-    val summaryMaxLines = if (isLargeFont) 1 else 2
+    val effectiveSummaryMaxLines = if (isLargeFont) {
+        largeFontSummaryMaxLines ?: 1
+    } else {
+        summaryMaxLines ?: 2
+    }
     val unreadLabel = stringResource(R.string.cd_article_unread)
     var coverLoadFailed by remember(article.coverImageUrl) { mutableStateOf(false) }
+
+    val resolvedTitle = titleOverride ?: remember(article.title) { AnnotatedString(article.title) }
+    val resolvedFeedTitle = feedDisplayTitleOverride
+        ?: remember(article.feedDisplayTitle) { AnnotatedString(article.feedDisplayTitle) }
+    val resolvedSummary = summaryOverride ?: remember(article.summary) { AnnotatedString(article.summary) }
+    val feedAndAuthorLine = remember(resolvedFeedTitle, authorOverride) {
+        if (authorOverride != null && authorOverride.text.isNotBlank()) {
+            buildAnnotatedString {
+                append(resolvedFeedTitle)
+                append(" · ")
+                append(authorOverride)
+            }
+        } else {
+            resolvedFeedTitle
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -126,7 +154,7 @@ fun ArticleCard(
                     Spacer(modifier = Modifier.width(6.dp))
 
                     Text(
-                        text = article.feedDisplayTitle,
+                        text = feedAndAuthorLine,
                         style = typography.labelMedium,
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -178,19 +206,19 @@ fun ArticleCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = article.title,
+                        text = resolvedTitle,
                         style = titleStyle,
                         color = titleColor,
                         maxLines = titleMaxLines,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (article.summary.isNotBlank()) {
+                    if (resolvedSummary.text.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = article.summary,
+                            text = resolvedSummary,
                             style = typography.bodyMedium,
                             color = colorScheme.onSurfaceVariant,
-                            maxLines = summaryMaxLines,
+                            maxLines = effectiveSummaryMaxLines,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

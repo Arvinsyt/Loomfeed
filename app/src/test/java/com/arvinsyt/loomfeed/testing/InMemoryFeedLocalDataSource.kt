@@ -525,9 +525,11 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
 
                 val result = ArticleSearchResult(
                     article = listItem,
-                    author = article.author,
                     titleHighlighted = titleHl,
                     feedTitleHighlighted = feedHl,
+                    authorHighlighted = article.author?.trim()?.takeIf { it.isNotEmpty() }?.let { nonBlankAuthor ->
+                        ArticleSearchTextProcessor.highlightText(nonBlankAuthor, highlightTerms)
+                    },
                     snippetHighlighted = ArticleSearchTextProcessor.buildContextSnippet(
                         bodyPlainText = article.bodyPlainText,
                         summary = article.summary,

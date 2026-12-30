@@ -537,6 +537,15 @@ interface ArticleDao {
 
     @Query(
         """
+        SELECT a.id
+        FROM articles a
+        WHERE NOT EXISTS (SELECT 1 FROM article_fts f WHERE f.rowid = a.id)
+        """,
+    )
+    suspend fun getUnindexedArticleIds(): List<Long>
+
+    @Query(
+        """
         $FTS_SOURCE_SELECT
         WHERE a.id = :articleId
         LIMIT 1
@@ -567,7 +576,7 @@ interface ArticleDao {
         INNER JOIN articles a ON a.id = article_fts.rowid
         LEFT JOIN feeds f ON a.feed_id = f.id
         WHERE article_fts MATCH :matchQuery
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     fun pagingSearchAll(matchQuery: String): PagingSource<Int, ArticleSearchRow>
@@ -580,7 +589,7 @@ interface ArticleDao {
         LEFT JOIN feeds f ON a.feed_id = f.id
         WHERE article_fts MATCH :matchQuery
           AND a.is_starred = 1
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     fun pagingSearchStarred(matchQuery: String): PagingSource<Int, ArticleSearchRow>
@@ -593,7 +602,7 @@ interface ArticleDao {
         INNER JOIN feeds f ON a.feed_id = f.id
         WHERE article_fts MATCH :matchQuery
           AND f.folder_id = :folderId
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     fun pagingSearchFolder(
@@ -609,7 +618,7 @@ interface ArticleDao {
         LEFT JOIN feeds f ON a.feed_id = f.id
         WHERE article_fts MATCH :matchQuery
           AND a.feed_id = :feedId
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     fun pagingSearchFeed(
@@ -623,7 +632,7 @@ interface ArticleDao {
         FROM article_fts
         INNER JOIN articles a ON a.id = article_fts.rowid
         WHERE article_fts MATCH :matchQuery
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     suspend fun getSearchAllQueueItems(matchQuery: String): List<ReaderQueueItemRow>
@@ -635,7 +644,7 @@ interface ArticleDao {
         INNER JOIN articles a ON a.id = article_fts.rowid
         WHERE article_fts MATCH :matchQuery
           AND a.is_starred = 1
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     suspend fun getSearchStarredQueueItems(matchQuery: String): List<ReaderQueueItemRow>
@@ -648,7 +657,7 @@ interface ArticleDao {
         INNER JOIN feeds f ON a.feed_id = f.id
         WHERE article_fts MATCH :matchQuery
           AND f.folder_id = :folderId
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     suspend fun getSearchFolderQueueItems(
@@ -663,7 +672,7 @@ interface ArticleDao {
         INNER JOIN articles a ON a.id = article_fts.rowid
         WHERE article_fts MATCH :matchQuery
           AND a.feed_id = :feedId
-        ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC
+        $FTS_SEARCH_ORDER_BY
         """,
     )
     suspend fun getSearchFeedQueueItems(
@@ -672,6 +681,8 @@ interface ArticleDao {
     ): List<ReaderQueueItemRow>
 
     private companion object {
+        const val FTS_SEARCH_ORDER_BY =
+            "ORDER BY bm25(article_fts, 10.0, 5.0, 3.0, 1.0) ASC, a.effective_date DESC, a.id DESC"
         const val FTS_SOURCE_SELECT = """
             SELECT
                 a.id AS id,

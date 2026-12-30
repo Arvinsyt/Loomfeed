@@ -214,7 +214,7 @@
     <!-- Search -->
     <string name="cd_search">搜索文章</string>
     <string name="cd_clear_search">清空搜索词</string>
-    <string name="search_placeholder_all">搜索标题、来源、作者或正文</string>
+    <string name="search_placeholder_all">搜索标题、订阅源、作者或正文</string>
     <string name="search_placeholder_starred">在收藏中搜索</string>
     <string name="search_placeholder_named_scope">在「%1$s」中搜索</string>
     <string name="search_scope_all">全部文章</string>

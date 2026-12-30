@@ -325,9 +325,29 @@ internal fun LoomfeedAppContent(
     starredCallbacks: StarredAppCallbacks = StarredAppCallbacks(),
     subscriptionsUiState: SubscriptionsUiState = SubscriptionsUiState(),
     subscriptionsCallbacks: SubscriptionsAppCallbacks = SubscriptionsAppCallbacks(),
-    scopedArticlesRoute: (@Composable (ArticleListScope, () -> Unit, () -> Unit, (Long, ReaderQueueSource) -> Unit, (SearchScope) -> Unit) -> Unit)? = null,
-    readerRoute: (@Composable (Long, ReaderQueueSource, () -> Unit) -> Unit)? = null,
-    searchRoute: (@Composable (SearchScope, () -> Unit, (Long, ReaderQueueSource) -> Unit) -> Unit)? = null,
+    scopedArticlesRoute: (
+        @Composable (
+            scope: ArticleListScope,
+            onNavigateBack: () -> Unit,
+            onViewFailingFeeds: () -> Unit,
+            onOpenArticle: (Long, ReaderQueueSource) -> Unit,
+            onOpenSearch: (SearchScope) -> Unit,
+        ) -> Unit
+    )? = null,
+    readerRoute: (
+        @Composable (
+            initialArticleId: Long,
+            queueSource: ReaderQueueSource,
+            onNavigateBack: () -> Unit,
+        ) -> Unit
+    )? = null,
+    searchRoute: (
+        @Composable (
+            scope: SearchScope,
+            onNavigateBack: () -> Unit,
+            onOpenArticle: (Long, ReaderQueueSource) -> Unit,
+        ) -> Unit
+    )? = null,
 ) {
     val resolvedStarredArticles = starredArticles
         ?: remember { flowOf(PagingData.empty<ArticleListItem>()) }.collectAsLazyPagingItems()

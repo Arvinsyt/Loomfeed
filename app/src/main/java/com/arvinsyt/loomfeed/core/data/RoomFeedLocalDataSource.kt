@@ -45,8 +45,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class RoomFeedLocalDataSource(
@@ -58,6 +62,9 @@ class RoomFeedLocalDataSource(
     private val feedDao = database.feedDao()
     private val articleDao = database.articleDao()
     private val articleFtsDao = database.articleFtsDao()
+    private val ftsBackfillMutex = Mutex()
+    @Volatile
+    private var ftsBackfillChecked = false
 
     private object ActiveTransactionElement : CoroutineContext.Element {
         override val key: CoroutineContext.Key<*> = Key
@@ -142,13 +149,14 @@ class RoomFeedLocalDataSource(
         folderId: Long?,
     ): Boolean = inTransaction {
         val existing = feedDao.getById(feedId)?.toDomain() ?: return@inTransaction false
+        val normalizedCustomTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() }
         val updated = feedDao.updateMetadata(
             feedId = feedId,
-            customTitle = customTitle,
+            customTitle = normalizedCustomTitle,
             folderId = folderId,
         ) > 0
         if (updated) {
-            val nextDisplayTitle = customTitle?.trim()?.takeIf { it.isNotEmpty() } ?: existing.remoteTitle
+            val nextDisplayTitle = existing.copy(customTitle = normalizedCustomTitle).displayTitle
             if (nextDisplayTitle != existing.displayTitle) {
                 reindexArticlesForFeed(feedId)
             }
@@ -382,6 +390,20 @@ class RoomFeedLocalDataSource(
             pagingSourceFactory = { articleDao.pagingStarredArticles() },
         ).flow.map { pagingData -> pagingData.map { row -> row.toDomain() } }
 
+    private suspend fun ensureFtsBackfilled() {
+        if (ftsBackfillChecked) return
+        ftsBackfillMutex.withLock {
+            if (ftsBackfillChecked) return
+            inTransaction {
+                val missingIds = articleDao.getUnindexedArticleIds()
+                if (missingIds.isNotEmpty()) {
+                    reindexArticleIds(missingIds)
+                }
+            }
+            ftsBackfillChecked = true
+        }
+    }
+
     override fun observePagedSearchResults(
         rawQuery: String,
         scope: SearchScope,
@@ -394,22 +416,27 @@ class RoomFeedLocalDataSource(
                 ),
                 pagingSourceFactory = { EmptyArticleSearchPagingSource() },
             ).flow
-        return Pager(
-            config = PagingConfig(
-                pageSize = pageSize,
-                prefetchDistance = pageSize / 2,
-                enablePlaceholders = false,
-            ),
-            pagingSourceFactory = {
-                when (scope) {
-                    SearchScope.All -> articleDao.pagingSearchAll(compiled.matchExpression)
-                    SearchScope.Starred -> articleDao.pagingSearchStarred(compiled.matchExpression)
-                    is SearchScope.Folder -> articleDao.pagingSearchFolder(scope.folderId, compiled.matchExpression)
-                    is SearchScope.Feed -> articleDao.pagingSearchFeed(scope.feedId, compiled.matchExpression)
-                }
-            },
-        ).flow.map { pagingData ->
-            pagingData.map { row -> row.toSearchResult(compiled.highlightTerms) }
+        return flow {
+            ensureFtsBackfilled()
+            emitAll(
+                Pager(
+                    config = PagingConfig(
+                        pageSize = pageSize,
+                        prefetchDistance = pageSize / 2,
+                        enablePlaceholders = false,
+                    ),
+                    pagingSourceFactory = {
+                        when (scope) {
+                            SearchScope.All -> articleDao.pagingSearchAll(compiled.matchExpression)
+                            SearchScope.Starred -> articleDao.pagingSearchStarred(compiled.matchExpression)
+                            is SearchScope.Folder -> articleDao.pagingSearchFolder(scope.folderId, compiled.matchExpression)
+                            is SearchScope.Feed -> articleDao.pagingSearchFeed(scope.feedId, compiled.matchExpression)
+                        }
+                    },
+                ).flow.map { pagingData ->
+                    pagingData.map { row -> row.toSearchResult(compiled.highlightTerms) }
+                },
+            )
         }
     }
 
@@ -439,6 +466,7 @@ class RoomFeedLocalDataSource(
 
         is ReaderQueueSource.SearchResults -> {
             val compiled = ArticleSearchTextProcessor.compileQuery(source.rawQuery) ?: return emptyList()
+            ensureFtsBackfilled()
             when (val searchScope = source.scope) {
                 SearchScope.All -> articleDao.getSearchAllQueueItems(compiled.matchExpression)
                 SearchScope.Starred -> articleDao.getSearchStarredQueueItems(compiled.matchExpression)
@@ -649,9 +677,11 @@ private fun ArticleSearchRow.toSearchResult(
         isRead = isRead,
         isStarred = isStarred,
     ),
-    author = author,
     titleHighlighted = ArticleSearchTextProcessor.highlightText(title, highlightTerms),
     feedTitleHighlighted = ArticleSearchTextProcessor.highlightText(feedDisplayTitle, highlightTerms),
+    authorHighlighted = author?.trim()?.takeIf { it.isNotEmpty() }?.let { nonBlankAuthor ->
+        ArticleSearchTextProcessor.highlightText(nonBlankAuthor, highlightTerms)
+    },
     snippetHighlighted = ArticleSearchTextProcessor.buildContextSnippet(
         bodyPlainText = bodyPlainText,
         summary = summary,

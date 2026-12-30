@@ -3,11 +3,7 @@ package com.arvinsyt.loomfeed.feature.search
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.paging.Pager
-import androidx.paging.PagingConfig
 import androidx.paging.PagingData
-import androidx.paging.PagingSource
-import androidx.paging.PagingState
 import androidx.paging.cachedIn
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.feed.ArticleSearchTextProcessor
@@ -48,7 +44,6 @@ data class SearchUiState(
 class SearchViewModel(
     private val feedRepository: FeedRepository,
     private val initialScope: SearchScope = SearchScope.All,
-    private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
 ) : ViewModel() {
 
     private val queryInputFlow = MutableStateFlow("")
@@ -56,7 +51,7 @@ class SearchViewModel(
 
     private val submittedQueryFlow: StateFlow<String> = queryInputFlow
         .debounce { query ->
-            if (query.isBlank() || debounceMillis <= 0L) 0L else debounceMillis
+            if (query.isBlank()) 0L else DEBOUNCE_MILLIS
         }
         .distinctUntilChanged()
         .stateIn(
@@ -109,17 +104,10 @@ class SearchViewModel(
     }
         .distinctUntilChanged()
         .flatMapLatest { (query, scope) ->
-            if (ArticleSearchTextProcessor.compileQuery(query) == null) {
-                Pager(
-                    config = PagingConfig(pageSize = 30, enablePlaceholders = false),
-                    pagingSourceFactory = { EmptySearchPagingSource() },
-                ).flow
-            } else {
-                feedRepository.observePagedSearchResults(
-                    rawQuery = query,
-                    scope = scope,
-                )
-            }
+            feedRepository.observePagedSearchResults(
+                rawQuery = query,
+                scope = scope,
+            )
         }
         .cachedIn(viewModelScope)
 
@@ -144,18 +132,7 @@ class SearchViewModel(
         }
     }
 
-    companion object {
-        const val DEFAULT_DEBOUNCE_MILLIS = 250L
+    private companion object {
+        const val DEBOUNCE_MILLIS = 250L
     }
-}
-
-private class EmptySearchPagingSource : PagingSource<Int, ArticleSearchResult>() {
-    override fun getRefreshKey(state: PagingState<Int, ArticleSearchResult>): Int? = null
-
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, ArticleSearchResult> =
-        LoadResult.Page(
-            data = emptyList(),
-            prevKey = null,
-            nextKey = null,
-        )
 }

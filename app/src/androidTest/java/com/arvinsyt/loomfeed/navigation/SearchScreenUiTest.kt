@@ -96,9 +96,9 @@ class SearchScreenUiTest {
                 isRead = false,
                 isStarred = true,
             ),
-            author = "林墨",
             titleHighlighted = ArticleSearchTextProcessor.highlightText("构建离线阅读体验", compiled.highlightTerms),
             feedTitleHighlighted = ArticleSearchTextProcessor.highlightText("织物周刊", compiled.highlightTerms),
+            authorHighlighted = ArticleSearchTextProcessor.highlightText("林墨", compiled.highlightTerms),
             snippetHighlighted = ArticleSearchTextProcessor.buildContextSnippet(
                 bodyPlainText = "纯本地单设备离线阅读器支持毫秒级中文检索体验。",
                 summary = "摘要",
@@ -148,8 +148,9 @@ class SearchScreenUiTest {
         composeRule.onNode(hasSetTextAction()).performTextInput("离线阅读")
         composeRule.waitForIdle()
 
-        // Result title, Detached badge, and natural snippet (no pretokenization spaces) displayed
+        // Result title, feed + author metadata, Detached badge, and natural snippet (no pretokenization spaces) displayed
         composeRule.onNodeWithText("构建离线阅读体验").assertIsDisplayed()
+        composeRule.onNodeWithText("织物周刊 · 林墨").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.label_detached_feed)).assertIsDisplayed()
         composeRule.onNodeWithText("纯本地单设备离线阅读器支持毫秒级中文检索体验。").assertIsDisplayed()
 

@@ -1,7 +1,6 @@
 package com.arvinsyt.loomfeed.feature.search
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,7 +23,6 @@ import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -40,26 +36,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -70,14 +59,12 @@ import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemKey
-import coil3.compose.AsyncImage
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedEmptyState
 import com.arvinsyt.loomfeed.core.model.ArticleSearchResult
 import com.arvinsyt.loomfeed.core.model.HighlightedText
 import com.arvinsyt.loomfeed.core.model.SearchScope
-import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
-import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
+import com.arvinsyt.loomfeed.core.ui.ArticleCard
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -96,25 +83,16 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val textFieldState = rememberTextFieldState(initialText = uiState.queryInput)
     val latestOnQueryChange by rememberUpdatedState(onQueryChange)
-    val latestQueryInput by rememberUpdatedState(uiState.queryInput)
 
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }
             .collect { currentText ->
-                if (currentText != latestQueryInput) {
-                    latestOnQueryChange(currentText)
-                }
+                latestOnQueryChange(currentText)
             }
     }
 
-    LaunchedEffect(uiState.queryInput) {
-        if (textFieldState.text.toString() != uiState.queryInput) {
-            textFieldState.setTextAndPlaceCursorAtEnd(uiState.queryInput)
-        }
-    }
-
     LaunchedEffect(Unit) {
-        if (uiState.queryInput.isEmpty()) {
+        if (textFieldState.text.isEmpty()) {
             focusRequester.requestFocus()
         }
     }
@@ -187,7 +165,7 @@ fun SearchScreen(
                                             .padding(vertical = 12.dp),
                                         contentAlignment = Alignment.CenterStart,
                                     ) {
-                                        if (uiState.queryInput.isEmpty()) {
+                                        if (textFieldState.text.isEmpty()) {
                                             Text(
                                                 text = placeholderText,
                                                 style = MaterialTheme.typography.bodyLarge,
@@ -204,7 +182,7 @@ fun SearchScreen(
                                     .focusRequester(focusRequester),
                             )
 
-                            if (uiState.queryInput.isNotEmpty()) {
+                            if (textFieldState.text.isNotEmpty()) {
                                 IconButton(
                                     onClick = {
                                         textFieldState.clearText()
@@ -264,7 +242,7 @@ fun SearchScreen(
                 .padding(innerPadding),
         ) {
             when {
-                uiState.queryInput.isBlank() -> {
+                textFieldState.text.isBlank() -> {
                     LoomfeedEmptyState(
                         title = stringResource(R.string.search_idle_title),
                         subtitle = stringResource(R.string.search_idle_subtitle),
@@ -301,7 +279,12 @@ fun SearchScreen(
                 }
 
                 else -> {
-                    val listState = rememberLazyListState()
+                    val colorScheme = MaterialTheme.colorScheme
+                    val highlightColor = colorScheme.onPrimaryContainer
+                    val highlightBackground = colorScheme.primaryContainer
+                    val listState = key(uiState.submittedQuery, uiState.activeScope) {
+                        rememberLazyListState()
+                    }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -313,198 +296,44 @@ fun SearchScreen(
                             key = results.itemKey { it.article.id },
                         ) { index ->
                             val result = results[index] ?: return@items
-                            SearchResultCard(
-                                result = result,
+                            val titleAnnotated = rememberHighlightedAnnotatedString(
+                                highlighted = result.titleHighlighted,
+                                highlightColor = highlightColor,
+                                highlightBackground = highlightBackground,
+                            )
+                            val feedTitleAnnotated = rememberHighlightedAnnotatedString(
+                                highlighted = result.feedTitleHighlighted,
+                                highlightColor = highlightColor,
+                                highlightBackground = highlightBackground,
+                            )
+                            val authorAnnotated = result.authorHighlighted?.let { author ->
+                                rememberHighlightedAnnotatedString(
+                                    highlighted = author,
+                                    highlightColor = highlightColor,
+                                    highlightBackground = highlightBackground,
+                                )
+                            }
+                            val snippetAnnotated = rememberHighlightedAnnotatedString(
+                                highlighted = result.snippetHighlighted,
+                                highlightColor = highlightColor,
+                                highlightBackground = highlightBackground,
+                            )
+                            ArticleCard(
+                                article = result.article,
                                 nowEpochMillis = nowEpochMillis,
                                 onClick = {
                                     focusManager.clearFocus()
                                     onResultClick(result)
                                 },
+                                titleOverride = titleAnnotated,
+                                feedDisplayTitleOverride = feedTitleAnnotated,
+                                authorOverride = authorAnnotated,
+                                summaryOverride = snippetAnnotated,
+                                summaryMaxLines = 3,
+                                largeFontSummaryMaxLines = 2,
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SearchResultCard(
-    result: ArticleSearchResult,
-    nowEpochMillis: Long,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val article = result.article
-    val colorScheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
-
-    val containerColor = if (article.isRead) {
-        colorScheme.surfaceContainerLowest
-    } else {
-        colorScheme.surfaceContainerLow
-    }
-    val titleStyle = if (article.isRead) {
-        typography.titleMedium
-    } else {
-        typography.titleMediumEmphasized
-    }
-    val titleColor = if (article.isRead) {
-        colorScheme.onSurfaceVariant
-    } else {
-        colorScheme.onSurface
-    }
-    val thumbnailAlpha = if (article.isRead) READ_THUMBNAIL_ALPHA else 1f
-    val titleMaxLines = if (isLargeFont) 3 else 2
-    val snippetMaxLines = if (isLargeFont) 2 else 3
-    val unreadLabel = stringResource(R.string.cd_article_unread)
-    var coverLoadFailed by remember(article.coverImageUrl) { mutableStateOf(false) }
-
-    val highlightColor = colorScheme.onPrimaryContainer
-    val highlightBackground = colorScheme.primaryContainer
-    val titleAnnotated = rememberHighlightedAnnotatedString(
-        highlighted = result.titleHighlighted,
-        highlightColor = highlightColor,
-        highlightBackground = highlightBackground,
-    )
-    val feedTitleAnnotated = rememberHighlightedAnnotatedString(
-        highlighted = result.feedTitleHighlighted,
-        highlightColor = highlightColor,
-        highlightBackground = highlightBackground,
-    )
-    val snippetAnnotated = rememberHighlightedAnnotatedString(
-        highlighted = result.snippetHighlighted,
-        highlightColor = highlightColor,
-        highlightBackground = highlightBackground,
-    )
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(CardShape)
-            .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) {},
-        shape = CardShape,
-        color = containerColor,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!article.isRead) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.primary)
-                                .semantics { contentDescription = unreadLabel },
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-
-                    FeedFaviconOrMonogram(
-                        faviconUrl = article.feedFaviconUrl,
-                        feedDisplayTitle = article.feedDisplayTitle,
-                    )
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Text(
-                        text = feedTitleAnnotated,
-                        style = typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-
-                    if (article.isDetached) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = DetachedBadgeShape,
-                            color = colorScheme.surfaceContainerHigh,
-                            contentColor = colorScheme.onSurfaceVariant,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.label_detached_feed),
-                                style = typography.labelSmall,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = " · ${formatRelativeTime(article.effectiveDateEpochMillis, nowEpochMillis)}",
-                        style = typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-
-                if (article.isStarred) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_nav_starred_filled),
-                        contentDescription = stringResource(R.string.cd_article_starred),
-                        tint = colorScheme.tertiary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = titleAnnotated,
-                        style = titleStyle,
-                        color = titleColor,
-                        maxLines = titleMaxLines,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (result.snippetHighlighted.text.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = snippetAnnotated,
-                            style = typography.bodyMedium,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = snippetMaxLines,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                if (!article.coverImageUrl.isNullOrBlank() && !coverLoadFailed) {
-                    AsyncImage(
-                        model = article.coverImageUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        onError = { coverLoadFailed = true },
-                        modifier = Modifier
-                            .size(82.dp)
-                            .clip(ThumbnailShape)
-                            .background(colorScheme.surfaceContainer)
-                            .alpha(thumbnailAlpha),
-                    )
                 }
             }
         }
@@ -563,8 +392,3 @@ private fun resolveScopeChipLabel(
 }
 
 private val SearchBarShape = RoundedCornerShape(28.dp)
-private val CardShape = RoundedCornerShape(16.dp)
-private val ThumbnailShape = RoundedCornerShape(12.dp)
-private val DetachedBadgeShape = RoundedCornerShape(6.dp)
-private const val READ_THUMBNAIL_ALPHA = 0.72f
-private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f

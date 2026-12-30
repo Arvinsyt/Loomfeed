@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -22,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -77,8 +77,8 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun contextualScopeAndResultClick_filtersByScopeBroadensToAllAndMarksClickedArticleRead() = runTest {
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+    fun contextualScopeAndResultClick_filtersByScopeBroadensToAllHighlightsAuthorAndMarksRead() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val clock = FakeClock(Instant.ofEpochMilli(20_000L))
         val local = InMemoryFeedLocalDataSource()
@@ -111,12 +111,14 @@ class SearchViewModelTest {
                 searchArticle(
                     feedId = feedInFolder,
                     title = "安卓离线检索实现",
+                    author = "林墨",
                     body = "探讨FTS5中文检索方案",
                     effectiveDate = 2_000L,
                 ),
                 searchArticle(
                     feedId = otherFeed,
                     title = "安卓视觉设计原则",
+                    author = "苏禾",
                     body = "探讨Material 3纸感设计",
                     effectiveDate = 3_000L,
                 ),
@@ -126,7 +128,6 @@ class SearchViewModelTest {
         val viewModel = SearchViewModel(
             feedRepository = repo,
             initialScope = SearchScope.Folder(folder.id),
-            debounceMillis = 0L,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -134,7 +135,20 @@ class SearchViewModelTest {
         assertEquals("技术", viewModel.uiState.value.scopeTitle)
         assertTrue(viewModel.uiState.value.isScopedNarrowly)
 
+        viewModel.onQueryChanged("林墨")
+        advanceTimeBy(250L)
+        runCurrent()
+        val authorHits = viewModel.results.asSnapshot()
+        assertEquals(listOf("安卓离线检索实现"), authorHits.map { it.article.title })
+        val authorHl = authorHits.single().authorHighlighted
+        assertNotNull(authorHl)
+        assertEquals(
+            listOf("林墨"),
+            authorHl!!.highlights.map { authorHl.text.substring(it.start, it.end) },
+        )
+
         viewModel.onQueryChanged("安卓")
+        advanceTimeBy(250L)
         runCurrent()
         val folderHits = viewModel.results.asSnapshot()
         assertEquals(listOf("安卓离线检索实现"), folderHits.map { it.article.title })
@@ -158,7 +172,7 @@ class SearchViewModelTest {
 
     @Test
     fun symbolOnlyQuery_setsHasValidQueryFalseAndReturnsEmptyResults() = runTest {
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val local = InMemoryFeedLocalDataSource()
         val container = TestAppContainer(
@@ -166,14 +180,12 @@ class SearchViewModelTest {
             dispatcherProvider = TestDispatcherProvider(dispatcher),
             feedLocalDataSource = local,
         )
-        val viewModel = SearchViewModel(
-            feedRepository = container.feedRepository,
-            debounceMillis = 0L,
-        )
+        val viewModel = SearchViewModel(feedRepository = container.feedRepository)
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
 
         viewModel.onQueryChanged("*** --- \"\"\"")
+        advanceTimeBy(250L)
         runCurrent()
         assertFalse(viewModel.uiState.value.hasValidQuery)
         assertFalse(viewModel.uiState.value.isDebouncing)
@@ -187,12 +199,14 @@ class SearchViewModelTest {
         title: String,
         body: String,
         effectiveDate: Long,
+        author: String? = null,
     ): Article = Article(
         feedId = feedId,
         remoteId = "guid-$title",
         canonicalLink = "https://example.com/$title",
         contentFingerprint = "fp-$title",
         title = title,
+        author = author,
         summary = body,
         bodyHtml = "<p>$body</p>",
         bodyPlainText = body,

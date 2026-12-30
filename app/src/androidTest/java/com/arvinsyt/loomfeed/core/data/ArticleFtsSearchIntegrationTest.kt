@@ -289,6 +289,53 @@ class ArticleFtsSearchIntegrationTest {
         assertTrue(localDataSource.observePagedSearchResults("全新同步正文").asSnapshot().isEmpty())
     }
 
+    @Test
+    fun fts5Search_backfillsPreExistingUnindexedV3ArticlesAndHighlightsDiacriticsAndAuthor() = runTest {
+        val feedId = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://legacy-v3.example.com/feed.xml",
+                remoteTitle = "历史存量源",
+                createdAtEpochMillis = 1_000L,
+            ),
+        )
+        // Insert directly via ArticleDao without writing article_fts (simulates pre-#29 v3 database)
+        database.articleDao().insertAll(
+            listOf(
+                com.arvinsyt.loomfeed.core.database.ArticleEntity(
+                    feedId = feedId,
+                    contentFingerprint = "fp-legacy",
+                    title = "升级前的存量文章",
+                    author = "林墨",
+                    summary = "摘要",
+                    bodyHtml = "<p>Inside Café du Monde.</p>",
+                    bodyPlainText = "Inside Café du Monde.",
+                    fetchedAt = 2_000L,
+                    effectiveDate = 2_000L,
+                    isRead = false,
+                    isStarred = false,
+                    readingProgressBlockIndex = 0,
+                    readingProgressBlockOffset = 0f,
+                ),
+            ),
+        )
+
+        val cafeHits = localDataSource.observePagedSearchResults("cafe").asSnapshot()
+        assertEquals(listOf("升级前的存量文章"), cafeHits.map { it.article.title })
+        val snippet = cafeHits.single().snippetHighlighted
+        assertEquals(
+            listOf("Café"),
+            snippet.highlights.map { snippet.text.substring(it.start, it.end) },
+        )
+
+        val authorHits = localDataSource.observePagedSearchResults("林墨").asSnapshot()
+        assertEquals(listOf("升级前的存量文章"), authorHits.map { it.article.title })
+        val authorHl = authorHits.single().authorHighlighted
+        assertEquals(
+            listOf("林墨"),
+            authorHl!!.highlights.map { authorHl.text.substring(it.start, it.end) },
+        )
+    }
+
     private fun sampleArticle(
         feedId: Long,
         title: String,

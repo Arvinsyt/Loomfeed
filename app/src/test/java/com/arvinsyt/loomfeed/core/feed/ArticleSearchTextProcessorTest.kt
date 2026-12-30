@@ -135,4 +135,44 @@ class ArticleSearchTextProcessorTest {
         assertEquals("这是文章原本的自然摘要", fallbackSnippet.text)
         assertTrue(fallbackSnippet.highlights.isEmpty())
     }
+
+    @Test
+    fun cjkClassification_handlesIdeographicZeroAndIgnoresCjkPunctuationAndCombiningMarks() {
+        assertEquals("二 〇 二 六", ArticleSearchTextProcessor.pretokenizeForIndex("二〇二六"))
+        assertEquals("\"二 〇 二 六\"", ArticleSearchTextProcessor.compileQuery("二〇二六")?.matchExpression)
+
+        assertNull("Katakana middle dot alone must not compile to an FTS query", ArticleSearchTextProcessor.compileQuery("・゠"))
+        assertEquals(
+            "\"ス テ ィ ー ブ\" AND \"ジ ョ ブ ズ\"",
+            ArticleSearchTextProcessor.compileQuery("スティーブ・ジョブズ")?.matchExpression,
+        )
+
+        // Combining voiced mark stays attached to its kana rather than splitting into a standalone token
+        assertEquals("か\u3099 わ", ArticleSearchTextProcessor.pretokenizeForIndex("か\u3099わ"))
+    }
+
+    @Test
+    fun highlightAndSnippet_foldDiacriticsAndPreserveCombiningMarksMatchingUnicode61() {
+        val compiledCafe = ArticleSearchTextProcessor.compileQuery("cafe")!!
+        val highlightedComposed = ArticleSearchTextProcessor.highlightText("Welcome to Café au lait", compiledCafe.highlightTerms)
+        assertEquals(
+            listOf("Café"),
+            highlightedComposed.highlights.map { highlightedComposed.text.substring(it.start, it.end) },
+        )
+
+        val snippet = ArticleSearchTextProcessor.buildContextSnippet(
+            bodyPlainText = "Morning notes about café and résumé formatting.",
+            summary = "fallback",
+            terms = compiledCafe.highlightTerms,
+        )
+        assertEquals(listOf("café"), snippet.highlights.map { snippet.text.substring(it.start, it.end) })
+
+        // Decomposed NFD e + combining acute accent must not split the combining mark on prefix "e"
+        val compiledE = ArticleSearchTextProcessor.compileQuery("e")!!
+        val nfdResult = ArticleSearchTextProcessor.highlightText("e\u0301cole", compiledE.highlightTerms)
+        assertEquals(
+            listOf("e\u0301"),
+            nfdResult.highlights.map { nfdResult.text.substring(it.start, it.end) },
+        )
+    }
 }

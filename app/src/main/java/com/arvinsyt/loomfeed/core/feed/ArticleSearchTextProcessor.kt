@@ -2,6 +2,7 @@ package com.arvinsyt.loomfeed.core.feed
 
 import com.arvinsyt.loomfeed.core.model.HighlightSpan
 import com.arvinsyt.loomfeed.core.model.HighlightedText
+import java.text.Normalizer
 import java.util.Locale
 
 sealed interface SearchHighlightTerm {
@@ -16,13 +17,14 @@ data class CompiledSearchQuery(
 
 object ArticleSearchTextProcessor {
 
-    const val DEFAULT_SNIPPET_LEADING_CODE_POINTS = 20
-    const val DEFAULT_SNIPPET_TRAILING_CODE_POINTS = 60
+    private const val SNIPPET_LEADING_CODE_POINTS = 20
+    private const val SNIPPET_TRAILING_CODE_POINTS = 60
 
     fun pretokenizeForIndex(text: String): String {
         if (text.isEmpty()) return ""
         val out = StringBuilder(text.length + text.length / 4)
         var inAlnum = false
+        var hasPreviousToken = false
         var index = 0
         while (index < text.length) {
             val cp = text.codePointAt(index)
@@ -32,17 +34,20 @@ object ArticleSearchTextProcessor {
                     if (out.isNotEmpty()) out.append(' ')
                     out.appendCodePoint(cp)
                     inAlnum = false
+                    hasPreviousToken = true
                 }
                 isAlnumCodePoint(cp) -> {
                     if (!inAlnum && out.isNotEmpty()) out.append(' ')
                     out.appendCodePoint(cp)
                     inAlnum = true
+                    hasPreviousToken = true
                 }
-                inAlnum && isCombiningMark(cp) -> {
+                hasPreviousToken && isCombiningMark(cp) -> {
                     out.appendCodePoint(cp)
                 }
                 else -> {
                     inAlnum = false
+                    hasPreviousToken = false
                 }
             }
             index += charCount
@@ -78,9 +83,9 @@ object ArticleSearchTextProcessor {
             val token = currentAlnum.toString()
             currentAlnum.setLength(0)
             ftsClauses += "\"${escapeFtsQuotes(token)}\"*"
-            val key = "alnum:${token.lowercase(Locale.ROOT)}"
-            if (seenHighlightKeys.add(key)) {
-                highlightTerms += SearchHighlightTerm.AlnumPrefix(token)
+            val folded = foldAlnumForMatching(token)
+            if (folded.isNotEmpty() && seenHighlightKeys.add("alnum:$folded")) {
+                highlightTerms += SearchHighlightTerm.AlnumPrefix(folded)
             }
         }
 
@@ -97,8 +102,12 @@ object ArticleSearchTextProcessor {
                     flushCjk()
                     currentAlnum.appendCodePoint(cp)
                 }
-                currentAlnum.isNotEmpty() && isCombiningMark(cp) -> {
-                    currentAlnum.appendCodePoint(cp)
+                isCombiningMark(cp) -> {
+                    if (currentCjk.isNotEmpty()) {
+                        currentCjk.appendCodePoint(cp)
+                    } else if (currentAlnum.isNotEmpty()) {
+                        currentAlnum.appendCodePoint(cp)
+                    }
                 }
                 else -> {
                     flushCjk()
@@ -130,16 +139,14 @@ object ArticleSearchTextProcessor {
         bodyPlainText: String,
         summary: String,
         terms: List<SearchHighlightTerm>,
-        leadingCodePoints: Int = DEFAULT_SNIPPET_LEADING_CODE_POINTS,
-        trailingCodePoints: Int = DEFAULT_SNIPPET_TRAILING_CODE_POINTS,
     ): HighlightedText {
         val normalizedBody = normalizeWhitespace(bodyPlainText)
         if (normalizedBody.isNotEmpty() && terms.isNotEmpty()) {
             val bodySpans = findHighlightSpans(normalizedBody, terms)
             if (bodySpans.isNotEmpty()) {
                 val first = bodySpans.first()
-                val windowStart = retreatCodePoints(normalizedBody, first.start, leadingCodePoints)
-                val windowEnd = advanceCodePoints(normalizedBody, first.end, trailingCodePoints)
+                val windowStart = retreatCodePoints(normalizedBody, first.start, SNIPPET_LEADING_CODE_POINTS)
+                val windowEnd = advanceCodePoints(normalizedBody, first.end, SNIPPET_TRAILING_CODE_POINTS)
                 val hasLeadingEllipsis = windowStart > 0
                 val hasTrailingEllipsis = windowEnd < normalizedBody.length
                 val snippetText = buildString {
@@ -168,7 +175,7 @@ object ArticleSearchTextProcessor {
         val fallbackText = if (normalizedSummary.isNotEmpty()) {
             normalizedSummary
         } else {
-            truncateCodePoints(normalizedBody, leadingCodePoints + trailingCodePoints)
+            truncateCodePoints(normalizedBody, SNIPPET_LEADING_CODE_POINTS + SNIPPET_TRAILING_CODE_POINTS)
         }
         return highlightText(fallbackText, terms)
     }
@@ -187,12 +194,15 @@ object ArticleSearchTextProcessor {
             while (searchFrom <= text.length - needle.length) {
                 val found = text.indexOf(needle, startIndex = searchFrom)
                 if (found < 0) break
-                rawSpans += HighlightSpan(found, found + needle.length)
-                searchFrom = found + needle.length
+                val matchEnd = extendOverTrailingCombiningMarks(text, found + needle.length)
+                rawSpans += HighlightSpan(found, matchEnd)
+                searchFrom = matchEnd
             }
         }
 
         val alnumTerms = terms.filterIsInstance<SearchHighlightTerm.AlnumPrefix>()
+            .map { foldAlnumForMatching(it.text) }
+            .filter { it.isNotEmpty() }
         if (alnumTerms.isNotEmpty()) {
             var index = 0
             while (index < text.length) {
@@ -209,20 +219,14 @@ object ArticleSearchTextProcessor {
                         }
                     }
                     val wordEnd = index
-                    val wordLength = wordEnd - wordStart
-                    for (term in alnumTerms) {
-                        val prefix = term.text
-                        if (prefix.isNotEmpty() &&
-                            wordLength >= prefix.length &&
-                            text.regionMatches(
-                                thisOffset = wordStart,
-                                other = prefix,
-                                otherOffset = 0,
-                                length = prefix.length,
-                                ignoreCase = true,
-                            )
-                        ) {
-                            rawSpans += HighlightSpan(wordStart, wordStart + prefix.length)
+                    val foldedWord = foldWordWithOriginalEndOffsets(text, wordStart, wordEnd)
+                    for (prefix in alnumTerms) {
+                        if (foldedWord.folded.startsWith(prefix)) {
+                            val rawEnd = foldedWord.originalEndOffsets[prefix.length - 1]
+                            val safeEnd = extendOverTrailingCombiningMarks(text, rawEnd).coerceAtMost(wordEnd)
+                            if (safeEnd > wordStart) {
+                                rawSpans += HighlightSpan(wordStart, safeEnd)
+                            }
                         }
                     }
                 } else {
@@ -232,6 +236,82 @@ object ArticleSearchTextProcessor {
         }
 
         return mergeSpans(rawSpans)
+    }
+
+    private data class FoldedWord(
+        val folded: String,
+        val originalEndOffsets: IntArray,
+    )
+
+    private fun foldWordWithOriginalEndOffsets(
+        text: String,
+        wordStart: Int,
+        wordEnd: Int,
+    ): FoldedWord {
+        val foldedBuilder = StringBuilder(wordEnd - wordStart)
+        val endOffsets = ArrayList<Int>(wordEnd - wordStart)
+        var i = wordStart
+        while (i < wordEnd) {
+            val cp = text.codePointAt(i)
+            val nextIndex = i + Character.charCount(cp)
+            if (!isCombiningMark(cp)) {
+                val clusterEnd = extendOverTrailingCombiningMarks(text, nextIndex).coerceAtMost(wordEnd)
+                val foldedUnit = foldSingleCodePoint(cp)
+                for (ch in foldedUnit) {
+                    foldedBuilder.append(ch)
+                    endOffsets += clusterEnd
+                }
+                i = clusterEnd
+            } else {
+                i = nextIndex
+            }
+        }
+        return FoldedWord(
+            folded = foldedBuilder.toString(),
+            originalEndOffsets = IntArray(endOffsets.size) { endOffsets[it] },
+        )
+    }
+
+    private fun foldAlnumForMatching(value: String): String {
+        if (value.isEmpty()) return ""
+        val out = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val cp = value.codePointAt(i)
+            i += Character.charCount(cp)
+            if (!isCombiningMark(cp)) {
+                out.append(foldSingleCodePoint(cp))
+            }
+        }
+        return out.toString()
+    }
+
+    private fun foldSingleCodePoint(cp: Int): String {
+        val raw = String(Character.toChars(cp))
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        val stripped = StringBuilder(decomposed.length)
+        var i = 0
+        while (i < decomposed.length) {
+            val dcp = decomposed.codePointAt(i)
+            i += Character.charCount(dcp)
+            if (!isCombiningMark(dcp)) {
+                stripped.appendCodePoint(dcp)
+            }
+        }
+        return stripped.toString().lowercase(Locale.ROOT)
+    }
+
+    private fun extendOverTrailingCombiningMarks(text: String, offset: Int): Int {
+        var idx = offset.coerceIn(0, text.length)
+        while (idx < text.length) {
+            val cp = text.codePointAt(idx)
+            if (isCombiningMark(cp)) {
+                idx += Character.charCount(cp)
+            } else {
+                break
+            }
+        }
+        return idx
     }
 
     private fun mergeSpans(spans: List<HighlightSpan>): List<HighlightSpan> {
@@ -308,8 +388,10 @@ object ArticleSearchTextProcessor {
 
     private fun escapeFtsQuotes(value: String): String = value.replace("\"", "\"\"")
 
-    private fun isCjkCodePoint(cp: Int): Boolean =
-        cp in 0x4E00..0x9FFF ||
+    private fun isCjkCodePoint(cp: Int): Boolean {
+        if (cp == 0x3007) return true
+        if (!Character.isLetterOrDigit(cp)) return false
+        return cp in 0x4E00..0x9FFF ||
             cp in 0x3400..0x4DBF ||
             cp in 0x20000..0x2A6DF ||
             cp in 0x2A700..0x2CEAF ||
@@ -317,7 +399,6 @@ object ArticleSearchTextProcessor {
             cp in 0x30000..0x323AF ||
             cp in 0xF900..0xFAFF ||
             cp in 0x2F800..0x2FA1F ||
-            cp in 0x2E80..0x2FDF ||
             cp in 0x3040..0x309F ||
             cp in 0x30A0..0x30FF ||
             cp in 0x31F0..0x31FF ||
@@ -325,6 +406,7 @@ object ArticleSearchTextProcessor {
             cp in 0x3130..0x318F ||
             cp in 0x1100..0x11FF ||
             cp in 0xAC00..0xD7AF
+    }
 
     private fun isAlnumCodePoint(cp: Int): Boolean =
         !isCjkCodePoint(cp) && Character.isLetterOrDigit(cp)

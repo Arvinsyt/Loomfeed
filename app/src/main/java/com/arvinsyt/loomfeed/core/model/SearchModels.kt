@@ -35,8 +35,8 @@ data class HighlightedText(
 
 data class ArticleSearchResult(
     val article: ArticleListItem,
-    val author: String?,
     val titleHighlighted: HighlightedText,
     val feedTitleHighlighted: HighlightedText,
+    val authorHighlighted: HighlightedText?,
     val snippetHighlighted: HighlightedText,
 )
