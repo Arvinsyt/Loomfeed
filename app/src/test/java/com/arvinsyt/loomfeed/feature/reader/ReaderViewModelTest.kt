@@ -1,12 +1,17 @@
 package com.arvinsyt.loomfeed.feature.reader
 
+import com.arvinsyt.loomfeed.core.data.ArticleSyncedContentUpdate
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.ImageSaveResult
 import com.arvinsyt.loomfeed.core.model.ImageShareResult
+import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
+import com.arvinsyt.loomfeed.core.model.ReadingProgress
+import com.arvinsyt.loomfeed.core.model.ThemeMode
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
 import com.arvinsyt.loomfeed.testing.TestAppContainer
@@ -14,8 +19,10 @@ import com.arvinsyt.loomfeed.testing.TestDispatcherProvider
 import com.arvinsyt.loomfeed.testing.sampleArticle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -76,8 +83,10 @@ class ReaderViewModelTest {
             initialArticleId = articleId,
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.UNREAD),
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -138,8 +147,10 @@ class ReaderViewModelTest {
             initialArticleId = articleId,
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -183,8 +194,10 @@ class ReaderViewModelTest {
             initialArticleId = ids[1],
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.UNREAD),
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
             onArticleAutoMarkedRead = { autoMarkedIds += it },
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
@@ -267,8 +280,10 @@ class ReaderViewModelTest {
             initialArticleId = ids[0],
             queueSource = ReaderQueueSource.StarredArticles,
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -330,8 +345,10 @@ class ReaderViewModelTest {
             initialArticleId = ids[0],
             queueSource = ReaderQueueSource.StarredArticles,
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -373,8 +390,10 @@ class ReaderViewModelTest {
             initialArticleId = ids[0],
             queueSource = ReaderQueueSource.StarredArticles,
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -411,8 +430,10 @@ class ReaderViewModelTest {
             initialArticleId = articleId,
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -488,8 +509,10 @@ class ReaderViewModelTest {
             initialArticleId = articleId,
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
             feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
             articleBodyParser = container.articleBodyParser,
             articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -553,5 +576,211 @@ class ReaderViewModelTest {
         assertTrue(viewModel.uiState.value.pendingMessage is ReaderSnackbarMessage.ImageSaved)
 
         collector.cancel()
+    }
+
+    @Test
+    fun typographySheetAndThemeQuickToggle_reflectAndPersistToUserPreferencesRepository() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(
+            dispatcherProvider = TestDispatcherProvider(dispatcher),
+            feedLocalDataSource = localDataSource,
+        )
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://type.example.com/feed.xml", remoteTitle = "排版刊", createdAtEpochMillis = 1L),
+        )
+        val articleId = localDataSource.insertArticles(
+            listOf(sampleArticle(feedId = feedId, title = "排版测试文章")),
+        ).single()
+
+        val viewModel = ReaderViewModel(
+            initialArticleId = articleId,
+            queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
+            feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
+            articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
+        )
+        val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.isTypographySheetOpen)
+        assertEquals(16, viewModel.uiState.value.readerFontSizeSp)
+        assertEquals(1.7f, viewModel.uiState.value.readerLineHeight, 0.001f)
+        assertEquals(ReaderFontFamily.SANS, viewModel.uiState.value.readerFontFamily)
+        assertEquals(ReaderThemeOption.SYSTEM, viewModel.uiState.value.activeThemeOption)
+
+        viewModel.openTypographySheet()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isTypographySheetOpen)
+
+        viewModel.setReaderFontSizeSp(18)
+        viewModel.setReaderLineHeight(1.9f)
+        viewModel.setReaderFontFamily(ReaderFontFamily.SERIF)
+        viewModel.selectReaderThemeOption(ReaderThemeOption.AMOLED_BLACK)
+        runCurrent()
+
+        assertEquals(18, viewModel.uiState.value.readerFontSizeSp)
+        assertEquals(1.9f, viewModel.uiState.value.readerLineHeight, 0.001f)
+        assertEquals(ReaderFontFamily.SERIF, viewModel.uiState.value.readerFontFamily)
+        assertEquals(ReaderThemeOption.AMOLED_BLACK, viewModel.uiState.value.activeThemeOption)
+
+        // Switching to LIGHT preserves useAmoledBlack = true in DataStore
+        viewModel.selectReaderThemeOption(ReaderThemeOption.LIGHT)
+        runCurrent()
+        assertEquals(ReaderThemeOption.LIGHT, viewModel.uiState.value.activeThemeOption)
+        val persisted = container.userPreferencesRepository.preferences.first()
+        assertEquals(ThemeMode.LIGHT, persisted.themeMode)
+        assertTrue(persisted.useAmoledBlack)
+
+        viewModel.dismissTypographySheet()
+        runCurrent()
+        assertFalse(viewModel.uiState.value.isTypographySheetOpen)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun readingProgress_debounces500msRestoresOnReentryClearsOnBoundaryAndSyncAndPreservesOnUnread() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val clock = FakeClock(Instant.ofEpochMilli(100_000L))
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val container = TestAppContainer(
+            clock = clock,
+            dispatcherProvider = TestDispatcherProvider(dispatcher),
+            feedLocalDataSource = localDataSource,
+        )
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://progress.example.com/feed.xml", remoteTitle = "长文刊", createdAtEpochMillis = 1L),
+        )
+        val ids = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(
+                    feedId = feedId,
+                    title = "长文章一",
+                    fetchedAt = 2_000L,
+                    effectiveDate = 2_000L,
+                    bodyHtml = "<p>段落一</p><p>段落二</p><p>段落三</p>",
+                ),
+                sampleArticle(
+                    feedId = feedId,
+                    title = "长文章二",
+                    fetchedAt = 1_000L,
+                    effectiveDate = 1_000L,
+                    bodyHtml = "<p>第二篇</p>",
+                ),
+            ),
+        )
+
+        val viewModel = ReaderViewModel(
+            initialArticleId = ids[0],
+            queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
+            feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
+            articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
+        )
+        val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
+        runCurrent()
+
+        // Rapid scroll updates debounce at 500ms: not persisted at 499ms, persisted at 500ms
+        viewModel.onReadingPositionChanged(blockIndex = 1, blockOffsetFraction = 0.2f)
+        advanceTimeBy(300L)
+        runCurrent()
+        assertEquals(0, localDataSource.snapshotArticles().single { it.id == ids[0] }.readingProgressBlockIndex)
+
+        viewModel.onReadingPositionChanged(blockIndex = 2, blockOffsetFraction = 0.65f)
+        advanceTimeBy(499L)
+        runCurrent()
+        assertEquals(0, localDataSource.snapshotArticles().single { it.id == ids[0] }.readingProgressBlockIndex)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        val persistedAfterDebounce = localDataSource.snapshotArticles().single { it.id == ids[0] }
+        assertEquals(2, persistedAfterDebounce.readingProgressBlockIndex)
+        assertEquals(0.65f, persistedAfterDebounce.readingProgressBlockOffset, 0.001f)
+
+        // Manually toggling back to Unread preserves Reading Progress and clears readAt
+        viewModel.toggleReadStatus()
+        runCurrent()
+        val unreadArticle = localDataSource.snapshotArticles().single { it.id == ids[0] }
+        assertFalse(unreadArticle.isRead)
+        assertNull(unreadArticle.readAtEpochMillis)
+        assertEquals(2, unreadArticle.readingProgressBlockIndex)
+        assertEquals(0.65f, unreadArticle.readingProgressBlockOffset, 0.001f)
+        assertEquals(
+            ReadingProgress(blockIndex = 2, blockOffsetFraction = 0.65f),
+            viewModel.uiState.value.article?.readingProgress,
+        )
+
+        // Re-entering reader observes preserved Reading Progress silently
+        collector.cancel()
+        val reopenedViewModel = ReaderViewModel(
+            initialArticleId = ids[0],
+            queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
+            feedRepository = container.feedRepository,
+            userPreferencesRepository = container.userPreferencesRepository,
+            articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
+            dispatcherProvider = container.dispatcherProvider,
+        )
+        val reopenedCollector = backgroundScope.launch(dispatcher) { reopenedViewModel.uiState.collect {} }
+        runCurrent()
+        assertEquals(
+            ReadingProgress(blockIndex = 2, blockOffsetFraction = 0.65f),
+            reopenedViewModel.uiState.value.article?.readingProgress,
+        )
+
+        // Reaching top or end boundary clears Reading Progress immediately (and cancels pending save)
+        reopenedViewModel.onReadingPositionChanged(blockIndex = 4, blockOffsetFraction = 0.5f)
+        advanceTimeBy(200L)
+        reopenedViewModel.onReachedReadingBoundary()
+        advanceTimeBy(600L)
+        runCurrent()
+        val clearedArticle = localDataSource.snapshotArticles().single { it.id == ids[0] }
+        assertEquals(0, clearedArticle.readingProgressBlockIndex)
+        assertEquals(0f, clearedArticle.readingProgressBlockOffset, 0.001f)
+
+        // Pending debounced progress is cancelled when Sync updates article Body and resets progress
+        reopenedViewModel.onReadingPositionChanged(blockIndex = 3, blockOffsetFraction = 0.4f)
+        advanceTimeBy(250L)
+        localDataSource.updateArticleSyncedContent(
+            ArticleSyncedContentUpdate(
+                articleId = ids[0],
+                remoteId = clearedArticle.remoteId,
+                canonicalLink = clearedArticle.canonicalLink,
+                contentFingerprint = "fp-updated-body",
+                title = clearedArticle.title,
+                author = clearedArticle.author,
+                summary = "新摘要",
+                bodyHtml = "<p>Sync 更新后的全新正文</p>",
+                bodyPlainText = "Sync 更新后的全新正文",
+                coverImageUrl = null,
+                publishedAtEpochMillis = clearedArticle.publishedAtEpochMillis,
+                effectiveDateEpochMillis = clearedArticle.effectiveDateEpochMillis,
+                resetReadingProgress = true,
+            ),
+        )
+        advanceTimeBy(600L)
+        runCurrent()
+        val syncedArticle = localDataSource.snapshotArticles().single { it.id == ids[0] }
+        assertEquals(0, syncedArticle.readingProgressBlockIndex)
+        assertEquals(0f, syncedArticle.readingProgressBlockOffset, 0.001f)
+
+        // Switching to Next article flushes any pending debounced progress on the departing article
+        reopenedViewModel.onReadingPositionChanged(blockIndex = 1, blockOffsetFraction = 0.8f)
+        advanceTimeBy(100L)
+        reopenedViewModel.navigateToNext()
+        runCurrent()
+        val flushedDeparting = localDataSource.snapshotArticles().single { it.id == ids[0] }
+        assertEquals(1, flushedDeparting.readingProgressBlockIndex)
+        assertEquals(0.8f, flushedDeparting.readingProgressBlockOffset, 0.001f)
+        assertEquals(ids[1], reopenedViewModel.uiState.value.article?.id)
+
+        reopenedCollector.cancel()
     }
 }

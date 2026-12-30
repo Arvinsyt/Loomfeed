@@ -29,6 +29,7 @@ import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.ReadingProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
@@ -197,6 +198,18 @@ class RoomFeedLocalDataSource(
         isStarred = isStarred,
         starredAt = starredAtEpochMillis,
     ) > 0
+
+    override suspend fun updateArticleReadingProgress(
+        articleId: Long,
+        progress: ReadingProgress,
+    ): Boolean {
+        val normalized = progress.normalized()
+        return articleDao.updateReadingProgress(
+            articleId = articleId,
+            blockIndex = normalized.blockIndex,
+            blockOffsetFraction = normalized.blockOffsetFraction,
+        ) > 0
+    }
 
     override suspend fun markAllAsRead(
         scope: MarkAllAsReadScope,

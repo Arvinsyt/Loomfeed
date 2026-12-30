@@ -6,14 +6,17 @@ import androidx.datastore.preferences.core.Preferences
 import coil3.SingletonImageLoader
 import com.arvinsyt.loomfeed.BuildConfig
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
+import com.arvinsyt.loomfeed.core.data.DefaultUserPreferencesRepository
 import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.RoomFeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
+import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
 import com.arvinsyt.loomfeed.core.datastore.LoomfeedPreferencesDataStoreFactory
+import com.arvinsyt.loomfeed.core.datastore.UserPreferencesDataSource
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
@@ -43,6 +46,7 @@ interface AppContainer {
     val httpClient: OkHttpClient
     val coilHttpClient: OkHttpClient
     val preferencesDataStore: DataStore<Preferences>
+    val userPreferencesRepository: UserPreferencesRepository
     val articleBodyParser: ArticleBodyParser
     val articleImageExporter: ArticleImageExporter
     val feedRepository: FeedRepository
@@ -74,6 +78,13 @@ class DefaultAppContainer(
 
     override val preferencesDataStore: DataStore<Preferences> by lazy {
         LoomfeedPreferencesDataStoreFactory.create(appContext, dispatcherProvider)
+    }
+
+    override val userPreferencesRepository: UserPreferencesRepository by lazy {
+        DefaultUserPreferencesRepository(
+            dataSource = UserPreferencesDataSource(preferencesDataStore),
+            clock = clock,
+        )
     }
 
     val database: LoomfeedDatabase by lazy {

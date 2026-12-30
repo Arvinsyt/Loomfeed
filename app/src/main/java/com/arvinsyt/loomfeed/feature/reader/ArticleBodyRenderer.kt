@@ -98,6 +98,7 @@ internal fun ArticleBodyBlockView(
     when (block) {
         is ArticleBodyBlock.Heading -> HeadingBlockView(
             block = block,
+            fontFamily = bodyTextStyle.fontFamily,
             onOpenLink = onOpenLink,
             onOpenFootnote = onOpenFootnote,
             modifier = modifier,
@@ -171,18 +172,20 @@ internal fun ArticleBodyBlockView(
 @Composable
 private fun HeadingBlockView(
     block: ArticleBodyBlock.Heading,
+    fontFamily: FontFamily?,
     onOpenLink: (String) -> Unit,
     onOpenFootnote: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val style = when (block.level) {
+    val baseStyle = when (block.level) {
         1 -> typography.headlineSmall
         2 -> typography.titleLarge
         3 -> typography.titleMediumEmphasized
         else -> typography.titleMedium
     }
+    val style = if (fontFamily != null) baseStyle.copy(fontFamily = fontFamily) else baseStyle
     val annotated = rememberRichTextAnnotatedString(
         richText = block.text,
         onOpenLink = onOpenLink,

@@ -1,7 +1,18 @@
 package com.arvinsyt.loomfeed.feature.reader
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,9 +37,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -38,40 +53,77 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.feed.RichText
 import com.arvinsyt.loomfeed.core.feed.UrlNormalizer
 import com.arvinsyt.loomfeed.core.model.GalleryImage
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
 import com.arvinsyt.loomfeed.core.ui.ArticleImageContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.DetachedUnstarConfirmDialog
 import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
 import com.arvinsyt.loomfeed.core.ui.FullscreenImageViewerDialog
+import com.arvinsyt.loomfeed.core.ui.ReaderTypographyBottomSheet
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
+import com.arvinsyt.loomfeed.core.ui.isSystemReduceMotionEnabled
+import com.arvinsyt.loomfeed.core.ui.isTalkBackTouchExplorationEnabled
+import kotlin.math.roundToInt
 
 @Immutable
 data class ReaderScreenCallbacks(
     val onNavigateBack: () -> Unit = {},
+    val onToggleReadStatus: () -> Unit = {},
     val onToggleStarred: () -> Unit = {},
+    val onOpenTypographySheet: () -> Unit = {},
+    val onDismissTypographySheet: () -> Unit = {},
+    val onSelectFontSizeSp: (Int) -> Unit = {},
+    val onSelectLineHeight: (Float) -> Unit = {},
+    val onSelectFontFamily: (ReaderFontFamily) -> Unit = {},
+    val onSelectThemeOption: (ReaderThemeOption) -> Unit = {},
+    val onReadingPositionChanged: (Int, Float) -> Unit = { _, _ -> },
+    val onReachedReadingBoundary: () -> Unit = {},
+    val onFlushReadingProgress: () -> Unit = {},
     val onShareArticle: (ReaderArticle) -> Unit = {},
     val onOpenLink: (String) -> Unit = {},
     val onOpenFootnote: (String) -> Unit = {},
@@ -94,6 +146,16 @@ data class ReaderScreenCallbacks(
     val onViewerMessageShown: (Long) -> Unit = {},
 )
 
+private data class ScrollProgressSnapshot(
+    val isScrolling: Boolean,
+    val firstVisibleItemIndex: Int,
+    val firstVisibleItemScrollOffset: Int,
+    val firstVisibleItemSize: Int,
+    val lastVisibleItemIndex: Int,
+    val totalItemsCount: Int,
+    val canScrollForward: Boolean,
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReaderScreen(
@@ -102,13 +164,18 @@ fun ReaderScreen(
     callbacks: ReaderScreenCallbacks,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val reduceMotion = remember(context) { isSystemReduceMotionEnabled(context) }
+    val talkBackEnabled = remember(context) { isTalkBackTouchExplorationEnabled(context) }
     val colorScheme = MaterialTheme.colorScheme
     val motionScheme = MaterialTheme.motionScheme
     val snackbarHostState = remember { SnackbarHostState() }
+    val currentCallbacks by rememberUpdatedState(callbacks)
 
     LaunchedEffect(uiState.shouldNavigateBack) {
         if (uiState.shouldNavigateBack) {
-            callbacks.onNavigateBack()
+            currentCallbacks.onNavigateBack()
         }
     }
 
@@ -122,7 +189,7 @@ fun ReaderScreen(
                 message = messageText,
                 duration = SnackbarDuration.Short,
             )
-            callbacks.onMessageShown(message.id)
+            currentCallbacks.onMessageShown(message.id)
         }
     }
 
@@ -133,19 +200,241 @@ fun ReaderScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > TOP_BAR_ELEVATE_OFFSET_PX
         }
     }
+    val isAtTop by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset <= TOP_BAR_ELEVATE_OFFSET_PX
+        }
+    }
+    val isAtEnd by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            if (total <= 1) {
+                true
+            } else {
+                val lastVisible = info.visibleItemsInfo.lastOrNull()
+                lastVisible != null && lastVisible.index >= total - 1 && !listState.canScrollForward
+            }
+        }
+    }
+
+    val hideThresholdPx = with(density) { TOOLBAR_HIDE_SCROLL_THRESHOLD.toPx() }
+    val revealThresholdPx = with(density) { TOOLBAR_REVEAL_SCROLL_THRESHOLD.toPx() }
+    val toolbarTracker = remember(activeArticle?.id, hideThresholdPx, revealThresholdPx) {
+        ReaderToolbarScrollTracker(
+            hideThresholdPx = hideThresholdPx,
+            revealThresholdPx = revealThresholdPx,
+        )
+    }
+    var toolbarVisible by remember(activeArticle?.id) { mutableStateOf(true) }
+
+    LaunchedEffect(activeArticle?.id, isAtTop, isAtEnd, talkBackEnabled) {
+        toolbarVisible = toolbarTracker.onBoundaryChanged(
+            atTop = isAtTop,
+            atEnd = isAtEnd,
+            talkBackEnabled = talkBackEnabled,
+        )
+    }
+
+    val currentIsAtTop by rememberUpdatedState(isAtTop)
+    val currentIsAtEnd by rememberUpdatedState(isAtEnd)
+    val currentTalkBackEnabled by rememberUpdatedState(talkBackEnabled)
+    val toolbarNestedScrollConnection = remember(toolbarTracker) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (consumed.y != 0f) {
+                    toolbarVisible = toolbarTracker.onVerticalScrollDelta(
+                        contentDeltaDownPx = -consumed.y,
+                        atTop = currentIsAtTop,
+                        atEnd = currentIsAtEnd,
+                        talkBackEnabled = currentTalkBackEnabled,
+                    )
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    // Reading Progress silent restore & live typography anchor preservation
+    var restoredBodyKey by remember(activeArticle?.id) { mutableStateOf<String?>(null) }
+    var hasUserScrolled by remember(activeArticle?.id, activeArticle?.bodyHtml) { mutableStateOf(false) }
+    var isRestoringOrAdjusting by remember(activeArticle?.id) { mutableStateOf(false) }
+
+    LaunchedEffect(activeArticle?.id, activeArticle?.bodyHtml, uiState.parsedBody) {
+        val article = activeArticle ?: return@LaunchedEffect
+        val parsed = uiState.parsedBody ?: return@LaunchedEffect
+        val bodyKey = article.bodyHtml
+        if (restoredBodyKey == bodyKey) return@LaunchedEffect
+
+        val blocks = parsed.blocks
+        val saved = article.readingProgress
+        if (saved.hasSavedPosition && blocks.isNotEmpty()) {
+            isRestoringOrAdjusting = true
+            try {
+                val targetLazyIndex = (1 + saved.blockIndex).coerceIn(1, blocks.size)
+                listState.scrollToItem(targetLazyIndex, 0)
+                if (saved.blockOffsetFraction > 0f) {
+                    withFrameNanos { }
+                    val measuredHeight = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == targetLazyIndex }
+                        ?.size ?: 0
+                    if (measuredHeight > 0) {
+                        val pixelOffset = (measuredHeight * saved.blockOffsetFraction)
+                            .roundToInt()
+                            .coerceIn(0, measuredHeight)
+                        listState.scrollToItem(targetLazyIndex, pixelOffset)
+                    }
+                }
+            } finally {
+                isRestoringOrAdjusting = false
+            }
+        }
+        restoredBodyKey = bodyKey
+    }
+
+    var latestAnchorIndex by remember(activeArticle?.id) { mutableIntStateOf(0) }
+    var latestAnchorFraction by remember(activeArticle?.id) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(listState, activeArticle?.id) {
+        snapshotFlow {
+            val index = listState.firstVisibleItemIndex
+            val offset = listState.firstVisibleItemScrollOffset
+            val size = listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == index }
+                ?.size ?: 0
+            Triple(index, offset, size)
+        }.collect { (index, offset, size) ->
+            if (!isRestoringOrAdjusting) {
+                latestAnchorIndex = index
+                latestAnchorFraction = if (size > 0) {
+                    (offset.toFloat() / size.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            }
+        }
+    }
+
+    val currentTypographyKey = Triple(
+        uiState.readerFontSizeSp,
+        uiState.readerLineHeight,
+        uiState.readerFontFamily,
+    )
+    var lastTypographyKey by remember(activeArticle?.id) { mutableStateOf(currentTypographyKey) }
+
+    LaunchedEffect(currentTypographyKey, activeArticle?.id) {
+        if (currentTypographyKey == lastTypographyKey) return@LaunchedEffect
+        lastTypographyKey = currentTypographyKey
+        val anchorIndex = latestAnchorIndex
+        val anchorFraction = latestAnchorFraction
+        if (anchorIndex > 0 || anchorFraction > 0f) {
+            isRestoringOrAdjusting = true
+            try {
+                withFrameNanos { }
+                val newSize = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == anchorIndex }
+                    ?.size ?: 0
+                val targetOffset = if (newSize > 0) {
+                    (newSize * anchorFraction).roundToInt().coerceIn(0, newSize)
+                } else {
+                    listState.firstVisibleItemScrollOffset
+                }
+                listState.scrollToItem(anchorIndex, targetOffset)
+            } finally {
+                isRestoringOrAdjusting = false
+            }
+        }
+    }
+
+    LaunchedEffect(listState, activeArticle?.id, activeArticle?.bodyHtml, uiState.parsedBody) {
+        val article = activeArticle ?: return@LaunchedEffect
+        val blocks = uiState.parsedBody?.blocks.orEmpty()
+        if (blocks.isEmpty()) return@LaunchedEffect
+
+        snapshotFlow {
+            val isScrolling = listState.isScrollInProgress
+            val firstIndex = listState.firstVisibleItemIndex
+            val firstOffset = listState.firstVisibleItemScrollOffset
+            val layoutInfo = listState.layoutInfo
+            val firstSize = layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == firstIndex }
+                ?.size ?: 0
+            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val totalItems = layoutInfo.totalItemsCount
+            val canScrollForward = listState.canScrollForward
+            ScrollProgressSnapshot(
+                isScrolling = isScrolling,
+                firstVisibleItemIndex = firstIndex,
+                firstVisibleItemScrollOffset = firstOffset,
+                firstVisibleItemSize = firstSize,
+                lastVisibleItemIndex = lastVisibleIndex,
+                totalItemsCount = totalItems,
+                canScrollForward = canScrollForward,
+            )
+        }.collect { snap ->
+            if (restoredBodyKey != article.bodyHtml || isRestoringOrAdjusting) {
+                return@collect
+            }
+            if (snap.isScrolling) {
+                hasUserScrolled = true
+            }
+            if (!hasUserScrolled) return@collect
+
+            val reachedTop = snap.firstVisibleItemIndex == 0 &&
+                snap.firstVisibleItemScrollOffset <= TOP_BAR_ELEVATE_OFFSET_PX
+            val reachedEnd = snap.totalItemsCount > 1 &&
+                snap.lastVisibleItemIndex >= snap.totalItemsCount - 1 &&
+                !snap.canScrollForward
+            val pastEndBlock = snap.firstVisibleItemIndex > blocks.size
+
+            when {
+                reachedTop || reachedEnd || pastEndBlock -> {
+                    currentCallbacks.onReachedReadingBoundary()
+                }
+
+                snap.firstVisibleItemIndex >= 1 -> {
+                    val blockIndex = (snap.firstVisibleItemIndex - 1).coerceIn(0, blocks.lastIndex)
+                    val fraction = if (snap.firstVisibleItemSize > 0) {
+                        (snap.firstVisibleItemScrollOffset.toFloat() / snap.firstVisibleItemSize.toFloat())
+                            .coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    currentCallbacks.onReadingPositionChanged(blockIndex, fraction)
+                }
+            }
+        }
+    }
+
+    DisposableEffect(activeArticle?.id) {
+        onDispose {
+            currentCallbacks.onFlushReadingProgress()
+        }
+    }
+
+    val animatedSurfaceColor by animateColorAsState(
+        targetValue = colorScheme.surface,
+        animationSpec = if (reduceMotion) snap() else motionScheme.slowEffectsSpec(),
+        label = "readerThemeSurface",
+    )
     val topBarContainerColor by animateColorAsState(
         targetValue = if (isScrolledAway) {
             colorScheme.surfaceContainer
         } else {
             Color.Transparent
         },
-        animationSpec = motionScheme.fastEffectsSpec(),
+        animationSpec = if (reduceMotion) snap() else motionScheme.fastEffectsSpec(),
         label = "readerTopBarColor",
     )
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = colorScheme.surface,
+        containerColor = animatedSurfaceColor,
         topBar = {
             TopAppBar(
                 title = {
@@ -159,7 +448,12 @@ fun ReaderScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = callbacks.onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            callbacks.onFlushReadingProgress()
+                            callbacks.onNavigateBack()
+                        },
+                    ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.cd_navigate_back),
@@ -168,25 +462,6 @@ fun ReaderScreen(
                 },
                 actions = {
                     if (activeArticle != null) {
-                        IconButton(onClick = callbacks.onToggleStarred) {
-                            Icon(
-                                painter = painterResource(
-                                    id = if (activeArticle.isStarred) {
-                                        R.drawable.ic_nav_starred_filled
-                                    } else {
-                                        R.drawable.ic_nav_starred_outlined
-                                    },
-                                ),
-                                contentDescription = stringResource(
-                                    if (activeArticle.isStarred) R.string.action_unstar else R.string.action_star,
-                                ),
-                                tint = if (activeArticle.isStarred) {
-                                    colorScheme.tertiary
-                                } else {
-                                    colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
                         IconButton(onClick = { callbacks.onShareArticle(activeArticle) }) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_share),
@@ -201,7 +476,6 @@ fun ReaderScreen(
                 ),
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { innerPadding ->
         if (activeArticle == null) {
             Box(
@@ -212,80 +486,171 @@ fun ReaderScreen(
             return@Scaffold
         }
 
-        val bodyTextStyle = MaterialTheme.typography.bodyLarge
+        val resolvedFontFamily = when (uiState.readerFontFamily) {
+            ReaderFontFamily.SANS -> FontFamily.SansSerif
+            ReaderFontFamily.SERIF -> FontFamily.Serif
+        }
+        val bodyTextStyle = MaterialTheme.typography.bodyLarge.copy(
+            fontFamily = resolvedFontFamily,
+            fontSize = uiState.readerFontSizeSp.sp,
+            lineHeight = (uiState.readerFontSizeSp * uiState.readerLineHeight).sp,
+            letterSpacing = 0.sp,
+        )
         val blocks = uiState.parsedBody?.blocks.orEmpty()
         val hasRenderableBlocks = blocks.isNotEmpty()
         val fallbackSummary = activeArticle.summary.trim()
 
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(top = innerPadding.calculateTopPadding())
+                .nestedScroll(toolbarNestedScrollConnection),
         ) {
-            item(key = "header_${activeArticle.id}") {
-                PaperJournalHeader(
-                    article = activeArticle,
-                    nowEpochMillis = nowEpochMillis,
-                    modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
-                )
-            }
-
-            if (hasRenderableBlocks) {
-                itemsIndexed(
-                    items = blocks,
-                    key = { index, _ -> "block_${activeArticle.id}_$index" },
-                ) { _, block ->
-                    ArticleBodyBlockView(
-                        block = block,
-                        bodyTextStyle = bodyTextStyle,
-                        onOpenLink = callbacks.onOpenLink,
-                        onOpenFootnote = callbacks.onOpenFootnote,
-                        onCodeCopied = callbacks.onCodeCopied,
-                        onOpenComplexTable = callbacks.onOpenComplexTable,
-                        onOpenImage = callbacks.onOpenImage,
-                        onLongPressImage = { imageBlock -> callbacks.onLongPressImage(imageBlock.toGalleryImage()) },
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(toolbarTracker) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Final,
+                            )
+                            val downTime = down.uptimeMillis
+                            val up = waitForUpOrCancellation(pass = PointerEventPass.Final)
+                            if (up != null &&
+                                !up.isConsumed &&
+                                (up.uptimeMillis - downTime) < longPressTimeoutMs &&
+                                (up.position - down.position).getDistance() < touchSlop
+                            ) {
+                                toolbarVisible = toolbarTracker.onTapBlankArea()
+                            }
+                        }
+                    },
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 104.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "header_${activeArticle.id}") {
+                    PaperJournalHeader(
+                        article = activeArticle,
+                        nowEpochMillis = nowEpochMillis,
+                        titleFontFamily = resolvedFontFamily,
                         modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
                     )
                 }
-            } else if (!uiState.isParsingBody) {
-                if (fallbackSummary.isNotEmpty()) {
-                    item(key = "summary_fallback_${activeArticle.id}") {
+
+                if (hasRenderableBlocks) {
+                    itemsIndexed(
+                        items = blocks,
+                        key = { index, _ -> "block_${activeArticle.id}_$index" },
+                    ) { _, block ->
                         ArticleBodyBlockView(
-                            block = ArticleBodyBlock.ParagraphGroup(listOf(RichText(fallbackSummary))),
+                            block = block,
                             bodyTextStyle = bodyTextStyle,
                             onOpenLink = callbacks.onOpenLink,
                             onOpenFootnote = callbacks.onOpenFootnote,
                             onCodeCopied = callbacks.onCodeCopied,
-                            onOpenComplexTable = {},
-                            onOpenImage = {},
-                            onLongPressImage = {},
+                            onOpenComplexTable = callbacks.onOpenComplexTable,
+                            onOpenImage = callbacks.onOpenImage,
+                            onLongPressImage = { imageBlock -> callbacks.onLongPressImage(imageBlock.toGalleryImage()) },
                             modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
                         )
                     }
-                } else {
-                    item(key = "empty_body_${activeArticle.id}") {
-                        EmptyBodyNoticeCard(
-                            modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
-                        )
+                } else if (!uiState.isParsingBody) {
+                    if (fallbackSummary.isNotEmpty()) {
+                        item(key = "summary_fallback_${activeArticle.id}") {
+                            ArticleBodyBlockView(
+                                block = ArticleBodyBlock.ParagraphGroup(listOf(RichText(fallbackSummary))),
+                                bodyTextStyle = bodyTextStyle,
+                                onOpenLink = callbacks.onOpenLink,
+                                onOpenFootnote = callbacks.onOpenFootnote,
+                                onCodeCopied = callbacks.onCodeCopied,
+                                onOpenComplexTable = {},
+                                onOpenImage = {},
+                                onLongPressImage = {},
+                                modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
+                            )
+                        }
+                    } else {
+                        item(key = "empty_body_${activeArticle.id}") {
+                            EmptyBodyNoticeCard(
+                                modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
+                            )
+                        }
                     }
+                }
+
+                item(key = "end_zone_${activeArticle.id}") {
+                    ArticleEndZone(
+                        canonicalLink = activeArticle.canonicalLink,
+                        previousArticle = uiState.previousArticle,
+                        nextArticle = uiState.nextArticle,
+                        onOpenLink = callbacks.onOpenLink,
+                        onNavigatePrevious = callbacks.onNavigatePrevious,
+                        onNavigateNext = callbacks.onNavigateNext,
+                        modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
+                    )
                 }
             }
 
-            item(key = "end_zone_${activeArticle.id}") {
-                ArticleEndZone(
-                    canonicalLink = activeArticle.canonicalLink,
-                    previousArticle = uiState.previousArticle,
-                    nextArticle = uiState.nextArticle,
-                    onOpenLink = callbacks.onOpenLink,
-                    onNavigatePrevious = callbacks.onNavigatePrevious,
-                    onNavigateNext = callbacks.onNavigateNext,
-                    modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (toolbarVisible) 88.dp else 16.dp),
+            )
+
+            AnimatedVisibility(
+                visible = toolbarVisible,
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    slideInVertically(animationSpec = motionScheme.defaultSpatialSpec()) { it * 2 } +
+                        fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
+                },
+                exit = if (reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    slideOutVertically(animationSpec = motionScheme.defaultSpatialSpec()) { it * 2 } +
+                        fadeOut(animationSpec = motionScheme.defaultEffectsSpec())
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            ) {
+                ReaderImmersiveFloatingToolbar(
+                    isRead = activeArticle.isRead,
+                    isStarred = activeArticle.isStarred,
+                    isTypographySheetOpen = uiState.isTypographySheetOpen,
+                    originalUrl = activeArticle.canonicalLink?.trim()?.takeIf { it.isNotEmpty() },
+                    onToggleReadStatus = callbacks.onToggleReadStatus,
+                    onToggleStarred = callbacks.onToggleStarred,
+                    onOpenTypographySheet = callbacks.onOpenTypographySheet,
+                    onOpenOriginal = { url -> callbacks.onOpenLink(url) },
                 )
             }
         }
+    }
+
+    if (uiState.isTypographySheetOpen && activeArticle != null) {
+        ReaderTypographyBottomSheet(
+            fontSizeSp = uiState.readerFontSizeSp,
+            lineHeight = uiState.readerLineHeight,
+            fontFamily = uiState.readerFontFamily,
+            activeThemeOption = uiState.activeThemeOption,
+            onSelectFontSizeSp = callbacks.onSelectFontSizeSp,
+            onSelectLineHeight = callbacks.onSelectLineHeight,
+            onSelectFontFamily = callbacks.onSelectFontFamily,
+            onSelectThemeOption = callbacks.onSelectThemeOption,
+            onDismissRequest = callbacks.onDismissTypographySheet,
+        )
     }
 
     val activeFootnote = uiState.activeFootnote
@@ -354,9 +719,95 @@ fun ReaderScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun ReaderImmersiveFloatingToolbar(
+    isRead: Boolean,
+    isStarred: Boolean,
+    isTypographySheetOpen: Boolean,
+    originalUrl: String?,
+    onToggleReadStatus: () -> Unit,
+    onToggleStarred: () -> Unit,
+    onOpenTypographySheet: () -> Unit,
+    onOpenOriginal: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val typographyLabel = stringResource(R.string.reader_action_typography)
+
+    HorizontalFloatingToolbar(
+        expanded = true,
+        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+        modifier = modifier,
+    ) {
+        IconButton(onClick = onToggleReadStatus) {
+            Icon(
+                painter = painterResource(
+                    id = if (isRead) R.drawable.ic_mark_unread else R.drawable.ic_check,
+                ),
+                contentDescription = stringResource(
+                    if (isRead) R.string.action_mark_unread else R.string.action_mark_read,
+                ),
+                tint = if (isRead) colorScheme.onSurfaceVariant else colorScheme.primary,
+            )
+        }
+
+        IconButton(onClick = onToggleStarred) {
+            Icon(
+                painter = painterResource(
+                    id = if (isStarred) {
+                        R.drawable.ic_nav_starred_filled
+                    } else {
+                        R.drawable.ic_nav_starred_outlined
+                    },
+                ),
+                contentDescription = stringResource(
+                    if (isStarred) R.string.action_unstar else R.string.action_star,
+                ),
+                tint = if (isStarred) colorScheme.tertiary else colorScheme.onSurfaceVariant,
+            )
+        }
+
+        IconButton(
+            onClick = onOpenTypographySheet,
+            colors = if (isTypographySheetOpen) {
+                IconButtonDefaults.iconButtonColors(
+                    containerColor = colorScheme.secondaryContainer,
+                    contentColor = colorScheme.onSecondaryContainer,
+                )
+            } else {
+                IconButtonDefaults.iconButtonColors(
+                    contentColor = colorScheme.onSurfaceVariant,
+                )
+            },
+            modifier = Modifier.semantics {
+                contentDescription = typographyLabel
+            },
+        ) {
+            Text(
+                text = "Aa",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
+
+        IconButton(
+            onClick = { originalUrl?.let(onOpenOriginal) },
+            enabled = originalUrl != null,
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_open_in_browser),
+                contentDescription = stringResource(R.string.action_open_original),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun PaperJournalHeader(
     article: ReaderArticle,
     nowEpochMillis: Long,
+    titleFontFamily: FontFamily,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -408,7 +859,7 @@ private fun PaperJournalHeader(
 
         Text(
             text = article.title,
-            style = typography.headlineSmallEmphasized,
+            style = typography.headlineSmallEmphasized.copy(fontFamily = titleFontFamily),
             color = colorScheme.onSurface,
             modifier = Modifier
                 .fillMaxWidth()
@@ -654,6 +1105,8 @@ private fun formatReaderSnackbarMessage(message: ReaderSnackbarMessage): String 
 }
 
 private val READER_HORIZONTAL_MARGIN = 20.dp
+private val TOOLBAR_HIDE_SCROLL_THRESHOLD = 46.dp
+private val TOOLBAR_REVEAL_SCROLL_THRESHOLD = 24.dp
 private const val TOP_BAR_ELEVATE_OFFSET_PX = 16
 private val DetachedChipShape = RoundedCornerShape(6.dp)
 private val EndZoneButtonShape = RoundedCornerShape(16.dp)

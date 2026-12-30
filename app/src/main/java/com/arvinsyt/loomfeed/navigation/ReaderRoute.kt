@@ -31,20 +31,22 @@ internal fun ReaderRoute(
     onArticleAutoMarkedRead: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val linkOpener = rememberArticleLinkOpener(preferCustomTabs = true)
     val readerViewModel: ReaderViewModel = viewModel(
         factory = loomfeedViewModelFactory { container ->
             ReaderViewModel(
                 initialArticleId = initialArticleId,
                 queueSource = queueSource,
                 feedRepository = container.feedRepository,
+                userPreferencesRepository = container.userPreferencesRepository,
                 articleBodyParser = container.articleBodyParser,
                 articleImageExporter = container.articleImageExporter,
+                dispatcherProvider = container.dispatcherProvider,
                 onArticleAutoMarkedRead = onArticleAutoMarkedRead,
             )
         },
     )
     val uiState by readerViewModel.uiState.collectAsStateWithLifecycle()
+    val linkOpener = rememberArticleLinkOpener(preferCustomTabs = uiState.openLinksInCustomTabs)
 
     var pendingSaveImageUrl by remember { mutableStateOf<String?>(null) }
     val storagePermissionLauncher = rememberLauncherForActivityResult(
@@ -79,7 +81,17 @@ internal fun ReaderRoute(
     val callbacks = remember(readerViewModel, context, linkOpener, onNavigateBack, requestSaveImage) {
         ReaderScreenCallbacks(
             onNavigateBack = onNavigateBack,
+            onToggleReadStatus = readerViewModel::toggleReadStatus,
             onToggleStarred = readerViewModel::requestToggleStarred,
+            onOpenTypographySheet = readerViewModel::openTypographySheet,
+            onDismissTypographySheet = readerViewModel::dismissTypographySheet,
+            onSelectFontSizeSp = readerViewModel::setReaderFontSizeSp,
+            onSelectLineHeight = readerViewModel::setReaderLineHeight,
+            onSelectFontFamily = readerViewModel::setReaderFontFamily,
+            onSelectThemeOption = readerViewModel::selectReaderThemeOption,
+            onReadingPositionChanged = readerViewModel::onReadingPositionChanged,
+            onReachedReadingBoundary = readerViewModel::onReachedReadingBoundary,
+            onFlushReadingProgress = readerViewModel::flushPendingReadingProgress,
             onShareArticle = { article ->
                 shareArticle(context, article.title, article.canonicalLink)
             },

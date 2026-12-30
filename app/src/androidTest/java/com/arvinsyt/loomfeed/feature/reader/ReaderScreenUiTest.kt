@@ -7,10 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,7 +34,10 @@ import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.GalleryImage
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
+import com.arvinsyt.loomfeed.core.model.ThemeMode
 import com.arvinsyt.loomfeed.feature.feed.FeedUiState
 import com.arvinsyt.loomfeed.navigation.FeedAppCallbacks
 import com.arvinsyt.loomfeed.navigation.LoomfeedAppContent
@@ -413,6 +418,209 @@ class ReaderScreenUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(context.getString(R.string.action_save_image)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.action_share_image)).assertIsDisplayed()
+    }
+
+    @Test
+    fun readerScreen_floatingToolbarOpensTypographySheetAppliesLivePrefsWithoutJumpingAndRestoresProgress() {
+        val context = composeRule.activity
+        val nowMs = 1_767_000_000_000L
+        val bodyHtml = buildString {
+            for (index in 1..8) {
+                append("<h2>第 ")
+                append(index)
+                append(" 节标题</h2>")
+                append("<p>第 ")
+                append(index)
+                append(" 段正文内容：这是一段足够长的离线排版测试段落，用于验证静默恢复阅读进度以及在调节字号、行距、字体与主题时保持当前段落锚点不跳回顶部。</p>")
+            }
+        }
+        val parsed = ArticleBodyParser.parseSync(bodyHtml, baseUrl = "https://example.com/long")
+        // Block index 8 corresponds to "第 5 节标题" (each section has heading + paragraphGroup = 2 blocks)
+        val initialArticle = ReaderArticle(
+            article = Article(
+                id = 99L,
+                feedId = 10L,
+                canonicalLink = "https://example.com/long",
+                contentFingerprint = "fp-long",
+                title = "长文排版与阅读进度验证",
+                summary = "摘要",
+                bodyHtml = bodyHtml,
+                bodyPlainText = "长文排版",
+                fetchedAtEpochMillis = nowMs,
+                effectiveDateEpochMillis = nowMs,
+                isRead = true,
+                isStarred = false,
+                readingProgressBlockIndex = 8,
+                readingProgressBlockOffset = 0f,
+            ),
+            feedDisplayTitle = "书刊志",
+            feedFaviconUrl = null,
+            feedSiteUrl = "https://example.com",
+        )
+
+        val openedOriginalUrls = mutableListOf<String>()
+
+        composeRule.setContent {
+            var article by remember { mutableStateOf(initialArticle) }
+            var sheetOpen by remember { mutableStateOf(false) }
+            var fontSizeSp by remember { mutableStateOf(16) }
+            var lineHeight by remember { mutableStateOf(1.7f) }
+            var fontFamily by remember { mutableStateOf(ReaderFontFamily.SANS) }
+            var themeOption by remember { mutableStateOf(ReaderThemeOption.SYSTEM) }
+
+            val themeMode = when (themeOption) {
+                ReaderThemeOption.SYSTEM -> ThemeMode.SYSTEM
+                ReaderThemeOption.LIGHT -> ThemeMode.LIGHT
+                ReaderThemeOption.DARK,
+                ReaderThemeOption.AMOLED_BLACK,
+                -> ThemeMode.DARK
+            }
+            val useAmoled = themeOption == ReaderThemeOption.AMOLED_BLACK
+
+            LoomfeedTheme(
+                themeMode = themeMode,
+                useAmoledBlack = useAmoled,
+                useDynamicColor = false,
+            ) {
+                ReaderScreen(
+                    uiState = ReaderUiState(
+                        article = article,
+                        parsedBody = parsed,
+                        isTypographySheetOpen = sheetOpen,
+                        readerFontSizeSp = fontSizeSp,
+                        readerLineHeight = lineHeight,
+                        readerFontFamily = fontFamily,
+                        activeThemeOption = themeOption,
+                    ),
+                    nowEpochMillis = nowMs,
+                    callbacks = ReaderScreenCallbacks(
+                        onToggleReadStatus = {
+                            article = article.copy(article = article.article.copy(isRead = !article.isRead))
+                        },
+                        onToggleStarred = {
+                            article = article.copy(article = article.article.copy(isStarred = !article.isStarred))
+                        },
+                        onOpenTypographySheet = { sheetOpen = true },
+                        onDismissTypographySheet = { sheetOpen = false },
+                        onSelectFontSizeSp = { fontSizeSp = it },
+                        onSelectLineHeight = { lineHeight = it },
+                        onSelectFontFamily = { fontFamily = it },
+                        onSelectThemeOption = { themeOption = it },
+                        onOpenLink = { openedOriginalUrls += it },
+                    ),
+                )
+            }
+        }
+
+        // Silent Reading Progress restore lands directly on section 5 without jumping to top
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("第 5 节标题").assertIsDisplayed()
+
+        // 4-button HorizontalFloatingToolbar: Read toggle, Star toggle, Aa typography, Open original
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_mark_unread))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_mark_read))
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_star))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_unstar))
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_open_original))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("https://example.com/long"), openedOriginalUrls)
+
+        // Open Aa compact typography & 4-way theme sheet
+        composeRule.onNodeWithContentDescription(context.getString(R.string.reader_action_typography))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.reader_typography_sheet_title)).assertIsDisplayed()
+        composeRule.onNode(hasText("20") and isToggleable()).performClick()
+        composeRule.onNode(hasText(context.getString(R.string.reader_typography_line_height_relaxed)) and isToggleable())
+            .performClick()
+        composeRule.onNode(hasText(context.getString(R.string.reader_typography_font_serif)) and isToggleable())
+            .performClick()
+        composeRule.onNode(hasText(context.getString(R.string.theme_option_amoled)) and isToggleable())
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNode(hasText("20") and isToggleable()).assertIsOn()
+        composeRule.onNode(hasText(context.getString(R.string.theme_option_amoled)) and isToggleable()).assertIsOn()
+
+        // Close sheet and verify anchor stayed on section 5 (did not jump back to top)
+        composeRule.onNodeWithText(context.getString(R.string.reader_action_close)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("第 5 节标题").assertIsDisplayed()
+    }
+
+    @Test
+    fun readerScreen_floatingToolbarUnstarOnDetachedArticleTriggersConfirmDialog() {
+        val context = composeRule.activity
+        val nowMs = 1_767_000_000_000L
+        val detachedArticle = ReaderArticle(
+            article = Article(
+                id = 101L,
+                feedId = null,
+                originFeedTitle = "已退订月刊",
+                originCanonicalUrl = "https://retired.example.com/feed.xml",
+                canonicalLink = "https://retired.example.com/101",
+                contentFingerprint = "fp-detached",
+                title = "脱钩收藏测试文章",
+                summary = "摘要",
+                bodyHtml = "<p>脱钩正文</p>",
+                bodyPlainText = "脱钩正文",
+                fetchedAtEpochMillis = nowMs,
+                effectiveDateEpochMillis = nowMs,
+                isRead = true,
+                isStarred = true,
+                starredAtEpochMillis = nowMs,
+            ),
+            feedDisplayTitle = "已退订月刊",
+            feedFaviconUrl = null,
+            feedSiteUrl = "https://retired.example.com",
+        )
+        var confirmedRemoval = false
+
+        composeRule.setContent {
+            LoomfeedTheme(useDynamicColor = false) {
+                var showDialog by remember { mutableStateOf(false) }
+                ReaderScreen(
+                    uiState = ReaderUiState(
+                        article = detachedArticle,
+                        parsedBody = ArticleBodyParser.parseSync("<p>脱钩正文</p>"),
+                        showDetachedUnstarDialog = showDialog,
+                    ),
+                    nowEpochMillis = nowMs,
+                    callbacks = ReaderScreenCallbacks(
+                        onToggleStarred = { showDialog = true },
+                        onConfirmUnstarDetached = {
+                            confirmedRemoval = true
+                            showDialog = false
+                        },
+                        onDismissUnstarDetached = { showDialog = false },
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_unstar))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.dialog_unstar_detached_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.action_confirm_remove_detached)).performClick()
+        composeRule.waitForIdle()
+        assertTrue(confirmedRemoval)
     }
 
     private fun seedCoilMemoryCacheImage(

@@ -17,6 +17,7 @@ import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.ReadingProgress
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
@@ -735,6 +736,8 @@ class FeedViewModelTest {
         override suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean = true
 
         override suspend fun setArticleStarredStatus(articleId: Long, isStarred: Boolean): Boolean = true
+
+        override suspend fun updateArticleReadingProgress(articleId: Long, progress: ReadingProgress): Boolean = true
 
         override suspend fun deleteDetachedArticle(articleId: Long): Boolean = true
 

@@ -113,6 +113,7 @@ internal fun buildFeedAppCallbacks(
     viewModel: FeedViewModel,
     context: Context,
     customTabToolbarColor: Int,
+    preferCustomTabs: Boolean = true,
 ): FeedAppCallbacks = FeedAppCallbacks(
     onSelectFilter = viewModel::selectFilter,
     onManualSync = viewModel::onManualSync,
@@ -139,7 +140,12 @@ internal fun buildFeedAppCallbacks(
     onOpenOriginalArticle = { article ->
         viewModel.dismissArticleContextMenu()
         article.canonicalLink?.let { url ->
-            openExternalLink(context, url, customTabToolbarColor)
+            openExternalLink(
+                context = context,
+                url = url,
+                toolbarColor = customTabToolbarColor,
+                preferCustomTabs = preferCustomTabs,
+            )
         }
     },
     onOpenMarkAllAsRead = viewModel::openMarkAllAsReadDialog,
@@ -152,6 +158,7 @@ internal fun buildFeedAppCallbacks(
 internal fun ScopedArticleListRoute(
     scope: ArticleListScope,
     nowEpochMillis: Long,
+    preferCustomTabs: Boolean = true,
     onNavigateBack: () -> Unit,
     onEditFeed: (Feed) -> Unit,
     onViewFailingFeeds: () -> Unit = {},
@@ -179,8 +186,8 @@ internal fun ScopedArticleListRoute(
         }
     }
 
-    val callbacks = remember(scopedViewModel, context, customTabToolbarColor) {
-        buildFeedAppCallbacks(scopedViewModel, context, customTabToolbarColor)
+    val callbacks = remember(scopedViewModel, context, customTabToolbarColor, preferCustomTabs) {
+        buildFeedAppCallbacks(scopedViewModel, context, customTabToolbarColor, preferCustomTabs)
     }
 
     ScopedArticleListContent(

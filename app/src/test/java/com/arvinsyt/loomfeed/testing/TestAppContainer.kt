@@ -1,14 +1,16 @@
 package com.arvinsyt.loomfeed.testing
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
+import com.arvinsyt.loomfeed.core.data.DefaultUserPreferencesRepository
 import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
 import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
+import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
+import com.arvinsyt.loomfeed.core.datastore.UserPreferencesDataSource
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
@@ -48,9 +50,16 @@ class TestAppContainer(
             .resolve("user_preferences.preferences_pb")
             .toFile()
             .apply { deleteOnExit() }
-        PreferenceDataStoreFactory.create(
+        createTestPreferencesDataStore(
+            file = targetFile,
             scope = CoroutineScope(dispatcherProvider.io + SupervisorJob()),
-            produceFile = { targetFile },
+        )
+    }
+
+    override val userPreferencesRepository: UserPreferencesRepository by lazy {
+        DefaultUserPreferencesRepository(
+            dataSource = UserPreferencesDataSource(preferencesDataStore),
+            clock = clock,
         )
     }
 

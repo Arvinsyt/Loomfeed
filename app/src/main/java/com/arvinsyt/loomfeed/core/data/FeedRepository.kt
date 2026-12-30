@@ -15,6 +15,7 @@ import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.ReadingProgress
 import com.arvinsyt.loomfeed.core.model.SubscribeBatchResult
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
@@ -94,6 +95,11 @@ interface FeedRepository {
     suspend fun setArticleReadStatus(articleId: Long, isRead: Boolean): Boolean
 
     suspend fun setArticleStarredStatus(articleId: Long, isStarred: Boolean): Boolean
+
+    suspend fun updateArticleReadingProgress(
+        articleId: Long,
+        progress: ReadingProgress,
+    ): Boolean
 
     suspend fun deleteDetachedArticle(articleId: Long): Boolean
 
@@ -278,6 +284,14 @@ class DefaultFeedRepository(
             isStarred = isStarred,
             starredAtEpochMillis = if (isStarred) clock.now().toEpochMilli() else null,
         )
+
+    override suspend fun updateArticleReadingProgress(
+        articleId: Long,
+        progress: ReadingProgress,
+    ): Boolean = localDataSource.updateArticleReadingProgress(
+        articleId = articleId,
+        progress = progress.normalized(),
+    )
 
     override suspend fun deleteDetachedArticle(articleId: Long): Boolean =
         localDataSource.deleteDetachedArticle(articleId)

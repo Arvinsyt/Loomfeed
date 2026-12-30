@@ -393,6 +393,20 @@ interface ArticleDao {
     @Query(
         """
         UPDATE articles
+        SET reading_progress_block_index = :blockIndex,
+            reading_progress_block_offset = :blockOffsetFraction
+        WHERE id = :articleId
+        """,
+    )
+    suspend fun updateReadingProgress(
+        articleId: Long,
+        blockIndex: Int,
+        blockOffsetFraction: Float,
+    ): Int
+
+    @Query(
+        """
+        UPDATE articles
         SET is_read = 1,
             read_at = :readAt
         WHERE feed_id IS NOT NULL

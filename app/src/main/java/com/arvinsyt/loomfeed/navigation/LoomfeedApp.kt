@@ -58,6 +58,7 @@ import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.UserPreferences
 import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.DetachedUnstarConfirmDialog
@@ -174,9 +175,13 @@ fun LoomfeedApp(
     }
 
     val context = LocalContext.current
-    val clock = remember(context) {
-        (context.applicationContext as LoomfeedApplication).appContainer.clock
+    val appContainer = remember(context) {
+        (context.applicationContext as LoomfeedApplication).appContainer
     }
+    val clock = appContainer.clock
+    val userPreferences by appContainer.userPreferencesRepository.preferences
+        .collectAsStateWithLifecycle(initialValue = UserPreferences())
+    val preferCustomTabs = userPreferences.openLinksInCustomTabs
     val feedViewModel: FeedViewModel = viewModel(
         factory = loomfeedViewModelFactory { container ->
             FeedViewModel(
@@ -203,8 +208,8 @@ fun LoomfeedApp(
     val starredArticles = starredViewModel.articles.collectAsLazyPagingItems()
     val subscriptionsUiState by subscriptionsViewModel.uiState.collectAsStateWithLifecycle()
     val customTabToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
-    val feedCallbacks = remember(feedViewModel, context, customTabToolbarColor) {
-        buildFeedAppCallbacks(feedViewModel, context, customTabToolbarColor)
+    val feedCallbacks = remember(feedViewModel, context, customTabToolbarColor, preferCustomTabs) {
+        buildFeedAppCallbacks(feedViewModel, context, customTabToolbarColor, preferCustomTabs)
     }
 
     LoomfeedAppContent(
@@ -231,7 +236,12 @@ fun LoomfeedApp(
             onOpenOriginalArticle = { article ->
                 starredViewModel.dismissArticleContextMenu()
                 article.canonicalLink?.let { url ->
-                    openExternalLink(context, url, customTabToolbarColor)
+                    openExternalLink(
+                        context = context,
+                        url = url,
+                        toolbarColor = customTabToolbarColor,
+                        preferCustomTabs = preferCustomTabs,
+                    )
                 }
             },
             onMessageShown = starredViewModel::onMessageShown,
@@ -266,6 +276,7 @@ fun LoomfeedApp(
             ScopedArticleListRoute(
                 scope = scope,
                 nowEpochMillis = clock.now().toEpochMilli(),
+                preferCustomTabs = preferCustomTabs,
                 onNavigateBack = onNavigateBack,
                 onEditFeed = subscriptionsViewModel::openEditFeedSheet,
                 onViewFailingFeeds = onViewFailingFeeds,

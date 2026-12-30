@@ -2,6 +2,27 @@ package com.arvinsyt.loomfeed.core.model
 
 import kotlinx.serialization.Serializable
 
+data class ReadingProgress(
+    val blockIndex: Int = 0,
+    val blockOffsetFraction: Float = 0f,
+) {
+    val hasSavedPosition: Boolean
+        get() = blockIndex > 0 || blockOffsetFraction > 0f
+
+    fun normalized(): ReadingProgress = ReadingProgress(
+        blockIndex = blockIndex.coerceAtLeast(0),
+        blockOffsetFraction = if (blockOffsetFraction.isFinite()) {
+            blockOffsetFraction.coerceIn(0f, 1f)
+        } else {
+            0f
+        },
+    )
+
+    companion object {
+        val ZERO = ReadingProgress(blockIndex = 0, blockOffsetFraction = 0f)
+    }
+}
+
 data class ReaderArticle(
     val article: Article,
     val feedDisplayTitle: String,
@@ -19,6 +40,11 @@ data class ReaderArticle(
     val effectiveDateEpochMillis: Long get() = article.effectiveDateEpochMillis
     val isRead: Boolean get() = article.isRead
     val isStarred: Boolean get() = article.isStarred
+    val readingProgress: ReadingProgress
+        get() = ReadingProgress(
+            blockIndex = article.readingProgressBlockIndex,
+            blockOffsetFraction = article.readingProgressBlockOffset,
+        ).normalized()
 }
 
 @Serializable

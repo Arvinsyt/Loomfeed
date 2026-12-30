@@ -20,6 +20,7 @@ import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.ReadingProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -299,6 +300,19 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
             isStarred = isStarred,
             starredAtEpochMillis = starredAtEpochMillis,
         )
+    }
+
+    override suspend fun updateArticleReadingProgress(
+        articleId: Long,
+        progress: ReadingProgress,
+    ): Boolean {
+        val normalized = progress.normalized()
+        return updateArticleById(articleId) { existing ->
+            existing.copy(
+                readingProgressBlockIndex = normalized.blockIndex,
+                readingProgressBlockOffset = normalized.blockOffsetFraction,
+            )
+        }
     }
 
     private suspend fun updateArticleById(

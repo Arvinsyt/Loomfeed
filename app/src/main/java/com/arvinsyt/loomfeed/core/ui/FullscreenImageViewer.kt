@@ -753,7 +753,7 @@ fun isSystemReduceMotionEnabled(context: Context): Boolean =
         ) == 0f
     }.getOrDefault(false)
 
-private fun isTalkBackTouchExplorationEnabled(context: Context): Boolean =
+fun isTalkBackTouchExplorationEnabled(context: Context): Boolean =
     runCatching {
         val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         manager != null && manager.isEnabled && manager.isTouchExplorationEnabled

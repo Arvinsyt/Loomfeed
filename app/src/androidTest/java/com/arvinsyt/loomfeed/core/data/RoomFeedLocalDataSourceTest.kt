@@ -19,6 +19,7 @@ import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
 import com.arvinsyt.loomfeed.core.model.NetworkStatus
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.ReadingProgress
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.core.network.FeedFetchResult
@@ -603,6 +604,60 @@ class RoomFeedLocalDataSourceTest {
         assertTrue(detachedDetail.isDetached)
         assertEquals("深度自定义", detachedDetail.feedDisplayTitle)
         assertEquals("https://deep.example.com", detachedDetail.feedSiteUrl)
+    }
+
+    @Test
+    fun updateArticleReadingProgress_persistsNormalizesPreservesAcrossUnreadAndClearsOnZeroOrSync() = runTest {
+        val feedId = localDataSource.insertFeed(
+            Feed(
+                canonicalUrl = "https://progress-room.example.com/rss.xml",
+                remoteTitle = "进度测试源",
+                createdAtEpochMillis = 200L,
+            ),
+        )
+        val articleId = localDataSource.insertArticles(
+            listOf(
+                sampleArticle(
+                    feedId = feedId,
+                    title = "长文续读测试",
+                    effectiveDate = 3_000L,
+                    isRead = true,
+                ),
+            ),
+        ).single()
+
+        assertTrue(
+            localDataSource.updateArticleReadingProgress(
+                articleId = articleId,
+                progress = ReadingProgress(blockIndex = 3, blockOffsetFraction = 0.42f),
+            ),
+        )
+        val afterWrite = localDataSource.observeReaderArticle(articleId).first()!!
+        assertEquals(3, afterWrite.readingProgress.blockIndex)
+        assertEquals(0.42f, afterWrite.readingProgress.blockOffsetFraction, 0.001f)
+
+        // Marking Unread preserves Reading Progress
+        assertTrue(localDataSource.setArticleReadStatus(articleId, isRead = false, readAtEpochMillis = null))
+        val afterUnread = localDataSource.observeReaderArticle(articleId).first()!!
+        assertFalse(afterUnread.isRead)
+        assertEquals(3, afterUnread.readingProgress.blockIndex)
+        assertEquals(0.42f, afterUnread.readingProgress.blockOffsetFraction, 0.001f)
+
+        // Out-of-range inputs are normalized safely
+        assertTrue(
+            localDataSource.updateArticleReadingProgress(
+                articleId = articleId,
+                progress = ReadingProgress(blockIndex = -5, blockOffsetFraction = 2.5f),
+            ),
+        )
+        val normalized = localDataSource.observeReaderArticle(articleId).first()!!
+        assertEquals(0, normalized.readingProgress.blockIndex)
+        assertEquals(1.0f, normalized.readingProgress.blockOffsetFraction, 0.001f)
+
+        // Clearing to ZERO resets both fields
+        assertTrue(localDataSource.updateArticleReadingProgress(articleId, ReadingProgress.ZERO))
+        val cleared = localDataSource.observeReaderArticle(articleId).first()!!
+        assertEquals(ReadingProgress.ZERO, cleared.readingProgress)
     }
 
     private fun sampleArticle(

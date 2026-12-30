@@ -4,19 +4,28 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.ArticleFootnote
 import com.arvinsyt.loomfeed.core.feed.ParsedArticleBody
 import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
+import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.model.GalleryImage
 import com.arvinsyt.loomfeed.core.model.ImageSaveResult
 import com.arvinsyt.loomfeed.core.model.ImageShareResult
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
+import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
+import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
+import com.arvinsyt.loomfeed.core.model.ReadingProgress
+import com.arvinsyt.loomfeed.core.model.UserPreferences
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +90,12 @@ data class ReaderUiState(
     val activeComplexTable: ArticleBodyBlock.ComplexTable? = null,
     val activeImageViewerIndex: Int? = null,
     val contextMenuImage: GalleryImage? = null,
+    val isTypographySheetOpen: Boolean = false,
+    val readerFontSizeSp: Int = UserPreferences.DEFAULT_READER_FONT_SIZE_SP,
+    val readerLineHeight: Float = UserPreferences.DEFAULT_READER_LINE_HEIGHT,
+    val readerFontFamily: ReaderFontFamily = ReaderFontFamily.SANS,
+    val activeThemeOption: ReaderThemeOption = ReaderThemeOption.SYSTEM,
+    val openLinksInCustomTabs: Boolean = true,
     val showDetachedUnstarDialog: Boolean = false,
     val shouldNavigateBack: Boolean = false,
     val pendingMessage: ReaderSnackbarMessage? = null,
@@ -95,6 +110,7 @@ private data class LocalReaderState(
     val activeComplexTable: ArticleBodyBlock.ComplexTable? = null,
     val activeImageViewerIndex: Int? = null,
     val contextMenuImage: GalleryImage? = null,
+    val isTypographySheetOpen: Boolean = false,
     val showDetachedUnstarDialog: Boolean = false,
     val shouldNavigateBack: Boolean = false,
     val pendingMessage: ReaderSnackbarMessage? = null,
@@ -105,6 +121,7 @@ private data class LocalReaderState(
         activeComplexTable = null,
         activeImageViewerIndex = null,
         contextMenuImage = null,
+        isTypographySheetOpen = false,
         viewerMessage = null,
         showDetachedUnstarDialog = false,
     )
@@ -131,13 +148,17 @@ class ReaderViewModel(
     private val initialArticleId: Long,
     private val queueSource: ReaderQueueSource,
     private val feedRepository: FeedRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val articleBodyParser: ArticleBodyParser,
     private val articleImageExporter: ArticleImageExporter,
+    private val dispatcherProvider: DispatcherProvider,
     private val onArticleAutoMarkedRead: (Long) -> Unit = {},
 ) : ViewModel() {
 
     private var nextMessageId = 0L
     private var parseJob: Job? = null
+    private var progressSaveJob: Job? = null
+    private var pendingProgressUpdate: Pair<Long, ReadingProgress>? = null
     private var lastParsedKey: ParsedBodyKey? = null
     private var pendingNavigation: PendingNavigationOrigin? = null
     private val autoMarkedReadIds = mutableSetOf<Long>()
@@ -150,7 +171,8 @@ class ReaderViewModel(
         localState,
         currentArticleId,
         queueSnapshot,
-    ) { local, activeId, queue ->
+        userPreferencesRepository.preferences,
+    ) { local, activeId, queue, prefs ->
         val resolvedQueue = queue.orEmpty()
         val currentIndex = resolvedQueue.indexOfFirst { it.articleId == activeId }
         val previous = if (currentIndex > 0) resolvedQueue[currentIndex - 1] else null
@@ -188,6 +210,12 @@ class ReaderViewModel(
             activeComplexTable = validatedComplexTable,
             activeImageViewerIndex = validatedViewerIndex,
             contextMenuImage = validatedContextImage,
+            isTypographySheetOpen = local.isTypographySheetOpen && activeArticle != null,
+            readerFontSizeSp = prefs.readerFontSizeSp,
+            readerLineHeight = prefs.readerLineHeight,
+            readerFontFamily = prefs.readerFontFamily,
+            activeThemeOption = prefs.activeReaderThemeOption,
+            openLinksInCustomTabs = prefs.openLinksInCustomTabs,
             showDetachedUnstarDialog = showDetachedDialog,
             shouldNavigateBack = local.shouldNavigateBack,
             pendingMessage = local.pendingMessage,
@@ -226,6 +254,13 @@ class ReaderViewModel(
 
     private fun onArticleLoaded(article: ReaderArticle) {
         pendingNavigation = null
+        val previousArticle = localState.value.article
+        if (previousArticle != null &&
+            previousArticle.id == article.id &&
+            previousArticle.bodyHtml != article.bodyHtml
+        ) {
+            cancelPendingReadingProgress()
+        }
         if (autoMarkedReadIds.add(article.id) && !article.isRead) {
             onArticleAutoMarkedRead(article.id)
             viewModelScope.launch {
@@ -291,6 +326,7 @@ class ReaderViewModel(
     }
 
     private suspend fun onCurrentArticleMissing(missingId: Long) {
+        cancelPendingReadingProgress()
         val currentQueue = queueSnapshot.filterNotNull().first()
         val removedIndex = currentQueue.indexOfFirst { it.articleId == missingId }
         val remainingQueue = currentQueue.filterNot { it.articleId == missingId }
@@ -362,6 +398,7 @@ class ReaderViewModel(
         direction: NavigationDirection,
     ) {
         if (targetArticleId == currentArticleId.value) return
+        flushPendingReadingProgress()
         val originId = localState.value.article?.id ?: currentArticleId.value
         pendingNavigation = PendingNavigationOrigin(
             originArticleId = originId,
@@ -476,6 +513,100 @@ class ReaderViewModel(
         }
     }
 
+    fun toggleReadStatus() {
+        val current = uiState.value.article ?: return
+        viewModelScope.launch {
+            feedRepository.setArticleReadStatus(current.id, isRead = !current.isRead)
+        }
+    }
+
+    fun openTypographySheet() {
+        if (localState.value.article == null) return
+        localState.update { it.copy(isTypographySheetOpen = true) }
+    }
+
+    fun dismissTypographySheet() {
+        localState.update { it.copy(isTypographySheetOpen = false) }
+    }
+
+    fun setReaderFontSizeSp(fontSizeSp: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setReaderFontSizeSp(fontSizeSp)
+        }
+    }
+
+    fun setReaderLineHeight(lineHeight: Float) {
+        viewModelScope.launch {
+            userPreferencesRepository.setReaderLineHeight(lineHeight)
+        }
+    }
+
+    fun setReaderFontFamily(fontFamily: ReaderFontFamily) {
+        viewModelScope.launch {
+            userPreferencesRepository.setReaderFontFamily(fontFamily)
+        }
+    }
+
+    fun selectReaderThemeOption(option: ReaderThemeOption) {
+        viewModelScope.launch {
+            userPreferencesRepository.selectReaderThemeOption(option)
+        }
+    }
+
+    fun onReadingPositionChanged(
+        blockIndex: Int,
+        blockOffsetFraction: Float,
+    ) {
+        val articleId = localState.value.article?.id ?: return
+        val normalized = ReadingProgress(
+            blockIndex = blockIndex,
+            blockOffsetFraction = blockOffsetFraction,
+        ).normalized()
+        pendingProgressUpdate = articleId to normalized
+        progressSaveJob?.cancel()
+        progressSaveJob = viewModelScope.launch {
+            delay(READING_PROGRESS_DEBOUNCE_MS)
+            persistPendingProgress(expectedArticleId = articleId)
+        }
+    }
+
+    fun onReachedReadingBoundary() {
+        val article = localState.value.article ?: return
+        val hadPendingForArticle = pendingProgressUpdate?.first == article.id
+        cancelPendingReadingProgress()
+        if (article.readingProgress.hasSavedPosition || hadPendingForArticle) {
+            viewModelScope.launch {
+                feedRepository.updateArticleReadingProgress(article.id, ReadingProgress.ZERO)
+            }
+        }
+    }
+
+    fun flushPendingReadingProgress() {
+        val pending = pendingProgressUpdate ?: return
+        cancelPendingReadingProgress()
+        CoroutineScope(SupervisorJob() + dispatcherProvider.io).launch {
+            feedRepository.updateArticleReadingProgress(pending.first, pending.second)
+        }
+    }
+
+    override fun onCleared() {
+        flushPendingReadingProgress()
+        super.onCleared()
+    }
+
+    private suspend fun persistPendingProgress(expectedArticleId: Long) {
+        val pending = pendingProgressUpdate ?: return
+        if (pending.first != expectedArticleId) return
+        pendingProgressUpdate = null
+        feedRepository.updateArticleReadingProgress(pending.first, pending.second)
+    }
+
+    private fun cancelPendingReadingProgress() {
+        progressSaveJob?.cancel()
+        progressSaveJob = null
+        pendingProgressUpdate = null
+    }
+
     fun dismissDetachedUnstarDialog() {
         localState.update { it.copy(showDetachedUnstarDialog = false) }
     }
@@ -528,6 +659,10 @@ class ReaderViewModel(
     private fun nextMessageId(): Long {
         nextMessageId += 1L
         return nextMessageId
+    }
+
+    private companion object {
+        const val READING_PROGRESS_DEBOUNCE_MS = 500L
     }
 }
 
