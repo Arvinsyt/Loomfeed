@@ -36,6 +36,7 @@ class CoilDiskCacheImageFileStore(
 
 class MediaStoreGalleryImageSink(
     context: Context,
+    private val dispatcherProvider: DispatcherProvider,
 ) : GalleryImageSink {
 
     private val appContext = context.applicationContext
@@ -44,10 +45,12 @@ class MediaStoreGalleryImageSink(
         displayName: String,
         mimeType: String,
         openInput: () -> InputStream,
-    ): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        saveViaMediaStore(displayName, mimeType, openInput)
-    } else {
-        saveViaLegacyPicturesDir(displayName, mimeType, openInput)
+    ): Boolean = withContext(dispatcherProvider.io) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            saveViaMediaStore(displayName, mimeType, openInput)
+        } else {
+            saveViaLegacyPicturesDir(displayName, mimeType, openInput)
+        }
     }
 
     private fun saveViaMediaStore(
@@ -76,7 +79,7 @@ class MediaStoreGalleryImageSink(
             }
             resolver.update(uri, finalizeValues, null, null)
             true
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             runCatching { resolver.delete(uri, null, null) }
             false
         }
@@ -107,13 +110,13 @@ class MediaStoreGalleryImageSink(
                 null,
             )
             true
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             runCatching { targetFile.delete() }
             false
         }
     }
 
-    companion object {
+    private companion object {
         const val GALLERY_ALBUM_DIR = "Loomfeed"
     }
 }
@@ -132,10 +135,12 @@ class FileProviderShareImageLauncher(
         mimeType: String,
         sourceFile: File,
     ): Boolean {
-        val preparedUri = prepareSharedImageUri(
-            fileName = fileName,
-            sourceFile = sourceFile,
-        ) ?: return false
+        val preparedUri = withContext(dispatcherProvider.io) {
+            prepareSharedImageUri(
+                fileName = fileName,
+                sourceFile = sourceFile,
+            )
+        } ?: return false
 
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
@@ -156,7 +161,7 @@ class FileProviderShareImageLauncher(
         }
     }
 
-    internal fun prepareSharedImageUri(
+    private fun prepareSharedImageUri(
         fileName: String,
         sourceFile: File,
     ): Uri? {
@@ -185,8 +190,8 @@ class FileProviderShareImageLauncher(
         }
     }
 
-    companion object {
+    private companion object {
         const val SHARED_IMAGES_DIR = "shared_images"
-        private const val MAX_RETAINED_SHARED_FILES = 8
+        const val MAX_RETAINED_SHARED_FILES = 8
     }
 }

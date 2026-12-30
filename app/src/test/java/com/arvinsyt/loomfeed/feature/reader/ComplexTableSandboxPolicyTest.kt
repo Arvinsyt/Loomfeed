@@ -13,7 +13,6 @@ class ComplexTableSandboxPolicyTest {
         surfaceContainerLowHex = "#F4F0E9",
         surfaceContainerHighHex = "#E7E1D7",
         onSurfaceHex = "#1C1B18",
-        onSurfaceVariantHex = "#4C473E",
         outlineVariantHex = "#CFC8BC",
         primaryHex = "#3A5A78",
     )
@@ -24,7 +23,6 @@ class ComplexTableSandboxPolicyTest {
         surfaceContainerLowHex = "#111110",
         surfaceContainerHighHex = "#22221F",
         onSurfaceHex = "#ECE9E2",
-        onSurfaceVariantHex = "#BDB8AE",
         outlineVariantHex = "#3E3C37",
         primaryHex = "#A3C9EB",
     )
@@ -161,6 +159,39 @@ class ComplexTableSandboxPolicyTest {
             ComplexTableNavigationPolicy.decide(
                 requestUrl = "${ComplexTableSandboxDocument.SANDBOX_BASE_URL}#top",
                 articleBaseUrl = null,
+            ),
+        )
+    }
+
+    @Test
+    fun buildHtml_rewritesAsciiAndNonAsciiFragmentAnchorsToSyntheticOriginForWebViewInterception() {
+        val rawTableHtml = """
+            <table>
+              <tr><td><a href="#fn:1">1</a></td><td><a href="#注1">注1</a></td></tr>
+            </table>
+        """.trimIndent()
+
+        val doc = ComplexTableSandboxDocument.buildHtml(
+            rawTableHtml = rawTableHtml,
+            palette = lightPalette,
+            baseUrl = null,
+        )
+
+        assertTrue(doc.contains("https://${ComplexTableSandboxDocument.FRAGMENT_HOST}/#fn%3A1"))
+        assertTrue(doc.contains("https://${ComplexTableSandboxDocument.FRAGMENT_HOST}/#%E6%B3%A81"))
+
+        assertEquals(
+            ComplexTableNavigationDecision.OpenFootnote("fn:1"),
+            ComplexTableNavigationPolicy.decide(
+                requestUrl = "https://${ComplexTableSandboxDocument.FRAGMENT_HOST}/#fn%3A1",
+                knownFootnoteIds = setOf("fn:1", "注1"),
+            ),
+        )
+        assertEquals(
+            ComplexTableNavigationDecision.OpenFootnote("注1"),
+            ComplexTableNavigationPolicy.decide(
+                requestUrl = "https://${ComplexTableSandboxDocument.FRAGMENT_HOST}/#%E6%B3%A81",
+                knownFootnoteIds = setOf("fn:1", "注1"),
             ),
         )
     }

@@ -100,6 +100,8 @@ class ImageViewerZoomMathTest {
         // Double tap near right side while at 1x -> zooms to 2.5x and pans left (negative offsetX)
         val zoomedIn = ImageViewerZoomMath.computeDoubleTapTransform(
             currentScale = 1f,
+            currentOffsetX = 0f,
+            currentOffsetY = 0f,
             tapX = 900f,
             tapY = 1000f,
             viewportWidth = viewportW,
@@ -117,9 +119,11 @@ class ImageViewerZoomMathTest {
         )
         assertTrue(zoomedIn.offsetX >= -maxBounds.maxX && zoomedIn.offsetX <= maxBounds.maxX)
 
-        // Double tap while zoomed in -> resets cleanly to 1x and initial offset
+        // Double tap while zoomed in -> resets cleanly to 1x and centered offset
         val reset = ImageViewerZoomMath.computeDoubleTapTransform(
             currentScale = 2.5f,
+            currentOffsetX = zoomedIn.offsetX,
+            currentOffsetY = zoomedIn.offsetY,
             tapX = 500f,
             tapY = 1000f,
             viewportWidth = viewportW,
@@ -129,6 +133,47 @@ class ImageViewerZoomMathTest {
         assertEquals(1f, reset.scale, 0.001f)
         assertEquals(0f, reset.offsetX, 0.001f)
         assertEquals(0f, reset.offsetY, 0.001f)
+    }
+
+    @Test
+    fun tallVerticalImage_doubleTapAndPinchPreserveScrolledRegionWithoutJumpingToTop() {
+        val viewportW = 1080f
+        val viewportH = 2200f
+        val fitted = ImageViewerZoomMath.computeBaseFittedSize(1000f, 6000f, viewportW, viewportH)
+        val (_, topOffsetY) = ImageViewerZoomMath.initialOffsetForScale1(fitted, viewportW, viewportH)
+
+        // User scrolled midway down the tall image (offsetY == 0f, center of tall image)
+        val doubleTappedMid = ImageViewerZoomMath.computeDoubleTapTransform(
+            currentScale = 1f,
+            currentOffsetX = 0f,
+            currentOffsetY = 0f,
+            tapX = viewportW / 2f,
+            tapY = viewportH / 2f,
+            viewportWidth = viewportW,
+            viewportHeight = viewportH,
+            fitted = fitted,
+        )
+        assertEquals(ImageViewerZoomMath.DOUBLE_TAP_ZOOM, doubleTappedMid.scale, 0.001f)
+        // Stays centered at the scrolled region (0f) rather than jumping back to top (+maxY)
+        assertEquals(0f, doubleTappedMid.offsetY, 0.01f)
+
+        // Pinch zooming 2x around viewport center from top-aligned offset keeps top region scaled smoothly
+        val pinchedFromTop = ImageViewerZoomMath.applyPinchTransform(
+            currentScale = 1f,
+            currentOffsetX = 0f,
+            currentOffsetY = topOffsetY,
+            zoomFactor = 2f,
+            panX = 0f,
+            panY = 0f,
+            centroidX = viewportW / 2f,
+            centroidY = viewportH / 2f,
+            viewportWidth = viewportW,
+            viewportHeight = viewportH,
+            fitted = fitted,
+        )
+        assertEquals(2f, pinchedFromTop.scale, 0.001f)
+        // Scaled offsetY (topOffsetY * 2 = 4280f) stays well above old topOffsetY (2140f) instead of snapping down
+        assertTrue(pinchedFromTop.offsetY > topOffsetY)
     }
 
     @Test

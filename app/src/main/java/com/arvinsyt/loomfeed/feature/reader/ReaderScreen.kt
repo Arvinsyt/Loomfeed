@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -67,33 +68,38 @@ import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
 import com.arvinsyt.loomfeed.core.ui.FullscreenImageViewerDialog
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
 
+@Immutable
+data class ReaderScreenCallbacks(
+    val onNavigateBack: () -> Unit = {},
+    val onToggleStarred: () -> Unit = {},
+    val onShareArticle: (ReaderArticle) -> Unit = {},
+    val onOpenLink: (String) -> Unit = {},
+    val onOpenFootnote: (String) -> Unit = {},
+    val onDismissFootnote: () -> Unit = {},
+    val onNavigatePrevious: () -> Unit = {},
+    val onNavigateNext: () -> Unit = {},
+    val onCodeCopied: () -> Unit = {},
+    val onOpenComplexTable: (ArticleBodyBlock.ComplexTable) -> Unit = {},
+    val onDismissComplexTable: () -> Unit = {},
+    val onOpenImage: (Int) -> Unit = {},
+    val onDismissImageViewer: () -> Unit = {},
+    val onLongPressImage: (GalleryImage) -> Unit = {},
+    val onDismissImageContextMenu: () -> Unit = {},
+    val onViewContextMenuImage: () -> Unit = {},
+    val onSaveImage: (String) -> Unit = {},
+    val onShareImage: (String) -> Unit = {},
+    val onConfirmUnstarDetached: () -> Unit = {},
+    val onDismissUnstarDetached: () -> Unit = {},
+    val onMessageShown: (Long) -> Unit = {},
+    val onViewerMessageShown: (Long) -> Unit = {},
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReaderScreen(
     uiState: ReaderUiState,
     nowEpochMillis: Long,
-    onNavigateBack: () -> Unit,
-    onToggleStarred: () -> Unit,
-    onShareArticle: (ReaderArticle) -> Unit,
-    onOpenLink: (String) -> Unit,
-    onOpenFootnote: (String) -> Unit,
-    onDismissFootnote: () -> Unit,
-    onNavigatePrevious: () -> Unit,
-    onNavigateNext: () -> Unit,
-    onCodeCopied: () -> Unit,
-    onOpenComplexTable: (ArticleBodyBlock.ComplexTable) -> Unit,
-    onDismissComplexTable: () -> Unit,
-    onOpenImage: (Int) -> Unit,
-    onDismissImageViewer: () -> Unit,
-    onLongPressImage: (GalleryImage) -> Unit,
-    onDismissImageContextMenu: () -> Unit,
-    onViewContextMenuImage: () -> Unit,
-    onSaveImage: (String) -> Unit,
-    onShareImage: (String) -> Unit,
-    onConfirmUnstarDetached: () -> Unit,
-    onDismissUnstarDetached: () -> Unit,
-    onMessageShown: (Long) -> Unit,
-    onViewerMessageShown: (Long) -> Unit,
+    callbacks: ReaderScreenCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -102,7 +108,7 @@ fun ReaderScreen(
 
     LaunchedEffect(uiState.shouldNavigateBack) {
         if (uiState.shouldNavigateBack) {
-            onNavigateBack()
+            callbacks.onNavigateBack()
         }
     }
 
@@ -116,7 +122,7 @@ fun ReaderScreen(
                 message = messageText,
                 duration = SnackbarDuration.Short,
             )
-            onMessageShown(message.id)
+            callbacks.onMessageShown(message.id)
         }
     }
 
@@ -153,7 +159,7 @@ fun ReaderScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = callbacks.onNavigateBack) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.cd_navigate_back),
@@ -162,7 +168,7 @@ fun ReaderScreen(
                 },
                 actions = {
                     if (activeArticle != null) {
-                        IconButton(onClick = onToggleStarred) {
+                        IconButton(onClick = callbacks.onToggleStarred) {
                             Icon(
                                 painter = painterResource(
                                     id = if (activeArticle.isStarred) {
@@ -181,7 +187,7 @@ fun ReaderScreen(
                                 },
                             )
                         }
-                        IconButton(onClick = { onShareArticle(activeArticle) }) {
+                        IconButton(onClick = { callbacks.onShareArticle(activeArticle) }) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_share),
                                 contentDescription = stringResource(R.string.action_share_article),
@@ -235,12 +241,12 @@ fun ReaderScreen(
                     ArticleBodyBlockView(
                         block = block,
                         bodyTextStyle = bodyTextStyle,
-                        onOpenLink = onOpenLink,
-                        onOpenFootnote = onOpenFootnote,
-                        onCodeCopied = onCodeCopied,
-                        onOpenComplexTable = onOpenComplexTable,
-                        onOpenImage = onOpenImage,
-                        onLongPressImage = { imageBlock -> onLongPressImage(imageBlock.toGalleryImage()) },
+                        onOpenLink = callbacks.onOpenLink,
+                        onOpenFootnote = callbacks.onOpenFootnote,
+                        onCodeCopied = callbacks.onCodeCopied,
+                        onOpenComplexTable = callbacks.onOpenComplexTable,
+                        onOpenImage = callbacks.onOpenImage,
+                        onLongPressImage = { imageBlock -> callbacks.onLongPressImage(imageBlock.toGalleryImage()) },
                         modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
                     )
                 }
@@ -250,9 +256,9 @@ fun ReaderScreen(
                         ArticleBodyBlockView(
                             block = ArticleBodyBlock.ParagraphGroup(listOf(RichText(fallbackSummary))),
                             bodyTextStyle = bodyTextStyle,
-                            onOpenLink = onOpenLink,
-                            onOpenFootnote = onOpenFootnote,
-                            onCodeCopied = onCodeCopied,
+                            onOpenLink = callbacks.onOpenLink,
+                            onOpenFootnote = callbacks.onOpenFootnote,
+                            onCodeCopied = callbacks.onCodeCopied,
                             onOpenComplexTable = {},
                             onOpenImage = {},
                             onLongPressImage = {},
@@ -273,9 +279,9 @@ fun ReaderScreen(
                     canonicalLink = activeArticle.canonicalLink,
                     previousArticle = uiState.previousArticle,
                     nextArticle = uiState.nextArticle,
-                    onOpenLink = onOpenLink,
-                    onNavigatePrevious = onNavigatePrevious,
-                    onNavigateNext = onNavigateNext,
+                    onOpenLink = callbacks.onOpenLink,
+                    onNavigatePrevious = callbacks.onNavigatePrevious,
+                    onNavigateNext = callbacks.onNavigateNext,
                     modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
                 )
             }
@@ -286,8 +292,8 @@ fun ReaderScreen(
     if (activeFootnote != null) {
         FootnotePreviewBottomSheet(
             footnote = activeFootnote,
-            onOpenLink = onOpenLink,
-            onDismissRequest = onDismissFootnote,
+            onOpenLink = callbacks.onOpenLink,
+            onDismissRequest = callbacks.onDismissFootnote,
         )
     }
 
@@ -297,12 +303,12 @@ fun ReaderScreen(
             table = activeComplexTable,
             articleBaseUrl = activeArticle.canonicalLink ?: activeArticle.feedSiteUrl,
             knownFootnoteIds = uiState.parsedBody?.footnotes?.keys.orEmpty(),
-            onOpenLink = onOpenLink,
+            onOpenLink = callbacks.onOpenLink,
             onOpenFootnote = { footnoteId ->
-                onDismissComplexTable()
-                onOpenFootnote(footnoteId)
+                callbacks.onDismissComplexTable()
+                callbacks.onOpenFootnote(footnoteId)
             },
-            onDismissRequest = onDismissComplexTable,
+            onDismissRequest = callbacks.onDismissComplexTable,
         )
     }
 
@@ -315,11 +321,11 @@ fun ReaderScreen(
             initialIndex = activeImageViewerIndex,
             snackbarMessageId = viewerMessage?.id,
             snackbarMessageText = viewerMessageText,
-            onSnackbarMessageShown = onViewerMessageShown,
-            onOpenLink = onOpenLink,
-            onSaveImage = onSaveImage,
-            onShareImage = onShareImage,
-            onDismissRequest = onDismissImageViewer,
+            onSnackbarMessageShown = callbacks.onViewerMessageShown,
+            onOpenLink = callbacks.onOpenLink,
+            onSaveImage = callbacks.onSaveImage,
+            onShareImage = callbacks.onShareImage,
+            onDismissRequest = callbacks.onDismissImageViewer,
         )
     }
 
@@ -327,21 +333,21 @@ fun ReaderScreen(
     if (contextMenuImage != null) {
         ArticleImageContextMenuSheet(
             image = contextMenuImage,
-            onViewImage = onViewContextMenuImage,
+            onViewImage = callbacks.onViewContextMenuImage,
             onOpenAssociatedLink = { url ->
-                onDismissImageContextMenu()
-                onOpenLink(url)
+                callbacks.onDismissImageContextMenu()
+                callbacks.onOpenLink(url)
             },
-            onSaveImage = { onSaveImage(contextMenuImage.imageUrl) },
-            onShareImage = { onShareImage(contextMenuImage.imageUrl) },
-            onDismissRequest = onDismissImageContextMenu,
+            onSaveImage = { callbacks.onSaveImage(contextMenuImage.imageUrl) },
+            onShareImage = { callbacks.onShareImage(contextMenuImage.imageUrl) },
+            onDismissRequest = callbacks.onDismissImageContextMenu,
         )
     }
 
     if (uiState.showDetachedUnstarDialog) {
         DetachedUnstarConfirmDialog(
-            onConfirm = onConfirmUnstarDetached,
-            onDismissRequest = onDismissUnstarDetached,
+            onConfirm = callbacks.onConfirmUnstarDetached,
+            onDismissRequest = callbacks.onDismissUnstarDetached,
         )
     }
 }
@@ -642,6 +648,8 @@ private fun formatReaderSnackbarMessage(message: ReaderSnackbarMessage): String 
     is ReaderSnackbarMessage.ImageSaved -> stringResource(R.string.snackbar_image_saved)
     is ReaderSnackbarMessage.ImageCacheMiss -> stringResource(R.string.snackbar_image_cache_miss)
     is ReaderSnackbarMessage.ImageSaveFailed -> stringResource(R.string.snackbar_image_save_failed)
+    is ReaderSnackbarMessage.ImageSavePermissionDenied ->
+        stringResource(R.string.snackbar_image_save_permission_denied)
     is ReaderSnackbarMessage.ImageShareFailed -> stringResource(R.string.snackbar_image_share_failed)
 }
 

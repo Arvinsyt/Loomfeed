@@ -112,7 +112,10 @@ class DefaultAppContainer(
                 imageLoaderProvider = { SingletonImageLoader.get(appContext) },
                 dispatcherProvider = dispatcherProvider,
             ),
-            galleryImageSink = MediaStoreGalleryImageSink(appContext),
+            galleryImageSink = MediaStoreGalleryImageSink(
+                context = appContext,
+                dispatcherProvider = dispatcherProvider,
+            ),
             shareImageLauncher = FileProviderShareImageLauncher(
                 context = appContext,
                 dispatcherProvider = dispatcherProvider,

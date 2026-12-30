@@ -40,3 +40,11 @@ data class ReaderQueueItem(
     val articleId: Long,
     val title: String,
 )
+
+data class GalleryImage(
+    val imageUrl: String,
+    val alt: String? = null,
+    val caption: String? = null,
+    val linkUrl: String? = null,
+    val galleryIndex: Int = 0,
+)

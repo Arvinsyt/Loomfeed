@@ -41,62 +41,60 @@ class RawByteArticleImageExporter(
     private val dispatcherProvider: DispatcherProvider,
 ) : ArticleImageExporter {
 
-    override suspend fun saveImageToGallery(imageUrl: String): ImageSaveResult {
-        val normalizedUrl = imageUrl.trim()
-        if (normalizedUrl.isEmpty()) return ImageSaveResult.CacheMiss
-
-        return withContext(dispatcherProvider.io) {
-            try {
-                cachedImageFileStore.useCachedFile(normalizedUrl) { cachedFile ->
-                    if (!cachedFile.isFile || cachedFile.length() <= 0L) {
-                        return@useCachedFile ImageSaveResult.CacheMiss
-                    }
-                    val format = sniffFileFormat(cachedFile, normalizedUrl)
-                    val displayName = ImageFormatSniffer.buildExportFileName(
-                        instant = clock.now(),
-                        extension = format.extension,
-                    )
-                    val saved = galleryImageSink.saveRawStream(
-                        displayName = displayName,
-                        mimeType = format.mimeType,
-                        openInput = { cachedFile.inputStream() },
-                    )
-                    if (saved) ImageSaveResult.Saved(displayName) else ImageSaveResult.Failed
-                } ?: ImageSaveResult.CacheMiss
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Throwable) {
-                ImageSaveResult.Failed
-            }
+    override suspend fun saveImageToGallery(imageUrl: String): ImageSaveResult =
+        exportCachedImage(
+            imageUrl = imageUrl,
+            onCacheMiss = ImageSaveResult.CacheMiss,
+            onFailure = ImageSaveResult.Failed,
+        ) { cachedFile, displayName, mimeType ->
+            val saved = galleryImageSink.saveRawStream(
+                displayName = displayName,
+                mimeType = mimeType,
+                openInput = { cachedFile.inputStream() },
+            )
+            if (saved) ImageSaveResult.Saved(displayName) else ImageSaveResult.Failed
         }
-    }
 
-    override suspend fun shareImage(imageUrl: String): ImageShareResult {
+    override suspend fun shareImage(imageUrl: String): ImageShareResult =
+        exportCachedImage(
+            imageUrl = imageUrl,
+            onCacheMiss = ImageShareResult.CacheMiss,
+            onFailure = ImageShareResult.Failed,
+        ) { cachedFile, fileName, mimeType ->
+            val launched = shareImageLauncher.shareRawFile(
+                fileName = fileName,
+                mimeType = mimeType,
+                sourceFile = cachedFile,
+            )
+            if (launched) ImageShareResult.Launched else ImageShareResult.Failed
+        }
+
+    private suspend fun <R> exportCachedImage(
+        imageUrl: String,
+        onCacheMiss: R,
+        onFailure: R,
+        action: suspend (cachedFile: File, fileName: String, mimeType: String) -> R,
+    ): R {
         val normalizedUrl = imageUrl.trim()
-        if (normalizedUrl.isEmpty()) return ImageShareResult.CacheMiss
+        if (normalizedUrl.isEmpty()) return onCacheMiss
 
         return withContext(dispatcherProvider.io) {
             try {
                 cachedImageFileStore.useCachedFile(normalizedUrl) { cachedFile ->
                     if (!cachedFile.isFile || cachedFile.length() <= 0L) {
-                        return@useCachedFile ImageShareResult.CacheMiss
+                        return@useCachedFile onCacheMiss
                     }
                     val format = sniffFileFormat(cachedFile, normalizedUrl)
                     val fileName = ImageFormatSniffer.buildExportFileName(
                         instant = clock.now(),
                         extension = format.extension,
                     )
-                    val launched = shareImageLauncher.shareRawFile(
-                        fileName = fileName,
-                        mimeType = format.mimeType,
-                        sourceFile = cachedFile,
-                    )
-                    if (launched) ImageShareResult.Launched else ImageShareResult.Failed
-                } ?: ImageShareResult.CacheMiss
+                    action(cachedFile, fileName, format.mimeType)
+                } ?: onCacheMiss
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
-                ImageShareResult.Failed
+            } catch (_: Exception) {
+                onFailure
             }
         }
     }

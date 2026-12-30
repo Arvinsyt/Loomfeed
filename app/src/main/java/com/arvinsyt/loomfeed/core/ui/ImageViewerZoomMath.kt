@@ -24,10 +24,10 @@ data class ZoomTransform(
 object ImageViewerZoomMath {
 
     const val MIN_ZOOM = 1f
-    const val DOUBLE_TAP_ZOOM = 2.5f
-    const val MAX_ZOOM = 5f
-    const val REGULAR_IMAGE_MIN_DP = 120f
-    const val TALL_IMAGE_ASPECT_RATIO = 2.2f
+    internal const val DOUBLE_TAP_ZOOM = 2.5f
+    internal const val MAX_ZOOM = 5f
+    internal const val REGULAR_IMAGE_MIN_DP = 120f
+    internal const val TALL_IMAGE_ASPECT_RATIO = 2.2f
     const val EDGE_HANDOFF_EPSILON = 2f
     private const val SCALE_RESTING_EPSILON = 0.01f
     private const val DOUBLE_TAP_RESET_THRESHOLD = 1.05f
@@ -60,7 +60,7 @@ object ImageViewerZoomMath {
         return true
     }
 
-    fun isTallVerticalImage(
+    internal fun isTallVerticalImage(
         imageWidth: Float,
         imageHeight: Float,
         viewportWidth: Float,
@@ -146,25 +146,74 @@ object ImageViewerZoomMath {
     ): Pair<Float, Float> =
         offsetX.coerceIn(-bounds.maxX, bounds.maxX) to offsetY.coerceIn(-bounds.maxY, bounds.maxY)
 
+    fun applyPinchTransform(
+        currentScale: Float,
+        currentOffsetX: Float,
+        currentOffsetY: Float,
+        zoomFactor: Float,
+        panX: Float,
+        panY: Float,
+        centroidX: Float,
+        centroidY: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        fitted: FittedImageSize,
+    ): ZoomTransform {
+        val safeCurrentScale = currentScale.coerceAtLeast(MIN_ZOOM)
+        val newScale = clampZoom(safeCurrentScale * zoomFactor)
+        val scaleRatio = newScale / safeCurrentScale
+        val focalX = centroidX - viewportWidth / 2f
+        val focalY = centroidY - viewportHeight / 2f
+        val rawOffsetX = (currentOffsetX - focalX) * scaleRatio + focalX + panX
+        val rawOffsetY = (currentOffsetY - focalY) * scaleRatio + focalY + panY
+        val bounds = computeMaxPanBounds(
+            fittedWidth = fitted.width,
+            fittedHeight = fitted.height,
+            scale = newScale,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+        )
+        val (clampedX, clampedY) = clampOffset(rawOffsetX, rawOffsetY, bounds)
+        return ZoomTransform(
+            scale = newScale,
+            offsetX = clampedX,
+            offsetY = clampedY,
+        )
+    }
+
     fun computeDoubleTapTransform(
         currentScale: Float,
+        currentOffsetX: Float,
+        currentOffsetY: Float,
         tapX: Float,
         tapY: Float,
         viewportWidth: Float,
         viewportHeight: Float,
         fitted: FittedImageSize,
     ): ZoomTransform {
-        if (currentScale > DOUBLE_TAP_RESET_THRESHOLD) {
-            val (initX, initY) = initialOffsetForScale1(fitted, viewportWidth, viewportHeight)
-            return ZoomTransform(scale = MIN_ZOOM, offsetX = initX, offsetY = initY)
+        val safeCurrentScale = currentScale.coerceAtLeast(MIN_ZOOM)
+        if (safeCurrentScale > DOUBLE_TAP_RESET_THRESHOLD) {
+            val scale1Bounds = computeMaxPanBounds(
+                fittedWidth = fitted.width,
+                fittedHeight = fitted.height,
+                scale = MIN_ZOOM,
+                viewportWidth = viewportWidth,
+                viewportHeight = viewportHeight,
+            )
+            val targetY = if (fitted.isTallVertical) {
+                (currentOffsetY / safeCurrentScale).coerceIn(-scale1Bounds.maxY, scale1Bounds.maxY)
+            } else {
+                0f
+            }
+            return ZoomTransform(scale = MIN_ZOOM, offsetX = 0f, offsetY = targetY)
         }
 
         val targetScale = DOUBLE_TAP_ZOOM
-        val centerX = viewportWidth / 2f
-        val centerY = viewportHeight / 2f
-        val (_, baseOffsetY) = initialOffsetForScale1(fitted, viewportWidth, viewportHeight)
-        val rawOffsetX = (centerX - tapX) * (targetScale - 1f)
-        val rawOffsetY = baseOffsetY * targetScale + (centerY - tapY) * (targetScale - 1f)
+        val scaleRatio = targetScale / safeCurrentScale
+        val focalX = tapX - viewportWidth / 2f
+        val focalY = tapY - viewportHeight / 2f
+        val rawOffsetX = (currentOffsetX - focalX) * scaleRatio + focalX
+        val rawOffsetY = (currentOffsetY - focalY) * scaleRatio + focalY
         val bounds = computeMaxPanBounds(
             fittedWidth = fitted.width,
             fittedHeight = fitted.height,

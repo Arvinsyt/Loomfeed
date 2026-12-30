@@ -6,12 +6,12 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class DetectedImageFormat(
+internal data class DetectedImageFormat(
     val mimeType: String,
     val extension: String,
 )
 
-object ImageFormatSniffer {
+internal object ImageFormatSniffer {
 
     private val FILE_TIMESTAMP_FORMATTER: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.ROOT).withZone(ZoneOffset.UTC)

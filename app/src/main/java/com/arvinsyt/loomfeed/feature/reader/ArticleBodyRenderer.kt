@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
-import coil3.gif.repeatCount
+import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
@@ -430,7 +430,8 @@ private fun ImageBlockView(
             .data(block.imageUrl)
             .apply {
                 if (reduceMotion) {
-                    repeatCount(0)
+                    // Force static bitmap decode so animated GIF/WebP freezes strictly on frame 0
+                    decoderFactory(BitmapFactoryDecoder.Factory())
                 }
             }
             .build()
@@ -441,7 +442,7 @@ private fun ImageBlockView(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (!loadFailed) {
-            val baseModifier = if (isRegularImage) {
+            if (isRegularImage && block.galleryIndex >= 0) {
                 val declaredAspect = if (intrinsicSize == null &&
                     block.widthPx != null &&
                     block.heightPx != null &&
@@ -452,42 +453,57 @@ private fun ImageBlockView(
                 } else {
                     null
                 }
-                Modifier
-                    .fillMaxWidth()
-                    .let { if (declaredAspect != null) it.aspectRatio(declaredAspect) else it }
-                    .clip(ImageShape)
-                    .background(colorScheme.surfaceContainerLow)
-                    .combinedClickable(
-                        onClick = { onOpenImage(block.galleryIndex) },
-                        onLongClick = { onLongPressImage(block) },
-                    )
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = block.alt ?: block.caption,
+                    contentScale = ContentScale.FillWidth,
+                    onSuccess = { success ->
+                        val img = success.result.image
+                        if (img.width > 0 && img.height > 0) {
+                            intrinsicSize = IntSize(img.width, img.height)
+                        }
+                    },
+                    onError = { loadFailed = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { if (declaredAspect != null) it.aspectRatio(declaredAspect) else it }
+                        .clip(ImageShape)
+                        .background(colorScheme.surfaceContainerLow)
+                        .combinedClickable(
+                            onClick = { onOpenImage(block.galleryIndex) },
+                            onLongClick = { onLongPressImage(block) },
+                        ),
+                )
             } else {
                 val maxWidthDp = (block.widthPx ?: 119).coerceIn(24, 119).dp
-                Modifier
-                    .widthIn(max = maxWidthDp)
-                    .clip(ImageShape)
-                    .let { small ->
-                        val targetUrl = block.linkUrl
-                        if (targetUrl != null) {
-                            small.clickable { onOpenLink(targetUrl) }
-                        } else {
-                            small
-                        }
-                    }
+                val targetUrl = block.linkUrl
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = if (targetUrl != null) {
+                        Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable { onOpenLink(targetUrl) }
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    AsyncImage(
+                        model = imageRequest,
+                        contentDescription = block.alt ?: block.caption,
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { success ->
+                            val img = success.result.image
+                            if (img.width > 0 && img.height > 0) {
+                                intrinsicSize = IntSize(img.width, img.height)
+                            }
+                        },
+                        onError = { loadFailed = true },
+                        modifier = Modifier
+                            .widthIn(max = maxWidthDp)
+                            .clip(ImageShape),
+                    )
+                }
             }
-            AsyncImage(
-                model = imageRequest,
-                contentDescription = block.alt ?: block.caption,
-                contentScale = if (isRegularImage) ContentScale.FillWidth else ContentScale.Fit,
-                onSuccess = { success ->
-                    val img = success.result.image
-                    if (img.width > 0 && img.height > 0) {
-                        intrinsicSize = IntSize(img.width, img.height)
-                    }
-                },
-                onError = { loadFailed = true },
-                modifier = baseModifier,
-            )
         }
         val caption = block.caption
         if (!caption.isNullOrBlank()) {
@@ -696,11 +712,7 @@ private fun ComplexTableCardView(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val summary = if (block.hasMergedCells) {
-        stringResource(R.string.reader_complex_table_summary_merged, block.columnCount, block.rowCount)
-    } else {
-        stringResource(R.string.reader_complex_table_summary, block.columnCount, block.rowCount)
-    }
+    val summary = formatComplexTableSummary(block)
 
     Surface(
         onClick = onOpenComplexTable,
@@ -737,13 +749,15 @@ private fun ComplexTableCardView(
                     color = colorScheme.onSurfaceVariant,
                 )
             }
-            FilledTonalButton(
-                onClick = onOpenComplexTable,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = colorScheme.secondaryContainer,
+                contentColor = colorScheme.onSecondaryContainer,
             ) {
                 Text(
                     text = stringResource(R.string.reader_action_view_table),
                     style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(PaddingValues(horizontal = 14.dp, vertical = 8.dp)),
                 )
             }
         }

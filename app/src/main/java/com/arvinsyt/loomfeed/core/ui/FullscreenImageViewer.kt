@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,7 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +60,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,11 +81,14 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowInsetsControllerCompat
 import coil3.compose.AsyncImage
-import coil3.gif.repeatCount
+import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.GalleryImage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -122,12 +128,8 @@ fun FullscreenImageViewerDialog(
         pageCount = { images.size },
     )
     var chromeVisible by remember { mutableStateOf(true) }
-    var activeScale by remember { mutableFloatStateOf(ImageViewerZoomMath.MIN_ZOOM) }
-    var resetZoomSignal by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(pagerState.currentPage) {
-        activeScale = ImageViewerZoomMath.MIN_ZOOM
-    }
+    val pageScales = remember { mutableStateMapOf<Int, Float>() }
+    var resetZoomTargetPage by remember { mutableStateOf<Int?>(null) }
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -154,7 +156,9 @@ fun FullscreenImageViewerDialog(
             }
         }
 
-        val currentImage = images[pagerState.currentPage.coerceIn(0, images.lastIndex)]
+        val currentPage = pagerState.currentPage.coerceIn(0, images.lastIndex)
+        val currentImage = images[currentPage]
+        val activeScale = pageScales[currentPage] ?: ImageViewerZoomMath.MIN_ZOOM
         val showChrome = chromeVisible || talkBackEnabled
 
         Box(
@@ -170,14 +174,18 @@ fun FullscreenImageViewerDialog(
                 val item = images[page]
                 ZoomableGalleryImagePage(
                     image = item,
+                    pagerState = pagerState,
                     isCurrentPage = pagerState.currentPage == page,
                     isSettledPage = pagerState.settledPage == page,
-                    resetZoomSignal = if (pagerState.currentPage == page) resetZoomSignal else 0,
+                    resetZoomRequested = resetZoomTargetPage == page,
+                    onResetZoomConsumed = {
+                        if (resetZoomTargetPage == page) {
+                            resetZoomTargetPage = null
+                        }
+                    },
                     reduceMotion = reduceMotion,
                     onScaleChanged = { newScale ->
-                        if (pagerState.currentPage == page) {
-                            activeScale = newScale
-                        }
+                        pageScales[page] = newScale
                     },
                     onSingleTap = {
                         if (!talkBackEnabled) {
@@ -194,10 +202,10 @@ fun FullscreenImageViewerDialog(
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
                 ViewerTopChrome(
-                    currentPageOneBased = pagerState.currentPage + 1,
+                    currentPageOneBased = currentPage + 1,
                     totalPages = images.size,
                     activeScale = activeScale,
-                    onResetZoom = { resetZoomSignal += 1 },
+                    onResetZoom = { resetZoomTargetPage = currentPage },
                     onClose = onDismissRequest,
                 )
             }
@@ -231,9 +239,11 @@ fun FullscreenImageViewerDialog(
 @Composable
 private fun ZoomableGalleryImagePage(
     image: GalleryImage,
+    pagerState: PagerState,
     isCurrentPage: Boolean,
     isSettledPage: Boolean,
-    resetZoomSignal: Int,
+    resetZoomRequested: Boolean,
+    onResetZoomConsumed: () -> Unit,
     reduceMotion: Boolean,
     onScaleChanged: (Float) -> Unit,
     onSingleTap: () -> Unit,
@@ -244,6 +254,7 @@ private fun ZoomableGalleryImagePage(
     val motionScheme = MaterialTheme.motionScheme
     val currentOnScaleChanged by rememberUpdatedState(onScaleChanged)
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
+    val currentOnResetZoomConsumed by rememberUpdatedState(onResetZoomConsumed)
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var intrinsicSize by remember(image.imageUrl) { mutableStateOf<IntSize?>(null) }
@@ -269,6 +280,21 @@ private fun ZoomableGalleryImagePage(
     var scale by remember(image.imageUrl) { mutableFloatStateOf(ImageViewerZoomMath.MIN_ZOOM) }
     var offsetX by remember(image.imageUrl) { mutableFloatStateOf(0f) }
     var offsetY by remember(image.imageUrl) { mutableFloatStateOf(0f) }
+    var zoomAnimJob by remember(image.imageUrl) { mutableStateOf<Job?>(null) }
+
+    fun resetToScaleOne() {
+        zoomAnimJob?.cancel()
+        zoomAnimJob = null
+        val (initX, initY) = ImageViewerZoomMath.initialOffsetForScale1(
+            fitted = fitted,
+            viewportWidth = viewportSize.width.toFloat(),
+            viewportHeight = viewportSize.height.toFloat(),
+        )
+        scale = ImageViewerZoomMath.MIN_ZOOM
+        offsetX = initX
+        offsetY = initY
+        currentOnScaleChanged(ImageViewerZoomMath.MIN_ZOOM)
+    }
 
     LaunchedEffect(fitted, viewportSize) {
         if (scale <= 1.01f && viewportSize.width > 0 && viewportSize.height > 0) {
@@ -284,29 +310,14 @@ private fun ZoomableGalleryImagePage(
 
     LaunchedEffect(isSettledPage, isCurrentPage) {
         if (!isCurrentPage && !isSettledPage && scale > 1.01f) {
-            val (initX, initY) = ImageViewerZoomMath.initialOffsetForScale1(
-                fitted = fitted,
-                viewportWidth = viewportSize.width.toFloat(),
-                viewportHeight = viewportSize.height.toFloat(),
-            )
-            scale = ImageViewerZoomMath.MIN_ZOOM
-            offsetX = initX
-            offsetY = initY
-            currentOnScaleChanged(ImageViewerZoomMath.MIN_ZOOM)
+            resetToScaleOne()
         }
     }
 
-    LaunchedEffect(resetZoomSignal) {
-        if (resetZoomSignal > 0) {
-            val (initX, initY) = ImageViewerZoomMath.initialOffsetForScale1(
-                fitted = fitted,
-                viewportWidth = viewportSize.width.toFloat(),
-                viewportHeight = viewportSize.height.toFloat(),
-            )
-            scale = ImageViewerZoomMath.MIN_ZOOM
-            offsetX = initX
-            offsetY = initY
-            currentOnScaleChanged(ImageViewerZoomMath.MIN_ZOOM)
+    LaunchedEffect(resetZoomRequested) {
+        if (resetZoomRequested) {
+            resetToScaleOne()
+            currentOnResetZoomConsumed()
         }
     }
 
@@ -315,7 +326,8 @@ private fun ZoomableGalleryImagePage(
             .data(image.imageUrl)
             .apply {
                 if (reduceMotion) {
-                    repeatCount(0)
+                    // Force static bitmap decode so animated GIF/WebP freezes strictly on frame 0
+                    decoderFactory(BitmapFactoryDecoder.Factory())
                 }
             }
             .build()
@@ -324,13 +336,17 @@ private fun ZoomableGalleryImagePage(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .clipToBounds()
             .onSizeChanged { viewportSize = it }
             .pointerInput(fitted, viewportSize, reduceMotion) {
                 detectTapGestures(
                     onTap = { currentOnSingleTap() },
                     onDoubleTap = { tapOffset ->
+                        zoomAnimJob?.cancel()
                         val target = ImageViewerZoomMath.computeDoubleTapTransform(
                             currentScale = scale,
+                            currentOffsetX = offsetX,
+                            currentOffsetY = offsetY,
                             tapX = tapOffset.x,
                             tapY = tapOffset.y,
                             viewportWidth = viewportSize.width.toFloat(),
@@ -343,30 +359,55 @@ private fun ZoomableGalleryImagePage(
                             offsetY = target.offsetY
                             currentOnScaleChanged(target.scale)
                         } else {
-                            scope.launch {
-                                val startScale = scale
-                                val startX = offsetX
-                                val startY = offsetY
+                            val vpW = viewportSize.width.toFloat()
+                            val vpH = viewportSize.height.toFloat()
+                            val startScale = scale
+                            val startX = offsetX
+                            val startY = offsetY
+                            zoomAnimJob = scope.launch {
                                 val anim = Animatable(0f)
                                 anim.animateTo(
                                     targetValue = 1f,
                                     animationSpec = motionScheme.defaultSpatialSpec(),
                                 ) {
                                     val t = value
-                                    scale = startScale + (target.scale - startScale) * t
-                                    offsetX = startX + (target.offsetX - startX) * t
-                                    offsetY = startY + (target.offsetY - startY) * t
-                                    currentOnScaleChanged(scale)
+                                    val clampedScale = ImageViewerZoomMath.clampZoom(
+                                        startScale + (target.scale - startScale) * t,
+                                    )
+                                    val bounds = ImageViewerZoomMath.computeMaxPanBounds(
+                                        fittedWidth = fitted.width,
+                                        fittedHeight = fitted.height,
+                                        scale = clampedScale,
+                                        viewportWidth = vpW,
+                                        viewportHeight = vpH,
+                                    )
+                                    val (clampedX, clampedY) = ImageViewerZoomMath.clampOffset(
+                                        offsetX = startX + (target.offsetX - startX) * t,
+                                        offsetY = startY + (target.offsetY - startY) * t,
+                                        bounds = bounds,
+                                    )
+                                    scale = clampedScale
+                                    offsetX = clampedX
+                                    offsetY = clampedY
+                                    currentOnScaleChanged(clampedScale)
                                 }
                             }
                         }
                     },
                 )
             }
-            .pointerInput(fitted, viewportSize) {
+            .pointerInput(fitted, viewportSize, pagerState) {
+                val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
+                    var pagerHandoffActive = false
+                    var pastTouchSlop = false
+                    var delegatedToNativePager = false
+                    var accumulatedDx = 0f
+                    var accumulatedDy = 0f
                     try {
                         awaitFirstDown(requireUnconsumed = false)
+                        zoomAnimJob?.cancel()
+                        zoomAnimJob = null
                         do {
                             val event = awaitPointerEvent()
                             val pressedChanges = event.changes.filter { it.pressed }
@@ -379,29 +420,62 @@ private fun ZoomableGalleryImagePage(
                             val vpH = viewportSize.height.toFloat()
 
                             if (pointerCount >= 2) {
-                                val newScale = ImageViewerZoomMath.clampZoom(scale * zoomChange)
-                                val bounds = ImageViewerZoomMath.computeMaxPanBounds(
-                                    fittedWidth = fitted.width,
-                                    fittedHeight = fitted.height,
-                                    scale = newScale,
+                                delegatedToNativePager = false
+                                pastTouchSlop = true
+                                val centroid = event.calculateCentroid(useCurrent = true)
+                                val transformed = ImageViewerZoomMath.applyPinchTransform(
+                                    currentScale = scale,
+                                    currentOffsetX = offsetX,
+                                    currentOffsetY = offsetY,
+                                    zoomFactor = zoomChange,
+                                    panX = panChange.x,
+                                    panY = panChange.y,
+                                    centroidX = centroid.x,
+                                    centroidY = centroid.y,
                                     viewportWidth = vpW,
                                     viewportHeight = vpH,
+                                    fitted = fitted,
                                 )
-                                val (clampedX, clampedY) = ImageViewerZoomMath.clampOffset(
-                                    offsetX = offsetX + panChange.x,
-                                    offsetY = offsetY + panChange.y,
-                                    bounds = bounds,
-                                )
-                                scale = newScale
-                                offsetX = clampedX
-                                offsetY = clampedY
-                                currentOnScaleChanged(newScale)
+                                scale = transformed.scale
+                                offsetX = transformed.offsetX
+                                offsetY = transformed.offsetY
+                                currentOnScaleChanged(transformed.scale)
                                 event.changes.forEach { change ->
                                     if (change.positionChanged()) {
                                         change.consume()
                                     }
                                 }
-                            } else if (panChange.x != 0f || panChange.y != 0f) {
+                            } else if (!delegatedToNativePager && (panChange.x != 0f || panChange.y != 0f)) {
+                                if (!pastTouchSlop) {
+                                    accumulatedDx += panChange.x
+                                    accumulatedDy += panChange.y
+                                    if (hypot(accumulatedDx, accumulatedDy) <= touchSlop) {
+                                        continue
+                                    }
+                                    pastTouchSlop = true
+                                    val bounds = ImageViewerZoomMath.computeMaxPanBounds(
+                                        fittedWidth = fitted.width,
+                                        fittedHeight = fitted.height,
+                                        scale = scale,
+                                        viewportWidth = vpW,
+                                        viewportHeight = vpH,
+                                    )
+                                    val canPanAnyAxis = bounds.maxX > ImageViewerZoomMath.EDGE_HANDOFF_EPSILON ||
+                                        bounds.maxY > ImageViewerZoomMath.EDGE_HANDOFF_EPSILON
+                                    val initialHandoff = ImageViewerZoomMath.shouldHandoffHorizontalDragToPager(
+                                        scale = scale,
+                                        offsetX = offsetX,
+                                        maxOffsetX = bounds.maxX,
+                                        dragDeltaX = accumulatedDx,
+                                        dragDeltaY = accumulatedDy,
+                                    )
+                                    if (!canPanAnyAxis || initialHandoff) {
+                                        // Leave unconsumed so HorizontalPager owns the swipe natively
+                                        delegatedToNativePager = true
+                                        continue
+                                    }
+                                }
+
                                 val bounds = ImageViewerZoomMath.computeMaxPanBounds(
                                     fittedWidth = fitted.width,
                                     fittedHeight = fitted.height,
@@ -409,27 +483,34 @@ private fun ZoomableGalleryImagePage(
                                     viewportWidth = vpW,
                                     viewportHeight = vpH,
                                 )
-                                val canPanAnyAxis = bounds.maxX > ImageViewerZoomMath.EDGE_HANDOFF_EPSILON ||
-                                    bounds.maxY > ImageViewerZoomMath.EDGE_HANDOFF_EPSILON
-                                val shouldHandoff = ImageViewerZoomMath.shouldHandoffHorizontalDragToPager(
-                                    scale = scale,
-                                    offsetX = offsetX,
-                                    maxOffsetX = bounds.maxX,
-                                    dragDeltaX = panChange.x,
-                                    dragDeltaY = panChange.y,
+                                val rawNextX = offsetX + panChange.x
+                                val rawNextY = offsetY + panChange.y
+                                val (clampedX, clampedY) = ImageViewerZoomMath.clampOffset(
+                                    offsetX = rawNextX,
+                                    offsetY = rawNextY,
+                                    bounds = bounds,
                                 )
-                                if (canPanAnyAxis && !shouldHandoff) {
-                                    val (clampedX, clampedY) = ImageViewerZoomMath.clampOffset(
-                                        offsetX = offsetX + panChange.x,
-                                        offsetY = offsetY + panChange.y,
-                                        bounds = bounds,
-                                    )
-                                    offsetX = clampedX
-                                    offsetY = clampedY
-                                    event.changes.forEach { change ->
-                                        if (change.positionChanged()) {
-                                            change.consume()
-                                        }
+                                val overflowX = rawNextX - clampedX
+                                offsetX = clampedX
+                                offsetY = clampedY
+
+                                // Continuous mid-drag edge handoff: forward horizontal overflow to HorizontalPager
+                                if (pagerHandoffActive || (abs(overflowX) > 0.5f && abs(panChange.x) > abs(panChange.y))) {
+                                    val deltaToPager = if (pagerHandoffActive && abs(overflowX) <= 0.5f) {
+                                        // Allow dragging back before committing page flip
+                                        if (pagerState.currentPageOffsetFraction != 0f) -panChange.x else 0f
+                                    } else {
+                                        -overflowX
+                                    }
+                                    if (deltaToPager != 0f) {
+                                        pagerHandoffActive = true
+                                        pagerState.dispatchRawDelta(deltaToPager)
+                                    }
+                                }
+
+                                event.changes.forEach { change ->
+                                    if (change.positionChanged()) {
+                                        change.consume()
                                     }
                                 }
                             }
@@ -445,6 +526,18 @@ private fun ZoomableGalleryImagePage(
                         val (clampedX, clampedY) = ImageViewerZoomMath.clampOffset(offsetX, offsetY, bounds)
                         offsetX = clampedX
                         offsetY = clampedY
+
+                        if (pagerHandoffActive && abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+                            val fraction = pagerState.currentPageOffsetFraction
+                            val targetPage = when {
+                                fraction > 0.2f -> (pagerState.currentPage + 1).coerceAtMost(pagerState.pageCount - 1)
+                                fraction < -0.2f -> (pagerState.currentPage - 1).coerceAtLeast(0)
+                                else -> pagerState.currentPage
+                            }
+                            scope.launch {
+                                pagerState.animateScrollToPage(targetPage)
+                            }
+                        }
                     }
                 }
             },
@@ -526,11 +619,11 @@ private fun ViewerTopChrome(
                 shape = CircleShape,
                 color = Color.White.copy(alpha = 0.18f),
                 contentColor = Color.White,
-                modifier = Modifier.heightIn(min = 36.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.reader_image_zoom_reset, activeScale),
@@ -570,8 +663,6 @@ private fun ViewerBottomChrome(
                 text = captionText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.9f),
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 96.dp)

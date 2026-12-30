@@ -1,6 +1,7 @@
 package com.arvinsyt.loomfeed.feature.reader
 
 import android.annotation.SuppressLint
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -36,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.arvinsyt.loomfeed.R
@@ -109,6 +113,14 @@ internal class ComplexTableSandboxWebViewClient(
     )
 }
 
+@Composable
+internal fun formatComplexTableSummary(table: ArticleBodyBlock.ComplexTable): String =
+    if (table.hasMergedCells) {
+        stringResource(R.string.reader_complex_table_summary_merged, table.columnCount, table.rowCount)
+    } else {
+        stringResource(R.string.reader_complex_table_summary, table.columnCount, table.rowCount)
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ComplexTableSandboxDialog(
@@ -134,11 +146,7 @@ internal fun ComplexTableSandboxDialog(
         )
     }
 
-    val summary = if (table.hasMergedCells) {
-        stringResource(R.string.reader_complex_table_summary_merged, table.columnCount, table.rowCount)
-    } else {
-        stringResource(R.string.reader_complex_table_summary, table.columnCount, table.rowCount)
-    }
+    val summary = formatComplexTableSummary(table)
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -147,6 +155,25 @@ internal fun ComplexTableSandboxDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val view = LocalView.current
+        DisposableEffect(view, palette.isDark) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            val controller = window?.let { WindowInsetsControllerCompat(it, view) }
+            val previousLightStatus = controller?.isAppearanceLightStatusBars
+            val previousLightNav = controller?.isAppearanceLightNavigationBars
+            val useLightIcons = !palette.isDark
+            controller?.isAppearanceLightStatusBars = useLightIcons
+            controller?.isAppearanceLightNavigationBars = useLightIcons
+            onDispose {
+                if (previousLightStatus != null) {
+                    controller.isAppearanceLightStatusBars = previousLightStatus
+                }
+                if (previousLightNav != null) {
+                    controller.isAppearanceLightNavigationBars = previousLightNav
+                }
+            }
+        }
+
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = colorScheme.surface,
@@ -186,20 +213,7 @@ internal fun ComplexTableSandboxDialog(
                 )
             },
         ) { innerPadding ->
-            val webViewRef = remember { arrayOfNulls<WebView>(1) }
             val loadedHtmlRef = remember { arrayOfNulls<String>(1) }
-
-            DisposableEffect(Unit) {
-                onDispose {
-                    webViewRef[0]?.let { wv ->
-                        wv.stopLoading()
-                        wv.loadUrl("about:blank")
-                        wv.destroy()
-                    }
-                    webViewRef[0] = null
-                    loadedHtmlRef[0] = null
-                }
-            }
 
             AndroidView(
                 modifier = Modifier
@@ -223,7 +237,6 @@ internal fun ComplexTableSandboxDialog(
                             null,
                         )
                         loadedHtmlRef[0] = htmlDocument
-                        webViewRef[0] = this
                     }
                 },
                 update = { webView ->
@@ -239,6 +252,14 @@ internal fun ComplexTableSandboxDialog(
                         loadedHtmlRef[0] = htmlDocument
                     }
                 },
+                onRelease = { webView ->
+                    webView.stopLoading()
+                    webView.webViewClient = WebViewClient()
+                    (webView.parent as? ViewGroup)?.removeView(webView)
+                    webView.removeAllViews()
+                    webView.destroy()
+                    loadedHtmlRef[0] = null
+                },
             )
         }
     }
@@ -251,7 +272,6 @@ private fun ColorScheme.toComplexTableThemePalette(): ComplexTableThemePalette =
         surfaceContainerLowHex = surfaceContainerLow.toCssHex(),
         surfaceContainerHighHex = surfaceContainerHigh.toCssHex(),
         onSurfaceHex = onSurface.toCssHex(),
-        onSurfaceVariantHex = onSurfaceVariant.toCssHex(),
         outlineVariantHex = outlineVariant.toCssHex(),
         primaryHex = primary.toCssHex(),
     )

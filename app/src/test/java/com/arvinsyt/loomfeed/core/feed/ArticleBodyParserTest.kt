@@ -330,6 +330,7 @@ class ArticleBodyParserTest {
               </a>
               <figcaption>第一张带链图</figcaption>
             </figure>
+            <p><a href="https://example.com/badge"><img src="https://example.com/badge.png" alt="小徽章" width="88" height="31" /></a></p>
             <blockquote>
               <p>引用说明</p>
               <img src="https://example.com/2.gif" alt="引用动图" />
@@ -364,13 +365,15 @@ class ArticleBodyParserTest {
         assertEquals("第一张带链图", parsed.galleryImages[0].caption)
 
         val topImage = parsed.blocks[0] as ArticleBodyBlock.ImageBlock
-        val quoteImage = (parsed.blocks[1] as ArticleBodyBlock.Blockquote).blocks[1] as ArticleBodyBlock.ImageBlock
-        val listBlock = parsed.blocks[2] as ArticleBodyBlock.ListBlock
+        val smallBadge = parsed.blocks[1] as ArticleBodyBlock.ImageBlock
+        val quoteImage = (parsed.blocks[2] as ArticleBodyBlock.Blockquote).blocks[1] as ArticleBodyBlock.ImageBlock
+        val listBlock = parsed.blocks[3] as ArticleBodyBlock.ListBlock
         val listImage = listBlock.items.single().images.single()
         val nestedImage = listBlock.items.single().nestedLists.single().items.single().images.single()
-        val lastImage = parsed.blocks[3] as ArticleBodyBlock.ImageBlock
+        val lastImage = parsed.blocks[4] as ArticleBodyBlock.ImageBlock
 
         assertEquals(0, topImage.galleryIndex)
+        assertEquals(-1, smallBadge.galleryIndex)
         assertEquals(1, quoteImage.galleryIndex)
         assertEquals(2, listImage.galleryIndex)
         assertEquals(3, nestedImage.galleryIndex)

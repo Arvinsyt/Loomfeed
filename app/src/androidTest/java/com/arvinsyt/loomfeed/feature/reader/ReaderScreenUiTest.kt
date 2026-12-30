@@ -113,28 +113,14 @@ class ReaderScreenUiTest {
                         activeFootnote = activeFootnote,
                     ),
                     nowEpochMillis = nowMs,
-                    onNavigateBack = {},
-                    onToggleStarred = {},
-                    onShareArticle = {},
-                    onOpenLink = { openedUrls += it },
-                    onOpenFootnote = { id -> activeFootnote = currentParsed.footnotes[id] },
-                    onDismissFootnote = { activeFootnote = null },
-                    onNavigatePrevious = { current = articleOne },
-                    onNavigateNext = { current = articleTwo },
-                    onCodeCopied = { codeCopiedCalled = true },
-                    onOpenComplexTable = {},
-                    onDismissComplexTable = {},
-                    onOpenImage = {},
-                    onDismissImageViewer = {},
-                    onLongPressImage = {},
-                    onDismissImageContextMenu = {},
-                    onViewContextMenuImage = {},
-                    onSaveImage = {},
-                    onShareImage = {},
-                    onConfirmUnstarDetached = {},
-                    onDismissUnstarDetached = {},
-                    onMessageShown = {},
-                    onViewerMessageShown = {},
+                    callbacks = ReaderScreenCallbacks(
+                        onOpenLink = { openedUrls += it },
+                        onOpenFootnote = { id -> activeFootnote = currentParsed.footnotes[id] },
+                        onDismissFootnote = { activeFootnote = null },
+                        onNavigatePrevious = { current = articleOne },
+                        onNavigateNext = { current = articleTwo },
+                        onCodeCopied = { codeCopiedCalled = true },
+                    ),
                 )
             }
         }
@@ -224,28 +210,9 @@ class ReaderScreenUiTest {
                                 parsedBody = ArticleBodyParser.parseSync("<p>这是阅读页正文段落。</p>"),
                             ),
                             nowEpochMillis = nowMs,
-                            onNavigateBack = onNavigateBack,
-                            onToggleStarred = {},
-                            onShareArticle = {},
-                            onOpenLink = {},
-                            onOpenFootnote = {},
-                            onDismissFootnote = {},
-                            onNavigatePrevious = {},
-                            onNavigateNext = {},
-                            onCodeCopied = {},
-                            onOpenComplexTable = {},
-                            onDismissComplexTable = {},
-                            onOpenImage = {},
-                            onDismissImageViewer = {},
-                            onLongPressImage = {},
-                            onDismissImageContextMenu = {},
-                            onViewContextMenuImage = {},
-                            onSaveImage = {},
-                            onShareImage = {},
-                            onConfirmUnstarDetached = {},
-                            onDismissUnstarDetached = {},
-                            onMessageShown = {},
-                            onViewerMessageShown = {},
+                            callbacks = ReaderScreenCallbacks(
+                                onNavigateBack = onNavigateBack,
+                            ),
                         )
                     },
                 )
@@ -307,28 +274,10 @@ class ReaderScreenUiTest {
                         activeComplexTable = activeTable,
                     ),
                     nowEpochMillis = nowMs,
-                    onNavigateBack = {},
-                    onToggleStarred = {},
-                    onShareArticle = {},
-                    onOpenLink = {},
-                    onOpenFootnote = {},
-                    onDismissFootnote = {},
-                    onNavigatePrevious = {},
-                    onNavigateNext = {},
-                    onCodeCopied = {},
-                    onOpenComplexTable = { activeTable = it },
-                    onDismissComplexTable = { activeTable = null },
-                    onOpenImage = {},
-                    onDismissImageViewer = {},
-                    onLongPressImage = {},
-                    onDismissImageContextMenu = {},
-                    onViewContextMenuImage = {},
-                    onSaveImage = {},
-                    onShareImage = {},
-                    onConfirmUnstarDetached = {},
-                    onDismissUnstarDetached = {},
-                    onMessageShown = {},
-                    onViewerMessageShown = {},
+                    callbacks = ReaderScreenCallbacks(
+                        onOpenComplexTable = { activeTable = it },
+                        onDismissComplexTable = { activeTable = null },
+                    ),
                 )
             }
         }
@@ -406,37 +355,25 @@ class ReaderScreenUiTest {
                         contextMenuImage = menuImage,
                     ),
                     nowEpochMillis = nowMs,
-                    onNavigateBack = {},
-                    onToggleStarred = {},
-                    onShareArticle = {},
-                    onOpenLink = { openedLinks += it },
-                    onOpenFootnote = {},
-                    onDismissFootnote = {},
-                    onNavigatePrevious = {},
-                    onNavigateNext = {},
-                    onCodeCopied = {},
-                    onOpenComplexTable = {},
-                    onDismissComplexTable = {},
-                    onOpenImage = { viewerIndex = it },
-                    onDismissImageViewer = { viewerIndex = null },
-                    onLongPressImage = { menuImage = it },
-                    onDismissImageContextMenu = { menuImage = null },
-                    onViewContextMenuImage = {
-                        viewerIndex = menuImage?.galleryIndex
-                        menuImage = null
-                    },
-                    onSaveImage = {
-                        savedUrls += it
-                        menuImage = null
-                    },
-                    onShareImage = {
-                        sharedUrls += it
-                        menuImage = null
-                    },
-                    onConfirmUnstarDetached = {},
-                    onDismissUnstarDetached = {},
-                    onMessageShown = {},
-                    onViewerMessageShown = {},
+                    callbacks = ReaderScreenCallbacks(
+                        onOpenLink = { openedLinks += it },
+                        onOpenImage = { viewerIndex = it },
+                        onDismissImageViewer = { viewerIndex = null },
+                        onLongPressImage = { menuImage = it },
+                        onDismissImageContextMenu = { menuImage = null },
+                        onViewContextMenuImage = {
+                            viewerIndex = menuImage?.galleryIndex
+                            menuImage = null
+                        },
+                        onSaveImage = {
+                            savedUrls += it
+                            menuImage = null
+                        },
+                        onShareImage = {
+                            sharedUrls += it
+                            menuImage = null
+                        },
+                    ),
                 )
             }
         }

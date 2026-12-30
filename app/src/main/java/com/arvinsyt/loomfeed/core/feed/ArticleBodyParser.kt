@@ -56,6 +56,7 @@ class ArticleBodyParser(
         private const val DEFAULT_CACHE_SIZE = 10
         private const val SIMPLE_TABLE_MAX_COLUMNS = 4
         private const val SIMPLE_TABLE_MAX_ROWS = 20
+        private const val REGULAR_IMAGE_MIN_DECLARED_PX = 120
 
         private val LANGUAGE_CLASS_REGEX = Regex("""(?:^|\s)(?:language|lang)-([a-zA-Z0-9_+#.-]+)""")
         private val FOOTNOTE_ID_REGEX = Regex("""(?i)^(fn|footnote|note|endnote|ref|cite|bib)(?:[-_:.]|\d).*""")
@@ -106,11 +107,7 @@ class ArticleBodyParser(
             galleryOut: MutableList<ArticleBodyBlock.ImageBlock>,
         ): List<ArticleBodyBlock> = blocks.map { block ->
             when (block) {
-                is ArticleBodyBlock.ImageBlock -> {
-                    val indexed = block.copy(galleryIndex = galleryOut.size)
-                    galleryOut += indexed
-                    indexed
-                }
+                is ArticleBodyBlock.ImageBlock -> indexImageBlock(block, galleryOut)
 
                 is ArticleBodyBlock.Blockquote -> {
                     block.copy(blocks = assignGalleryIndices(block.blocks, galleryOut))
@@ -128,15 +125,35 @@ class ArticleBodyParser(
             items: List<ListItemBlock>,
             galleryOut: MutableList<ArticleBodyBlock.ImageBlock>,
         ): List<ListItemBlock> = items.map { item ->
-            val indexedImages = item.images.map { img ->
-                val indexed = img.copy(galleryIndex = galleryOut.size)
-                galleryOut += indexed
-                indexed
-            }
+            val indexedImages = item.images.map { img -> indexImageBlock(img, galleryOut) }
             val indexedNested = item.nestedLists.map { nested ->
                 nested.copy(items = assignListItemGalleryIndices(nested.items, galleryOut))
             }
             item.copy(images = indexedImages, nestedLists = indexedNested)
+        }
+
+        private fun indexImageBlock(
+            block: ArticleBodyBlock.ImageBlock,
+            galleryOut: MutableList<ArticleBodyBlock.ImageBlock>,
+        ): ArticleBodyBlock.ImageBlock {
+            if (!isGalleryEligibleImage(block)) {
+                return block.copy(galleryIndex = -1)
+            }
+            val indexed = block.copy(galleryIndex = galleryOut.size)
+            galleryOut += indexed
+            return indexed
+        }
+
+        private fun isGalleryEligibleImage(block: ArticleBodyBlock.ImageBlock): Boolean {
+            val w = block.widthPx
+            val h = block.heightPx
+            if (w == null && h == null) return true
+            val maxDeclared = when {
+                w != null && h != null -> maxOf(w, h)
+                w != null -> w
+                else -> h!!
+            }
+            return maxDeclared >= REGULAR_IMAGE_MIN_DECLARED_PX
         }
 
         private class FootnoteIndex(

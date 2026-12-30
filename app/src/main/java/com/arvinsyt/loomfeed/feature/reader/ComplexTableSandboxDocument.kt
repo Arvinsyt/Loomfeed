@@ -6,29 +6,31 @@ import org.jsoup.nodes.Document
 import org.jsoup.safety.Cleaner
 import org.jsoup.safety.Safelist
 import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.Locale
 
-data class ComplexTableThemePalette(
+internal data class ComplexTableThemePalette(
     val isDark: Boolean,
     val surfaceHex: String,
     val surfaceContainerLowHex: String,
     val surfaceContainerHighHex: String,
     val onSurfaceHex: String,
-    val onSurfaceVariantHex: String,
     val outlineVariantHex: String,
     val primaryHex: String,
 )
 
-sealed interface ComplexTableNavigationDecision {
+internal sealed interface ComplexTableNavigationDecision {
     data class OpenExternalLink(val url: String) : ComplexTableNavigationDecision
     data class OpenFootnote(val footnoteId: String) : ComplexTableNavigationDecision
     data object Block : ComplexTableNavigationDecision
 }
 
-object ComplexTableSandboxDocument {
+internal object ComplexTableSandboxDocument {
 
     const val SANDBOX_HOST = "loomfeed.sandbox.invalid"
     const val SANDBOX_BASE_URL = "https://$SANDBOX_HOST/"
+    const val FRAGMENT_HOST = "loomfeed.fragment.invalid"
 
     private const val STRICT_CSP =
         "default-src 'none'; " +
@@ -43,7 +45,7 @@ object ComplexTableSandboxDocument {
             "base-uri 'none'; " +
             "form-action 'none';"
 
-    private val SAFE_FRAGMENT_HREF_REGEX = Regex("^#[A-Za-z0-9_.:-]+$")
+    private val SAFE_FRAGMENT_HREF_REGEX = Regex("^#[^\\s<>\"']+$")
 
     private val TABLE_SANDBOX_SAFELIST: Safelist = Safelist.none()
         .addTags(
@@ -70,26 +72,18 @@ object ComplexTableSandboxDocument {
     ): String {
         val safeBase = baseUrl?.trim().orEmpty()
         val dirtyDoc = Jsoup.parseBodyFragment(rawTableHtml, safeBase)
-        val preservedFragments = mutableMapOf<String, String>()
-        var markerIndex = 0
+        // Rewrite bare #fragment anchors onto a distinct synthetic .invalid origin so WebView
+        // treats clicks as cross-origin navigations and always invokes shouldOverrideUrlLoading().
         for (anchor in dirtyDoc.select("a[href]")) {
             val href = anchor.attr("href").trim()
             if (SAFE_FRAGMENT_HREF_REGEX.matches(href)) {
-                val token = "https://loomfeed.fragment.invalid/${markerIndex++}$href"
-                preservedFragments[token] = href
-                anchor.attr("href", token)
+                val encodedFragment = URLEncoder.encode(href.substring(1), "UTF-8")
+                    .replace("+", "%20")
+                anchor.attr("href", "https://$FRAGMENT_HOST/#$encodedFragment")
             }
         }
 
         val cleanDoc = Cleaner(TABLE_SANDBOX_SAFELIST).clean(dirtyDoc)
-        if (preservedFragments.isNotEmpty()) {
-            for (anchor in cleanDoc.select("a[href]")) {
-                val original = preservedFragments[anchor.attr("href")]
-                if (original != null) {
-                    anchor.attr("href", original)
-                }
-            }
-        }
         cleanDoc.outputSettings(OUTPUT_SETTINGS)
         val cleanTableHtml = cleanDoc.body().html().trim()
         val colorSchemeName = if (palette.isDark) "dark" else "light"
@@ -182,7 +176,7 @@ object ComplexTableSandboxDocument {
     }
 }
 
-object ComplexTableNavigationPolicy {
+internal object ComplexTableNavigationPolicy {
 
     fun decide(
         requestUrl: String?,
@@ -194,7 +188,7 @@ object ComplexTableNavigationPolicy {
 
         if (trimmed.startsWith("#")) {
             return resolveFragment(
-                fragment = trimmed.substring(1).trim(),
+                fragment = decodeFragment(trimmed.substring(1).trim()),
                 articleBaseUrl = articleBaseUrl,
                 knownFootnoteIds = knownFootnoteIds,
             )
@@ -213,15 +207,26 @@ object ComplexTableNavigationPolicy {
         val host = parsed.host?.lowercase(Locale.ROOT).orEmpty()
         if (host.isEmpty()) return ComplexTableNavigationDecision.Block
 
-        if (host == ComplexTableSandboxDocument.SANDBOX_HOST || host == "loomfeed.fragment.invalid") {
-            val fragment = parsed.rawFragment?.trim().orEmpty()
+        if (host == ComplexTableSandboxDocument.SANDBOX_HOST || host == ComplexTableSandboxDocument.FRAGMENT_HOST) {
+            val rawFragment = parsed.rawFragment?.trim().orEmpty()
             val path = parsed.rawPath.orEmpty()
             val query = parsed.rawQuery?.let { "?$it" }.orEmpty()
             val isRootOnly = path.isEmpty() || path == "/"
             if (isRootOnly && query.isEmpty()) {
-                return if (fragment.isNotEmpty()) {
+                return if (rawFragment.isNotEmpty()) {
                     resolveFragment(
-                        fragment = fragment,
+                        fragment = decodeFragment(rawFragment),
+                        articleBaseUrl = articleBaseUrl,
+                        knownFootnoteIds = knownFootnoteIds,
+                    )
+                } else {
+                    ComplexTableNavigationDecision.Block
+                }
+            }
+            if (host == ComplexTableSandboxDocument.FRAGMENT_HOST) {
+                return if (rawFragment.isNotEmpty()) {
+                    resolveFragment(
+                        fragment = decodeFragment(rawFragment),
                         articleBaseUrl = articleBaseUrl,
                         knownFootnoteIds = knownFootnoteIds,
                     )
@@ -232,9 +237,9 @@ object ComplexTableNavigationPolicy {
             val relativeTarget = buildString {
                 append(path.removePrefix("/"))
                 append(query)
-                if (fragment.isNotEmpty()) {
+                if (rawFragment.isNotEmpty()) {
                     append('#')
-                    append(fragment)
+                    append(rawFragment)
                 }
             }
             val resolved = resolveAgainstBase(articleBaseUrl, relativeTarget)
@@ -246,18 +251,24 @@ object ComplexTableNavigationPolicy {
             return ComplexTableNavigationDecision.Block
         }
 
-        val fragment = parsed.rawFragment?.trim().orEmpty()
-        if (fragment.isNotEmpty() && fragment in knownFootnoteIds) {
-            val baseHost = articleBaseUrl?.let {
-                runCatching { URI(it.substringBefore('#')).host?.lowercase(Locale.ROOT) }.getOrNull()
-            }
-            if (baseHost == null || baseHost == host) {
-                return ComplexTableNavigationDecision.OpenFootnote(fragment)
+        val rawFragment = parsed.rawFragment?.trim().orEmpty()
+        if (rawFragment.isNotEmpty()) {
+            val decodedFragment = decodeFragment(rawFragment)
+            if (decodedFragment in knownFootnoteIds) {
+                val baseHost = articleBaseUrl?.let {
+                    runCatching { URI(it.substringBefore('#')).host?.lowercase(Locale.ROOT) }.getOrNull()
+                }
+                if (baseHost == null || baseHost == host) {
+                    return ComplexTableNavigationDecision.OpenFootnote(decodedFragment)
+                }
             }
         }
 
         return ComplexTableNavigationDecision.OpenExternalLink(trimmed)
     }
+
+    private fun decodeFragment(raw: String): String =
+        runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
 
     private fun resolveFragment(
         fragment: String,
