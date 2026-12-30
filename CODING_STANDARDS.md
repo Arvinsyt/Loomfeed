@@ -11,6 +11,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Inside `ViewModel` submit actions that rely on state sanitized by `combine` (such as a selected `Folder` ID validated against live folders), read from `uiState.value` rather than raw `localState.value` so concurrent deletions cannot wedge submission.
 - When deriving an open modal or sheet's `UiState` inside `combine` from live repository flows, validate the entity's precondition (such as `status == FeedStatus.FAILING`) in addition to existence so concurrent background updates dismiss stale sheets automatically.
 - Return structured `sealed interface` results for expected domain failures; keep user-facing Chinese copy in `strings.xml` and map errors in the UI layer.
+- Treat Compose `TextFieldState` as the single UI source of truth: push edits one-way to the `ViewModel` via `snapshotFlow { state.text.toString() }` and clear imperatively with `clearText()`, rather than mirroring async `StateFlow` text back inside `LaunchedEffect` (which races with fast typing and cancels active Chinese IME composition).
 
 ## Compose Accessibility, TalkBack & Image Fallbacks
 
@@ -48,6 +49,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - When scanning bounded streams (such as `5 MB` feeds/OPML or `1 MB` HTML `<head>`), match boundary markers with a fixed-size overlap window instead of copying `ByteArrayOutputStream.toByteArray()` inside the read loop.
 - Iterate by Unicode code points (`codePointAt` + `Character.charCount`), not UTF-16 `Char`, whenever filtering or sanitizing feed or user text so emojis and supplementary CJK characters survive intact.
 - Stored `bodyHtml` is sanitized during **Sync** against `xml:base`, `feed.canonicalUrl`, or an empty base URL, which may differ from `article.canonicalLink`; read-time HTML and link consumers (AST parsing, sandboxed table link interception) must tolerate same-host base differences and bare `#fragment` anchors rather than requiring exact `canonicalLink` prefix equality.
+- When wiring a newly populated derived table or index (such as `article_fts`) over an existing Room table on a shipped schema version, provide a migration or idempotent lazy backfill so pre-existing rows from earlier installs stay searchable and consistent.
 
 ## Android Platform & Dialog Lifecycles
 
@@ -57,4 +59,4 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 ## API Surface & Domain Vocabulary
 
 - Keep production visibility driven by production callers; avoid adding public helper functions whose only caller is a unit test.
-- Use the exact entity, state, and process terms defined in `GLOSSARY.md` across types, parameters, test names, and comments, avoiding the listed `_Avoid_` synonyms.
+- Use the exact entity, state, and process terms defined in `GLOSSARY.md` across types, parameters, test names, comments, and `strings.xml`, avoiding the listed `_Avoid_` synonyms.

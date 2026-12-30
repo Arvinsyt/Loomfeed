@@ -307,6 +307,33 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun productionDataAndFeatures_doNotReturnRawPagingDataEmpty() {
+        val pagingDataEmptyRegex = Regex("""\bPagingData\.empty\s*(?:<[^>]+>)?\s*\(""")
+        val targetDirs = listOf(
+            mainJavaRoot.resolve("core/data"),
+            mainJavaRoot.resolve("feature"),
+        )
+
+        val violations = targetDirs.flatMap { dir ->
+            kotlinFilesIn(dir).flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val codeLine = rawLine.substringBefore("//")
+                    if (pagingDataEmptyRegex.containsMatchIn(codeLine)) {
+                        "${file.relativeTo(repoRoot)}:${index + 1} uses PagingData.empty(); back empty Paging flows with a Pager and empty PagingSource so LoadStates settle cleanly"
+                    } else {
+                        null
+                    }
+                }
+            }
+        }
+
+        assertTrue(
+            "Raw PagingData.empty() violations in core/data or feature:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun splitTopLevelArgs(args: String): List<String> {
         val parts = mutableListOf<String>()
         val current = StringBuilder()
