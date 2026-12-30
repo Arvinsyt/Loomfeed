@@ -334,6 +334,30 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun productionCode_usesSelectableInsteadOfClickableForRadioButtonRows() {
+        val clickableStartRegex = Regex("""\bclickable\s*\(""")
+        val radioRoleRegex = Regex("""\bRole\.RadioButton\b""")
+
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            val content = file.readText()
+            clickableStartRegex.findAll(content).mapNotNull { match ->
+                val args = extractParenthesizedArgs(content, match.range.last)
+                if (radioRoleRegex.containsMatchIn(args)) {
+                    val lineNumber = content.substring(0, match.range.first).count { it == '\n' } + 1
+                    "${file.relativeTo(repoRoot)}:$lineNumber uses clickable(role = Role.RadioButton); use selectable(selected = ..., role = Role.RadioButton, onClick = ...) inside selectableGroup() so TalkBack exposes selection state"
+                } else {
+                    null
+                }
+            }.toList()
+        }
+
+        assertTrue(
+            "RadioButton clickable semantics violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun splitTopLevelArgs(args: String): List<String> {
         val parts = mutableListOf<String>()
         val current = StringBuilder()

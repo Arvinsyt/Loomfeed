@@ -63,6 +63,25 @@ function Invoke-ColdLaunchCheck([string]$ApkPath) {
     }
 }
 
+function Write-FailedInstrumentedTests {
+    $resultsDir = "app\build\outputs\androidTest-results\connected\debug"
+    if (-not (Test-Path $resultsDir)) { return }
+    Get-ChildItem $resultsDir -Filter "*.xml" | ForEach-Object {
+        try {
+            [xml]$doc = Get-Content $_.FullName
+            $failedCases = $doc.SelectNodes("//testcase[failure or error]")
+            foreach ($tc in $failedCases) {
+                Write-Host "FAILED: $($tc.classname)#$($tc.name)"
+                foreach ($node in $tc.SelectNodes("failure | error")) {
+                    Write-Host ($node.InnerText.Trim())
+                }
+            }
+        } catch {
+            Write-Host "Unable to parse $($_.Name): $_"
+        }
+    }
+}
+
 function Invoke-InstrumentedTests([bool]$IncludeReleaseBuild = $false) {
     & $adb uninstall $ApplicationId 2>$null | Out-Null
     $gradleTasks = @(":app:connectedDebugAndroidTest")
@@ -73,7 +92,10 @@ function Invoke-InstrumentedTests([bool]$IncludeReleaseBuild = $false) {
         $gradleTasks += ":app:assembleRelease"
     }
     & .\gradlew.bat @gradleTasks --no-daemon
-    if ($LASTEXITCODE -ne 0) { throw "connectedDebugAndroidTest failed" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-FailedInstrumentedTests
+        throw "connectedDebugAndroidTest failed"
+    }
     Get-ChildItem "app\build\outputs\androidTest-results\connected\debug" -Filter "*.xml" |
         ForEach-Object {
             Write-Host "=== $($_.Name) ==="
