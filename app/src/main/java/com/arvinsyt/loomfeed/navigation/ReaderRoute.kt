@@ -90,6 +90,7 @@ internal fun ReaderRoute(
             onSelectFontFamily = readerViewModel::setReaderFontFamily,
             onSelectThemeOption = readerViewModel::selectReaderThemeOption,
             onReadingPositionChanged = readerViewModel::onReadingPositionChanged,
+            onCancelPendingReadingProgress = readerViewModel::onCancelPendingReadingProgress,
             onReachedReadingBoundary = readerViewModel::onReachedReadingBoundary,
             onFlushReadingProgress = readerViewModel::flushPendingReadingProgress,
             onShareArticle = { article ->

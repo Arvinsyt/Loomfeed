@@ -13,7 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
-import com.arvinsyt.loomfeed.core.model.ThemeMode
+import com.arvinsyt.loomfeed.core.designsystem.isLoomfeedDarkTheme
 import com.arvinsyt.loomfeed.core.model.UserPreferences
 import com.arvinsyt.loomfeed.di.LoomfeedApplication
 import com.arvinsyt.loomfeed.navigation.LoomfeedApp
@@ -28,17 +28,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val preferences by userPreferencesRepository.preferences
                 .collectAsStateWithLifecycle(initialValue = UserPreferences())
-            val isSystemDark = isSystemInDarkTheme()
-            val effectiveDark = when (preferences.themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM -> isSystemDark
-            }
+            val effectiveDark = isLoomfeedDarkTheme(
+                themeMode = preferences.themeMode,
+                isSystemDark = isSystemInDarkTheme(),
+            )
             LaunchedEffect(effectiveDark) {
                 val barStyle = if (effectiveDark) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
                 } else {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    SystemBarStyle.light(
+                        scrim = Color.TRANSPARENT,
+                        darkScrim = DEFAULT_DARK_SCRIM_FOR_API_24_25,
+                    )
                 }
                 enableEdgeToEdge(
                     statusBarStyle = barStyle,
@@ -53,6 +54,11 @@ class MainActivity : ComponentActivity() {
                 LoomfeedApp()
             }
         }
+    }
+
+    private companion object {
+        // Matches AndroidX EdgeToEdge DefaultDarkScrim so API 24-25 white nav buttons remain legible
+        const val DEFAULT_DARK_SCRIM_FOR_API_24_25 = 0x801B1B1B.toInt()
     }
 }
 

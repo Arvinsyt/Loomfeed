@@ -451,7 +451,7 @@ class ReaderScreenUiTest {
                 isRead = true,
                 isStarred = false,
                 readingProgressBlockIndex = 8,
-                readingProgressBlockOffset = 0f,
+                readingProgressBlockOffset = 0.35f,
             ),
             feedDisplayTitle = "书刊志",
             feedFaviconUrl = null,
@@ -557,6 +557,18 @@ class ReaderScreenUiTest {
         composeRule.onNode(hasText(context.getString(R.string.theme_option_amoled)) and isToggleable()).assertIsOn()
 
         // Close sheet and verify anchor stayed on section 5 (did not jump back to top)
+        composeRule.onNodeWithText(context.getString(R.string.reader_action_close)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("第 5 节标题").assertIsDisplayed()
+
+        // Re-open Aa sheet and shrink from 20sp/1.9x down to 14sp/1.5x -> anchor still stays on section 5
+        composeRule.onNodeWithContentDescription(context.getString(R.string.reader_action_typography))
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("14") and isToggleable()).performClick()
+        composeRule.onNode(hasText(context.getString(R.string.reader_typography_line_height_compact)) and isToggleable())
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(context.getString(R.string.reader_action_close)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("第 5 节标题").assertIsDisplayed()

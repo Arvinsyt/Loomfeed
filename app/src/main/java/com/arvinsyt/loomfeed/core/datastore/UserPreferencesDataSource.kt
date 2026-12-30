@@ -137,41 +137,36 @@ class UserPreferencesDataSource(
 
     private fun Preferences.toUserPreferences(): UserPreferences {
         val defaults = UserPreferences()
-        val themeMode = this[KEY_THEME_MODE]
-            ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
-            ?: defaults.themeMode
         val fontSizeSp = this[KEY_READER_FONT_SIZE_SP]
             ?.let(UserPreferences::normalizeFontSizeSp)
             ?: defaults.readerFontSizeSp
         val lineHeight = this[KEY_READER_LINE_HEIGHT]
             ?.let(UserPreferences::normalizeLineHeight)
             ?: defaults.readerLineHeight
-        val fontFamily = this[KEY_READER_FONT_FAMILY]
-            ?.let { raw -> runCatching { ReaderFontFamily.valueOf(raw) }.getOrNull() }
-            ?: defaults.readerFontFamily
-        val backgroundSyncInterval = this[KEY_BACKGROUND_SYNC_INTERVAL]
-            ?.let { raw -> runCatching { BackgroundSyncInterval.valueOf(raw) }.getOrNull() }
-            ?: defaults.backgroundSyncInterval
-        val readRetentionPolicy = this[KEY_READ_RETENTION_POLICY]
-            ?.let { raw -> runCatching { ReadRetentionPolicy.valueOf(raw) }.getOrNull() }
-            ?: defaults.readRetentionPolicy
 
         return UserPreferences(
-            themeMode = themeMode,
+            themeMode = enumPreference(KEY_THEME_MODE, defaults.themeMode),
             useAmoledBlack = this[KEY_USE_AMOLED_BLACK] ?: defaults.useAmoledBlack,
             useDynamicColor = this[KEY_USE_DYNAMIC_COLOR] ?: defaults.useDynamicColor,
             readerFontSizeSp = fontSizeSp,
             readerLineHeight = lineHeight,
-            readerFontFamily = fontFamily,
+            readerFontFamily = enumPreference(KEY_READER_FONT_FAMILY, defaults.readerFontFamily),
             openLinksInCustomTabs = this[KEY_OPEN_LINKS_IN_CUSTOM_TABS] ?: defaults.openLinksInCustomTabs,
-            backgroundSyncInterval = backgroundSyncInterval,
+            backgroundSyncInterval = enumPreference(KEY_BACKGROUND_SYNC_INTERVAL, defaults.backgroundSyncInterval),
             syncWifiOnly = this[KEY_SYNC_WIFI_ONLY] ?: defaults.syncWifiOnly,
             loadImagesWifiOnly = this[KEY_LOAD_IMAGES_WIFI_ONLY] ?: defaults.loadImagesWifiOnly,
-            readRetentionPolicy = readRetentionPolicy,
+            readRetentionPolicy = enumPreference(KEY_READ_RETENTION_POLICY, defaults.readRetentionPolicy),
             lastGlobalSyncAtEpochMillis = this[KEY_LAST_GLOBAL_SYNC_AT],
             lastCleanupAtEpochMillis = this[KEY_LAST_CLEANUP_AT],
         )
     }
+
+    private inline fun <reified T : Enum<T>> Preferences.enumPreference(
+        key: Preferences.Key<String>,
+        default: T,
+    ): T = this[key]
+        ?.let { raw -> runCatching { enumValueOf<T>(raw) }.getOrNull() }
+        ?: default
 
     private companion object {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")

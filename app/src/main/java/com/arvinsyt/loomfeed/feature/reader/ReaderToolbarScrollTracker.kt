@@ -61,11 +61,6 @@ internal class ReaderToolbarScrollTracker(
         return isVisible
     }
 
-    fun resetForArticle(): Boolean {
-        revealAndReset()
-        return isVisible
-    }
-
     private fun revealAndReset() {
         isVisible = true
         downwardAccumulatorPx = 0f

@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Immutable
 sealed interface ReaderSnackbarMessage {
@@ -143,6 +145,12 @@ private data class PendingNavigationOrigin(
     val direction: NavigationDirection,
 )
 
+private data class PendingReadingProgress(
+    val articleId: Long,
+    val progress: ReadingProgress,
+    val generation: Long,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModel(
     private val initialArticleId: Long,
@@ -158,7 +166,11 @@ class ReaderViewModel(
     private var nextMessageId = 0L
     private var parseJob: Job? = null
     private var progressSaveJob: Job? = null
-    private var pendingProgressUpdate: Pair<Long, ReadingProgress>? = null
+    private val progressGenerations = mutableMapOf<Long, Long>()
+    private var pendingProgressUpdate: PendingReadingProgress? = null
+    private var hasNonZeroOrPendingProgress = false
+    private val progressWriteMutex = Mutex()
+    private val progressPersistenceScope = CoroutineScope(SupervisorJob() + dispatcherProvider.io)
     private var lastParsedKey: ParsedBodyKey? = null
     private var pendingNavigation: PendingNavigationOrigin? = null
     private val autoMarkedReadIds = mutableSetOf<Long>()
@@ -259,7 +271,11 @@ class ReaderViewModel(
             previousArticle.id == article.id &&
             previousArticle.bodyHtml != article.bodyHtml
         ) {
-            cancelPendingReadingProgress()
+            nextGenerationFor(article.id)
+            cancelPendingReadingProgressInternal()
+            hasNonZeroOrPendingProgress = false
+        } else if (previousArticle?.id != article.id) {
+            hasNonZeroOrPendingProgress = article.readingProgress.hasSavedPosition
         }
         if (autoMarkedReadIds.add(article.id) && !article.isRead) {
             onArticleAutoMarkedRead(article.id)
@@ -326,7 +342,9 @@ class ReaderViewModel(
     }
 
     private suspend fun onCurrentArticleMissing(missingId: Long) {
-        cancelPendingReadingProgress()
+        nextGenerationFor(missingId)
+        cancelPendingReadingProgressInternal()
+        hasNonZeroOrPendingProgress = false
         val currentQueue = queueSnapshot.filterNotNull().first()
         val removedIndex = currentQueue.indexOfFirst { it.articleId == missingId }
         val remainingQueue = currentQueue.filterNot { it.articleId == missingId }
@@ -562,31 +580,52 @@ class ReaderViewModel(
             blockIndex = blockIndex,
             blockOffsetFraction = blockOffsetFraction,
         ).normalized()
-        pendingProgressUpdate = articleId to normalized
+        val generation = nextGenerationFor(articleId)
+        pendingProgressUpdate = PendingReadingProgress(
+            articleId = articleId,
+            progress = normalized,
+            generation = generation,
+        )
+        hasNonZeroOrPendingProgress = hasNonZeroOrPendingProgress || normalized.hasSavedPosition
         progressSaveJob?.cancel()
         progressSaveJob = viewModelScope.launch {
             delay(READING_PROGRESS_DEBOUNCE_MS)
-            persistPendingProgress(expectedArticleId = articleId)
+            persistPendingProgress(expectedArticleId = articleId, expectedGeneration = generation)
         }
+    }
+
+    fun onCancelPendingReadingProgress() {
+        val pending = pendingProgressUpdate ?: return
+        val currentId = localState.value.article?.id ?: return
+        if (pending.articleId != currentId) return
+        nextGenerationFor(currentId)
+        cancelPendingReadingProgressInternal()
+        hasNonZeroOrPendingProgress = localState.value.article?.readingProgress?.hasSavedPosition == true
     }
 
     fun onReachedReadingBoundary() {
         val article = localState.value.article ?: return
-        val hadPendingForArticle = pendingProgressUpdate?.first == article.id
-        cancelPendingReadingProgress()
-        if (article.readingProgress.hasSavedPosition || hadPendingForArticle) {
-            viewModelScope.launch {
-                feedRepository.updateArticleReadingProgress(article.id, ReadingProgress.ZERO)
-            }
+        val shouldClear = article.readingProgress.hasSavedPosition || hasNonZeroOrPendingProgress
+        val generation = nextGenerationFor(article.id)
+        cancelPendingReadingProgressInternal()
+        hasNonZeroOrPendingProgress = false
+        if (shouldClear) {
+            enqueueSerializedProgressWrite(
+                articleId = article.id,
+                progress = ReadingProgress.ZERO,
+                generation = generation,
+            )
         }
     }
 
     fun flushPendingReadingProgress() {
         val pending = pendingProgressUpdate ?: return
-        cancelPendingReadingProgress()
-        CoroutineScope(SupervisorJob() + dispatcherProvider.io).launch {
-            feedRepository.updateArticleReadingProgress(pending.first, pending.second)
-        }
+        cancelPendingReadingProgressInternal()
+        enqueueSerializedProgressWrite(
+            articleId = pending.articleId,
+            progress = pending.progress,
+            generation = pending.generation,
+        )
     }
 
     override fun onCleared() {
@@ -594,14 +633,45 @@ class ReaderViewModel(
         super.onCleared()
     }
 
-    private suspend fun persistPendingProgress(expectedArticleId: Long) {
+    private fun persistPendingProgress(
+        expectedArticleId: Long,
+        expectedGeneration: Long,
+    ) {
         val pending = pendingProgressUpdate ?: return
-        if (pending.first != expectedArticleId) return
+        if (pending.articleId != expectedArticleId || pending.generation != expectedGeneration) return
         pendingProgressUpdate = null
-        feedRepository.updateArticleReadingProgress(pending.first, pending.second)
+        enqueueSerializedProgressWrite(
+            articleId = pending.articleId,
+            progress = pending.progress,
+            generation = pending.generation,
+        )
     }
 
-    private fun cancelPendingReadingProgress() {
+    private fun enqueueSerializedProgressWrite(
+        articleId: Long,
+        progress: ReadingProgress,
+        generation: Long,
+    ) {
+        progressPersistenceScope.launch {
+            progressWriteMutex.withLock {
+                val latestGeneration = synchronized(progressGenerations) {
+                    progressGenerations[articleId] ?: 0L
+                }
+                if (generation != latestGeneration && progress.hasSavedPosition) {
+                    return@withLock
+                }
+                feedRepository.updateArticleReadingProgress(articleId, progress)
+            }
+        }
+    }
+
+    private fun nextGenerationFor(articleId: Long): Long = synchronized(progressGenerations) {
+        val next = (progressGenerations[articleId] ?: 0L) + 1L
+        progressGenerations[articleId] = next
+        next
+    }
+
+    private fun cancelPendingReadingProgressInternal() {
         progressSaveJob?.cancel()
         progressSaveJob = null
         pendingProgressUpdate = null

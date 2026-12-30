@@ -66,11 +66,11 @@ class DefaultUserPreferencesRepository(
     }
 
     override suspend fun setReaderFontSizeSp(fontSizeSp: Int) {
-        dataSource.setReaderFontSizeSp(UserPreferences.normalizeFontSizeSp(fontSizeSp))
+        dataSource.setReaderFontSizeSp(fontSizeSp)
     }
 
     override suspend fun setReaderLineHeight(lineHeight: Float) {
-        dataSource.setReaderLineHeight(UserPreferences.normalizeLineHeight(lineHeight))
+        dataSource.setReaderLineHeight(lineHeight)
     }
 
     override suspend fun setReaderFontFamily(fontFamily: ReaderFontFamily) {

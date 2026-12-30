@@ -71,9 +71,8 @@ class ReaderToolbarScrollTrackerTest {
         assertTrue(tracker.onVerticalScrollDelta(200f, atTop = false, atEnd = false, talkBackEnabled = true))
         assertTrue(tracker.isVisible)
 
-        // Switching articles resets to visible
-        assertFalse(tracker.onVerticalScrollDelta(120f, atTop = false, atEnd = false, talkBackEnabled = false))
-        assertTrue(tracker.resetForArticle())
-        assertTrue(tracker.isVisible)
+        // Fresh tracker for a new article starts visible
+        val nextArticleTracker = ReaderToolbarScrollTracker(hideThresholdPx = 92f, revealThresholdPx = 48f)
+        assertTrue(nextArticleTracker.isVisible)
     }
 }

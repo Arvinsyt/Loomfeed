@@ -10,10 +10,12 @@ import com.arvinsyt.loomfeed.core.model.UserPreferences
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.createTestPreferencesDataStore
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +27,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.time.Instant
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class UserPreferencesRepositoryTest {
 
     @get:Rule
@@ -121,7 +124,8 @@ class UserPreferencesRepositoryTest {
         val file = File(tempFolder.newFolder("ds-reopen"), "user_preferences.preferences_pb")
         val clock = FakeClock(Instant.ofEpochMilli(1_767_100_000_000L))
 
-        val writerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val writerJob = SupervisorJob()
+        val writerScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + writerJob)
         try {
             val writerStore = createTestPreferencesDataStore(
                 file = file,
@@ -149,10 +153,11 @@ class UserPreferencesRepositoryTest {
             // Wait for writes to flush by reading from writerStore
             assertEquals(20, writerRepo.preferences.first().readerFontSizeSp)
         } finally {
-            writerScope.cancel()
+            writerJob.cancelAndJoin()
         }
 
-        val readerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val readerJob = SupervisorJob()
+        val readerScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + readerJob)
         try {
             val readerStore = createTestPreferencesDataStore(
                 file = file,
@@ -179,7 +184,7 @@ class UserPreferencesRepositoryTest {
             assertEquals(1_767_100_000_000L, persisted.lastGlobalSyncAtEpochMillis)
             assertEquals(1_767_100_012_345L, persisted.lastCleanupAtEpochMillis)
         } finally {
-            readerScope.cancel()
+            readerJob.cancelAndJoin()
         }
     }
 
@@ -207,11 +212,12 @@ class UserPreferencesRepositoryTest {
         }
     }
 
-    private suspend fun withRepository(
+    private suspend fun TestScope.withRepository(
         block: suspend (UserPreferencesRepository, FakeClock) -> Unit,
     ) {
         val file = File(tempFolder.newFolder(), "user_preferences.preferences_pb")
-        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val job = SupervisorJob()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + job)
         val clock = FakeClock(Instant.ofEpochMilli(1_767_000_000_000L))
         try {
             val dataStore = createTestPreferencesDataStore(
@@ -224,7 +230,7 @@ class UserPreferencesRepositoryTest {
             )
             block(repository, clock)
         } finally {
-            scope.cancel()
+            job.cancelAndJoin()
         }
     }
 }

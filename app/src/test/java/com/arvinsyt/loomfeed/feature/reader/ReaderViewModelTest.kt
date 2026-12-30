@@ -781,6 +781,16 @@ class ReaderViewModelTest {
         assertEquals(0.8f, flushedDeparting.readingProgressBlockOffset, 0.001f)
         assertEquals(ids[1], reopenedViewModel.uiState.value.article?.id)
 
+        // Scrolling back into the header before 500ms cancels the pending debounced save
+        reopenedViewModel.onReadingPositionChanged(blockIndex = 1, blockOffsetFraction = 0.3f)
+        advanceTimeBy(250L)
+        reopenedViewModel.onCancelPendingReadingProgress()
+        advanceTimeBy(500L)
+        runCurrent()
+        val secondArticle = localDataSource.snapshotArticles().single { it.id == ids[1] }
+        assertEquals(0, secondArticle.readingProgressBlockIndex)
+        assertEquals(0f, secondArticle.readingProgressBlockOffset, 0.001f)
+
         reopenedCollector.cancel()
     }
 }

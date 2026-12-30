@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,12 +38,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -59,8 +57,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -81,12 +77,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,6 +101,7 @@ import com.arvinsyt.loomfeed.core.ui.ReaderTypographyBottomSheet
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
 import com.arvinsyt.loomfeed.core.ui.isSystemReduceMotionEnabled
 import com.arvinsyt.loomfeed.core.ui.isTalkBackTouchExplorationEnabled
+import com.arvinsyt.loomfeed.core.ui.toComposeFontFamily
 import kotlin.math.roundToInt
 
 @Immutable
@@ -122,6 +116,7 @@ data class ReaderScreenCallbacks(
     val onSelectFontFamily: (ReaderFontFamily) -> Unit = {},
     val onSelectThemeOption: (ReaderThemeOption) -> Unit = {},
     val onReadingPositionChanged: (Int, Float) -> Unit = { _, _ -> },
+    val onCancelPendingReadingProgress: () -> Unit = {},
     val onReachedReadingBoundary: () -> Unit = {},
     val onFlushReadingProgress: () -> Unit = {},
     val onShareArticle: (ReaderArticle) -> Unit = {},
@@ -151,9 +146,22 @@ private data class ScrollProgressSnapshot(
     val firstVisibleItemIndex: Int,
     val firstVisibleItemScrollOffset: Int,
     val firstVisibleItemSize: Int,
-    val lastVisibleItemIndex: Int,
-    val totalItemsCount: Int,
-    val canScrollForward: Boolean,
+    val isAtTop: Boolean,
+    val isAtEnd: Boolean,
+)
+
+private data class TypographyAnchor(
+    val itemIndex: Int = 0,
+    val offsetFraction: Float = 0f,
+) {
+    val hasPosition: Boolean
+        get() = itemIndex > 0 || offsetFraction > 0f
+}
+
+private data class ReaderTypographyConfig(
+    val fontSizeSp: Int,
+    val lineHeight: Float,
+    val fontFamily: ReaderFontFamily,
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -201,22 +209,10 @@ fun ReaderScreen(
         }
     }
     val isAtTop by remember(listState) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex == 0 &&
-                listState.firstVisibleItemScrollOffset <= TOP_BAR_ELEVATE_OFFSET_PX
-        }
+        derivedStateOf { listState.isAtReaderTop() }
     }
     val isAtEnd by remember(listState) {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val total = info.totalItemsCount
-            if (total <= 1) {
-                true
-            } else {
-                val lastVisible = info.visibleItemsInfo.lastOrNull()
-                lastVisible != null && lastVisible.index >= total - 1 && !listState.canScrollForward
-            }
-        }
+        derivedStateOf { listState.isAtReaderEnd() }
     }
 
     val hideThresholdPx = with(density) { TOOLBAR_HIDE_SCROLL_THRESHOLD.toPx() }
@@ -264,13 +260,23 @@ fun ReaderScreen(
     var restoredBodyKey by remember(activeArticle?.id) { mutableStateOf<String?>(null) }
     var hasUserScrolled by remember(activeArticle?.id, activeArticle?.bodyHtml) { mutableStateOf(false) }
     var isRestoringOrAdjusting by remember(activeArticle?.id) { mutableStateOf(false) }
+    var latestAnchor by remember(activeArticle?.id) { mutableStateOf(TypographyAnchor()) }
 
-    LaunchedEffect(activeArticle?.id, activeArticle?.bodyHtml, uiState.parsedBody) {
+    val currentTypography = ReaderTypographyConfig(
+        fontSizeSp = uiState.readerFontSizeSp,
+        lineHeight = uiState.readerLineHeight,
+        fontFamily = uiState.readerFontFamily,
+    )
+    var settledTypography by remember(activeArticle?.id) { mutableStateOf(currentTypography) }
+
+    LaunchedEffect(activeArticle?.id, activeArticle?.bodyHtml, uiState.parsedBody, uiState.isParsingBody) {
         val article = activeArticle ?: return@LaunchedEffect
         val parsed = uiState.parsedBody ?: return@LaunchedEffect
+        if (uiState.isParsingBody) return@LaunchedEffect
         val bodyKey = article.bodyHtml
         if (restoredBodyKey == bodyKey) return@LaunchedEffect
 
+        val previousRestoredKey = restoredBodyKey
         val blocks = parsed.blocks
         val saved = article.readingProgress
         if (saved.hasSavedPosition && blocks.isNotEmpty()) {
@@ -290,6 +296,19 @@ fun ReaderScreen(
                         listState.scrollToItem(targetLazyIndex, pixelOffset)
                     }
                 }
+                latestAnchor = TypographyAnchor(
+                    itemIndex = targetLazyIndex,
+                    offsetFraction = saved.blockOffsetFraction,
+                )
+            } finally {
+                isRestoringOrAdjusting = false
+            }
+        } else if (previousRestoredKey != null && previousRestoredKey != bodyKey) {
+            // Sync replaced the open article's Body and reset progress: return cleanly to top
+            isRestoringOrAdjusting = true
+            try {
+                listState.scrollToItem(0, 0)
+                latestAnchor = TypographyAnchor()
             } finally {
                 isRestoringOrAdjusting = false
             }
@@ -297,9 +316,7 @@ fun ReaderScreen(
         restoredBodyKey = bodyKey
     }
 
-    var latestAnchorIndex by remember(activeArticle?.id) { mutableIntStateOf(0) }
-    var latestAnchorFraction by remember(activeArticle?.id) { mutableFloatStateOf(0f) }
-
+    val currentTypographyState by rememberUpdatedState(currentTypography)
     LaunchedEffect(listState, activeArticle?.id) {
         snapshotFlow {
             val index = listState.firstVisibleItemIndex
@@ -309,72 +326,73 @@ fun ReaderScreen(
                 ?.size ?: 0
             Triple(index, offset, size)
         }.collect { (index, offset, size) ->
-            if (!isRestoringOrAdjusting) {
-                latestAnchorIndex = index
-                latestAnchorFraction = if (size > 0) {
-                    (offset.toFloat() / size.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
+            // Ignore layout shifts occurring during programmatic restore or typography transitions
+            if (!isRestoringOrAdjusting && currentTypographyState == settledTypography) {
+                latestAnchor = TypographyAnchor(
+                    itemIndex = index,
+                    offsetFraction = if (size > 0) {
+                        (offset.toFloat() / size.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    },
+                )
             }
         }
     }
 
-    val currentTypographyKey = Triple(
-        uiState.readerFontSizeSp,
-        uiState.readerLineHeight,
-        uiState.readerFontFamily,
-    )
-    var lastTypographyKey by remember(activeArticle?.id) { mutableStateOf(currentTypographyKey) }
-
-    LaunchedEffect(currentTypographyKey, activeArticle?.id) {
-        if (currentTypographyKey == lastTypographyKey) return@LaunchedEffect
-        lastTypographyKey = currentTypographyKey
-        val anchorIndex = latestAnchorIndex
-        val anchorFraction = latestAnchorFraction
-        if (anchorIndex > 0 || anchorFraction > 0f) {
+    LaunchedEffect(currentTypography, activeArticle?.id) {
+        if (currentTypography == settledTypography) return@LaunchedEffect
+        val anchor = latestAnchor
+        if (anchor.hasPosition) {
             isRestoringOrAdjusting = true
             try {
                 withFrameNanos { }
-                val newSize = listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == anchorIndex }
-                    ?.size ?: 0
-                val targetOffset = if (newSize > 0) {
-                    (newSize * anchorFraction).roundToInt().coerceIn(0, newSize)
-                } else {
-                    listState.firstVisibleItemScrollOffset
+                var itemInfo = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == anchor.itemIndex }
+                if (itemInfo == null) {
+                    // Shrinking typography in a tall block may have shifted LazyColumn past anchor;
+                    // scroll back to bring anchor into view so its new height can be measured accurately.
+                    listState.scrollToItem(anchor.itemIndex, 0)
+                    withFrameNanos { }
+                    itemInfo = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == anchor.itemIndex }
                 }
-                listState.scrollToItem(anchorIndex, targetOffset)
+                val newSize = itemInfo?.size ?: 0
+                val targetOffset = if (newSize > 0) {
+                    (newSize * anchor.offsetFraction).roundToInt().coerceIn(0, newSize)
+                } else {
+                    0
+                }
+                listState.scrollToItem(anchor.itemIndex, targetOffset)
+                latestAnchor = anchor
             } finally {
                 isRestoringOrAdjusting = false
+                settledTypography = currentTypography
             }
+        } else {
+            settledTypography = currentTypography
         }
     }
 
-    LaunchedEffect(listState, activeArticle?.id, activeArticle?.bodyHtml, uiState.parsedBody) {
+    LaunchedEffect(listState, activeArticle?.id, activeArticle?.bodyHtml, uiState.parsedBody, uiState.isParsingBody) {
         val article = activeArticle ?: return@LaunchedEffect
         val blocks = uiState.parsedBody?.blocks.orEmpty()
-        if (blocks.isEmpty()) return@LaunchedEffect
+        if (blocks.isEmpty() || uiState.isParsingBody) return@LaunchedEffect
 
         snapshotFlow {
             val isScrolling = listState.isScrollInProgress
             val firstIndex = listState.firstVisibleItemIndex
             val firstOffset = listState.firstVisibleItemScrollOffset
-            val layoutInfo = listState.layoutInfo
-            val firstSize = layoutInfo.visibleItemsInfo
+            val firstSize = listState.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.index == firstIndex }
                 ?.size ?: 0
-            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val totalItems = layoutInfo.totalItemsCount
-            val canScrollForward = listState.canScrollForward
             ScrollProgressSnapshot(
                 isScrolling = isScrolling,
                 firstVisibleItemIndex = firstIndex,
                 firstVisibleItemScrollOffset = firstOffset,
                 firstVisibleItemSize = firstSize,
-                lastVisibleItemIndex = lastVisibleIndex,
-                totalItemsCount = totalItems,
-                canScrollForward = canScrollForward,
+                isAtTop = listState.isAtReaderTop(),
+                isAtEnd = listState.isAtReaderEnd(),
             )
         }.collect { snap ->
             if (restoredBodyKey != article.bodyHtml || isRestoringOrAdjusting) {
@@ -385,19 +403,17 @@ fun ReaderScreen(
             }
             if (!hasUserScrolled) return@collect
 
-            val reachedTop = snap.firstVisibleItemIndex == 0 &&
-                snap.firstVisibleItemScrollOffset <= TOP_BAR_ELEVATE_OFFSET_PX
-            val reachedEnd = snap.totalItemsCount > 1 &&
-                snap.lastVisibleItemIndex >= snap.totalItemsCount - 1 &&
-                !snap.canScrollForward
             val pastEndBlock = snap.firstVisibleItemIndex > blocks.size
-
             when {
-                reachedTop || reachedEnd || pastEndBlock -> {
+                snap.isAtTop || snap.isAtEnd || pastEndBlock -> {
                     currentCallbacks.onReachedReadingBoundary()
                 }
 
-                snap.firstVisibleItemIndex >= 1 -> {
+                snap.firstVisibleItemIndex == 0 -> {
+                    currentCallbacks.onCancelPendingReadingProgress()
+                }
+
+                else -> {
                     val blockIndex = (snap.firstVisibleItemIndex - 1).coerceIn(0, blocks.lastIndex)
                     val fraction = if (snap.firstVisibleItemSize > 0) {
                         (snap.firstVisibleItemScrollOffset.toFloat() / snap.firstVisibleItemSize.toFloat())
@@ -486,10 +502,7 @@ fun ReaderScreen(
             return@Scaffold
         }
 
-        val resolvedFontFamily = when (uiState.readerFontFamily) {
-            ReaderFontFamily.SANS -> FontFamily.SansSerif
-            ReaderFontFamily.SERIF -> FontFamily.Serif
-        }
+        val resolvedFontFamily = uiState.readerFontFamily.toComposeFontFamily()
         val bodyTextStyle = MaterialTheme.typography.bodyLarge.copy(
             fontFamily = resolvedFontFamily,
             fontSize = uiState.readerFontSizeSp.sp,
@@ -717,89 +730,15 @@ fun ReaderScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ReaderImmersiveFloatingToolbar(
-    isRead: Boolean,
-    isStarred: Boolean,
-    isTypographySheetOpen: Boolean,
-    originalUrl: String?,
-    onToggleReadStatus: () -> Unit,
-    onToggleStarred: () -> Unit,
-    onOpenTypographySheet: () -> Unit,
-    onOpenOriginal: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val typographyLabel = stringResource(R.string.reader_action_typography)
+private fun LazyListState.isAtReaderTop(): Boolean =
+    firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset <= TOP_BAR_ELEVATE_OFFSET_PX
 
-    HorizontalFloatingToolbar(
-        expanded = true,
-        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
-        modifier = modifier,
-    ) {
-        IconButton(onClick = onToggleReadStatus) {
-            Icon(
-                painter = painterResource(
-                    id = if (isRead) R.drawable.ic_mark_unread else R.drawable.ic_check,
-                ),
-                contentDescription = stringResource(
-                    if (isRead) R.string.action_mark_unread else R.string.action_mark_read,
-                ),
-                tint = if (isRead) colorScheme.onSurfaceVariant else colorScheme.primary,
-            )
-        }
-
-        IconButton(onClick = onToggleStarred) {
-            Icon(
-                painter = painterResource(
-                    id = if (isStarred) {
-                        R.drawable.ic_nav_starred_filled
-                    } else {
-                        R.drawable.ic_nav_starred_outlined
-                    },
-                ),
-                contentDescription = stringResource(
-                    if (isStarred) R.string.action_unstar else R.string.action_star,
-                ),
-                tint = if (isStarred) colorScheme.tertiary else colorScheme.onSurfaceVariant,
-            )
-        }
-
-        IconButton(
-            onClick = onOpenTypographySheet,
-            colors = if (isTypographySheetOpen) {
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = colorScheme.secondaryContainer,
-                    contentColor = colorScheme.onSecondaryContainer,
-                )
-            } else {
-                IconButtonDefaults.iconButtonColors(
-                    contentColor = colorScheme.onSurfaceVariant,
-                )
-            },
-            modifier = Modifier.semantics {
-                contentDescription = typographyLabel
-            },
-        ) {
-            Text(
-                text = "Aa",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-        }
-
-        IconButton(
-            onClick = { originalUrl?.let(onOpenOriginal) },
-            enabled = originalUrl != null,
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_open_in_browser),
-                contentDescription = stringResource(R.string.action_open_original),
-            )
-        }
-    }
+private fun LazyListState.isAtReaderEnd(): Boolean {
+    val info = layoutInfo
+    val total = info.totalItemsCount
+    if (total <= 1) return true
+    val lastVisible = info.visibleItemsInfo.lastOrNull()
+    return lastVisible != null && lastVisible.index >= total - 1 && !canScrollForward
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

@@ -43,10 +43,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedAmoledColorScheme
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedDarkColorScheme
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedLightColorScheme
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
 import com.arvinsyt.loomfeed.core.model.UserPreferences
-import kotlin.math.abs
+
+fun ReaderFontFamily.toComposeFontFamily(): FontFamily = when (this) {
+    ReaderFontFamily.SANS -> FontFamily.SansSerif
+    ReaderFontFamily.SERIF -> FontFamily.Serif
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -144,18 +151,20 @@ fun ReaderTypographyBottomSheet(
                 label = stringResource(R.string.reader_typography_line_height),
                 valueBadge = stringResource(R.string.reader_typography_line_height_value, lineHeight),
             ) {
-                val options = listOf(
-                    1.5f to R.string.reader_typography_line_height_compact,
-                    1.7f to R.string.reader_typography_line_height_standard,
-                    1.9f to R.string.reader_typography_line_height_relaxed,
+                val lineHeightLabels = listOf(
+                    R.string.reader_typography_line_height_compact,
+                    R.string.reader_typography_line_height_standard,
+                    R.string.reader_typography_line_height_relaxed,
                 )
+                val normalizedCurrent = UserPreferences.normalizeLineHeight(lineHeight)
+                val options = UserPreferences.SUPPORTED_LINE_HEIGHTS.zip(lineHeightLabels)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 ) {
                     options.forEachIndexed { index, (multiplier, labelRes) ->
                         ToggleButton(
-                            checked = abs(lineHeight - multiplier) < 0.05f,
+                            checked = normalizedCurrent == multiplier,
                             onCheckedChange = { onSelectLineHeight(multiplier) },
                             shapes = connectedButtonShapes(index, options.size),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
@@ -179,14 +188,14 @@ fun ReaderTypographyBottomSheet(
                 label = stringResource(R.string.reader_typography_font_family),
             ) {
                 val families = listOf(
-                    ReaderFontFamily.SANS to Pair(R.string.reader_typography_font_sans, FontFamily.SansSerif),
-                    ReaderFontFamily.SERIF to Pair(R.string.reader_typography_font_serif, FontFamily.Serif),
+                    ReaderFontFamily.SANS to R.string.reader_typography_font_sans,
+                    ReaderFontFamily.SERIF to R.string.reader_typography_font_serif,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 ) {
-                    families.forEachIndexed { index, (option, labelAndFace) ->
+                    families.forEachIndexed { index, (option, labelRes) ->
                         ToggleButton(
                             checked = fontFamily == option,
                             onCheckedChange = { onSelectFontFamily(option) },
@@ -198,8 +207,8 @@ fun ReaderTypographyBottomSheet(
                                 .semantics { role = Role.RadioButton },
                         ) {
                             Text(
-                                text = stringResource(labelAndFace.first),
-                                fontFamily = labelAndFace.second,
+                                text = stringResource(labelRes),
+                                fontFamily = option.toComposeFontFamily(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -256,6 +265,7 @@ private fun TypographySection(
                 text = label,
                 style = typography.labelLarge,
                 color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
             )
             if (valueBadge != null) {
                 Text(
@@ -319,7 +329,7 @@ private fun ThemeSwatchDot(
         when (option) {
             ReaderThemeOption.SYSTEM -> {
                 drawArc(
-                    color = Color(0xFFFBF9F5),
+                    color = LoomfeedLightColorScheme.surface,
                     startAngle = 90f,
                     sweepAngle = 180f,
                     useCenter = true,
@@ -327,7 +337,7 @@ private fun ThemeSwatchDot(
                     size = arcSize,
                 )
                 drawArc(
-                    color = Color(0xFF141413),
+                    color = LoomfeedDarkColorScheme.surface,
                     startAngle = 270f,
                     sweepAngle = 180f,
                     useCenter = true,
@@ -336,9 +346,9 @@ private fun ThemeSwatchDot(
                 )
             }
 
-            ReaderThemeOption.LIGHT -> drawCircle(color = Color(0xFFFBF9F5), radius = radius)
-            ReaderThemeOption.DARK -> drawCircle(color = Color(0xFF141413), radius = radius)
-            ReaderThemeOption.AMOLED_BLACK -> drawCircle(color = Color(0xFF000000), radius = radius)
+            ReaderThemeOption.LIGHT -> drawCircle(color = LoomfeedLightColorScheme.surface, radius = radius)
+            ReaderThemeOption.DARK -> drawCircle(color = LoomfeedDarkColorScheme.surface, radius = radius)
+            ReaderThemeOption.AMOLED_BLACK -> drawCircle(color = LoomfeedAmoledColorScheme.surface, radius = radius)
         }
         drawCircle(
             color = outlineColor,

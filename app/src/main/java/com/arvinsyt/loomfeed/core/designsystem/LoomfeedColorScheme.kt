@@ -105,6 +105,15 @@ fun ColorScheme.withAmoledBlackSurfaces(): ColorScheme = copy(
     surfaceContainerHighest = Color(0xFF2C2B28),
 )
 
+fun isLoomfeedDarkTheme(
+    themeMode: ThemeMode,
+    isSystemDark: Boolean,
+): Boolean = when (themeMode) {
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+    ThemeMode.SYSTEM -> isSystemDark
+}
+
 fun resolveLoomfeedPalette(
     themeMode: ThemeMode,
     useAmoledBlack: Boolean,
@@ -112,11 +121,7 @@ fun resolveLoomfeedPalette(
     isSystemDark: Boolean,
     sdkInt: Int = Build.VERSION.SDK_INT,
 ): ResolvedPaletteKind {
-    val effectiveDark = when (themeMode) {
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.SYSTEM -> isSystemDark
-    }
+    val effectiveDark = isLoomfeedDarkTheme(themeMode = themeMode, isSystemDark = isSystemDark)
     val supportsDynamic = useDynamicColor && sdkInt >= Build.VERSION_CODES.S
     return when {
         !effectiveDark && supportsDynamic -> ResolvedPaletteKind.DYNAMIC_LIGHT

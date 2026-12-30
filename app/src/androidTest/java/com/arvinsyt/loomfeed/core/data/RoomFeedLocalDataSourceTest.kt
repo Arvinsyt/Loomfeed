@@ -658,6 +658,33 @@ class RoomFeedLocalDataSourceTest {
         assertTrue(localDataSource.updateArticleReadingProgress(articleId, ReadingProgress.ZERO))
         val cleared = localDataSource.observeReaderArticle(articleId).first()!!
         assertEquals(ReadingProgress.ZERO, cleared.readingProgress)
+
+        // Sync body update with resetReadingProgress = true clears saved Reading Progress
+        assertTrue(
+            localDataSource.updateArticleReadingProgress(
+                articleId = articleId,
+                progress = ReadingProgress(blockIndex = 4, blockOffsetFraction = 0.75f),
+            ),
+        )
+        localDataSource.updateArticleSyncedContent(
+            ArticleSyncedContentUpdate(
+                articleId = articleId,
+                remoteId = "guid-长文续读测试",
+                canonicalLink = "https://example.com/长文续读测试",
+                contentFingerprint = "fp-synced-new",
+                title = "长文续读测试",
+                author = null,
+                summary = "更新后的摘要",
+                bodyHtml = "<p>更新后的正文</p>",
+                bodyPlainText = "更新后的正文",
+                coverImageUrl = null,
+                publishedAtEpochMillis = 3_000L,
+                effectiveDateEpochMillis = 3_000L,
+                resetReadingProgress = true,
+            ),
+        )
+        val afterSync = localDataSource.observeReaderArticle(articleId).first()!!
+        assertEquals(ReadingProgress.ZERO, afterSync.readingProgress)
     }
 
     private fun sampleArticle(
