@@ -629,10 +629,39 @@ class SyncCoordinator(
             byFingerprint.putIfAbsent(key.contentFingerprint, key)
         }
 
+        val purgedRecords = localDataSource.getPurgedArticlesForFeed(feedId)
+        val purgedByRemoteId = HashMap<String, MutableList<Long>>()
+        val purgedByCanonicalLink = HashMap<String, MutableList<Long>>()
+        val purgedByFingerprint = HashMap<String, MutableList<Long>>()
+        for (record in purgedRecords) {
+            record.remoteId?.let { purgedByRemoteId.getOrPut(it) { mutableListOf() }.add(record.id) }
+            record.canonicalLink?.let { purgedByCanonicalLink.getOrPut(it) { mutableListOf() }.add(record.id) }
+            purgedByFingerprint.getOrPut(record.contentFingerprint) { mutableListOf() }.add(record.id)
+        }
+
         val matchedIds = HashSet<Long>()
+        val seenPurgedIds = HashSet<Long>()
         val toInsert = mutableListOf<Article>()
 
         for (candidate in preparedCandidates) {
+            var matchedTombstone = false
+            candidate.remoteId?.let { id ->
+                purgedByRemoteId[id]?.let { ids ->
+                    seenPurgedIds.addAll(ids)
+                    matchedTombstone = true
+                }
+            }
+            candidate.canonicalLink?.let { link ->
+                purgedByCanonicalLink[link]?.let { ids ->
+                    seenPurgedIds.addAll(ids)
+                    matchedTombstone = true
+                }
+            }
+            purgedByFingerprint[candidate.contentFingerprint]?.let { ids ->
+                seenPurgedIds.addAll(ids)
+                matchedTombstone = true
+            }
+
             val existing = candidate.remoteId?.let { byRemoteId[it] }
                 ?: candidate.canonicalLink?.let { byCanonicalLink[it] }
                 ?: byFingerprint[candidate.contentFingerprint]
@@ -662,7 +691,7 @@ class SyncCoordinator(
                     )
                     updatedCount++
                 }
-            } else {
+            } else if (!matchedTombstone) {
                 toInsert += candidate.toNewArticle(
                     feedId = feedId,
                     fetchedAtEpochMillis = fetchedAtEpochMillis,
@@ -675,10 +704,30 @@ class SyncCoordinator(
             insertedCount = toInsert.size
         }
 
+        // Reclaim tombstones that were absent in this non-empty Sync and are at least 7 days old.
+        if (preparedCandidates.isNotEmpty() && purgedRecords.isNotEmpty()) {
+            val tombstoneExpiryCutoff = fetchedAtEpochMillis - TOMBSTONE_RETENTION_MILLIS
+            val expiredTombstoneIds = purgedRecords
+                .asSequence()
+                .filter { record ->
+                    record.id !in seenPurgedIds &&
+                        record.purgedAtEpochMillis <= tombstoneExpiryCutoff
+                }
+                .map { it.id }
+                .toList()
+            if (expiredTombstoneIds.isNotEmpty()) {
+                localDataSource.deletePurgedArticles(expiredTombstoneIds)
+            }
+        }
+
         return ArticleMergeCounts(
             insertedCount = insertedCount,
             updatedCount = updatedCount,
         )
+    }
+
+    private companion object {
+        const val TOMBSTONE_RETENTION_MILLIS = 7L * 24L * 60L * 60L * 1_000L
     }
 
     private data class ArticleMergeCounts(

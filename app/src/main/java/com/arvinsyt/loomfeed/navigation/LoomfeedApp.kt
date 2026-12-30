@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +64,9 @@ import com.arvinsyt.loomfeed.core.model.UserPreferences
 import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
 import com.arvinsyt.loomfeed.core.ui.ArticleContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.DetachedUnstarConfirmDialog
+import com.arvinsyt.loomfeed.core.ui.ImageLoadingPolicy
+import com.arvinsyt.loomfeed.core.ui.LocalFaviconImageLoader
+import com.arvinsyt.loomfeed.core.ui.LocalImageLoadingPolicy
 import com.arvinsyt.loomfeed.core.ui.MarkAllAsReadDialog
 import com.arvinsyt.loomfeed.core.ui.openExternalLink
 import com.arvinsyt.loomfeed.core.ui.shareArticle
@@ -176,12 +180,21 @@ fun LoomfeedApp(
     }
 
     val context = LocalContext.current
-    val appContainer = remember(context) {
-        (context.applicationContext as LoomfeedApplication).appContainer
+    val application = remember(context) {
+        context.applicationContext as LoomfeedApplication
     }
+    val appContainer = application.appContainer
     val clock = appContainer.clock
     val userPreferences by appContainer.userPreferencesRepository.preferences
         .collectAsStateWithLifecycle(initialValue = UserPreferences())
+    val networkStatus by appContainer.networkMonitor.status
+        .collectAsStateWithLifecycle(initialValue = appContainer.networkMonitor.currentStatus())
+    val imageLoadingPolicy = remember(userPreferences.loadImagesWifiOnly, networkStatus) {
+        ImageLoadingPolicy(
+            loadImagesWifiOnly = userPreferences.loadImagesWifiOnly,
+            networkStatus = networkStatus,
+        )
+    }
     val preferCustomTabs = userPreferences.openLinksInCustomTabs
     val feedViewModel: FeedViewModel = viewModel(
         factory = loomfeedViewModelFactory { container ->
@@ -213,103 +226,114 @@ fun LoomfeedApp(
         buildFeedAppCallbacks(feedViewModel, context, customTabToolbarColor, preferCustomTabs)
     }
 
-    LoomfeedAppContent(
-        feedUiState = feedUiState,
-        feedArticles = feedArticles,
-        nowEpochMillis = clock.now().toEpochMilli(),
-        callbacks = feedCallbacks,
-        starredUiState = starredUiState,
-        starredArticles = starredArticles,
-        starredCallbacks = StarredAppCallbacks(
-            onArticleClick = starredViewModel::onArticleClick,
-            onArticleLongPress = starredViewModel::onArticleLongPress,
-            onSwipeToggleRead = starredViewModel::toggleArticleReadStatus,
-            onSwipeToggleStarred = starredViewModel::requestToggleStarred,
-            onContextToggleRead = starredViewModel::onContextToggleRead,
-            onContextToggleStarred = starredViewModel::onContextToggleStarred,
-            onDismissArticleContextMenu = starredViewModel::dismissArticleContextMenu,
-            onConfirmUnstarDetached = starredViewModel::confirmUnstarDetachedArticle,
-            onDismissUnstarDetached = starredViewModel::dismissDetachedUnstarDialog,
-            onShareArticle = { article ->
-                starredViewModel.dismissArticleContextMenu()
-                shareArticle(context, article.title, article.canonicalLink)
-            },
-            onOpenOriginalArticle = { article ->
-                starredViewModel.dismissArticleContextMenu()
-                article.canonicalLink?.let { url ->
-                    openExternalLink(
-                        context = context,
-                        url = url,
-                        toolbarColor = customTabToolbarColor,
-                        preferCustomTabs = preferCustomTabs,
-                    )
-                }
-            },
-            onMessageShown = starredViewModel::onMessageShown,
-        ),
-        subscriptionsUiState = subscriptionsUiState,
-        subscriptionsCallbacks = SubscriptionsAppCallbacks(
-            onOpenCreateFolder = subscriptionsViewModel::openCreateFolderDialog,
-            onOpenRenameFolder = subscriptionsViewModel::openRenameFolderDialog,
-            onFolderNameChanged = subscriptionsViewModel::onFolderNameInputChanged,
-            onSubmitFolderEditor = subscriptionsViewModel::submitFolderEditor,
-            onDismissFolderEditor = subscriptionsViewModel::dismissFolderEditorDialog,
-            onOpenDeleteFolder = subscriptionsViewModel::openDeleteFolderDialog,
-            onConfirmDeleteFolder = subscriptionsViewModel::confirmDeleteFolder,
-            onDismissDeleteFolder = subscriptionsViewModel::dismissDeleteFolderDialog,
-            onOpenEditFeed = subscriptionsViewModel::openEditFeedSheet,
-            onEditFeedCustomTitleChanged = subscriptionsViewModel::onEditFeedCustomTitleChanged,
-            onEditFeedFolderSelected = subscriptionsViewModel::onEditFeedFolderSelected,
-            onSaveFeedEdits = subscriptionsViewModel::saveFeedEdits,
-            onRequestUnsubscribeFeed = subscriptionsViewModel::requestUnsubscribeFeed,
-            onDismissUnsubscribeConfirm = subscriptionsViewModel::dismissUnsubscribeConfirm,
-            onConfirmUnsubscribeFeed = subscriptionsViewModel::confirmUnsubscribeFeed,
-            onDismissEditFeedSheet = subscriptionsViewModel::dismissEditFeedSheet,
-            onOpenFeedDiagnostics = subscriptionsViewModel::openFeedDiagnostics,
-            onDismissFeedDiagnostics = subscriptionsViewModel::dismissFeedDiagnostics,
-            onRetryFeed = subscriptionsViewModel::retryFeed,
-            onRequestUnsubscribeDiagnosticFeed = subscriptionsViewModel::requestUnsubscribeDiagnosticFeed,
-            onDismissDiagnosticUnsubscribeConfirm = subscriptionsViewModel::dismissDiagnosticUnsubscribeConfirm,
-            onConfirmUnsubscribeDiagnosticFeed = subscriptionsViewModel::confirmUnsubscribeDiagnosticFeed,
-            onMessageShown = subscriptionsViewModel::onMessageShown,
-        ),
-        scopedArticlesRoute = { scope, onNavigateBack, onViewFailingFeeds, onOpenArticle, onOpenSearch ->
-            ScopedArticleListRoute(
-                scope = scope,
-                nowEpochMillis = clock.now().toEpochMilli(),
-                preferCustomTabs = preferCustomTabs,
-                onNavigateBack = onNavigateBack,
-                onEditFeed = subscriptionsViewModel::openEditFeedSheet,
-                onViewFailingFeeds = onViewFailingFeeds,
-                onOpenArticle = onOpenArticle,
-                onOpenSearch = onOpenSearch,
-                pendingSubscriptionsMessage = subscriptionsUiState.pendingMessage,
-                onSubscriptionsMessageShown = subscriptionsViewModel::onMessageShown,
-            )
-        },
-        readerRoute = { initialArticleId, queueSource, onNavigateBack ->
-            ReaderRoute(
-                initialArticleId = initialArticleId,
-                queueSource = queueSource,
-                nowEpochMillis = clock.now().toEpochMilli(),
-                onNavigateBack = onNavigateBack,
-                onArticleAutoMarkedRead = { readArticleId ->
-                    if (queueSource is ReaderQueueSource.AllArticles) {
-                        feedViewModel.retainReadArticle(readArticleId)
+    CompositionLocalProvider(
+        LocalImageLoadingPolicy provides imageLoadingPolicy,
+        LocalFaviconImageLoader provides application.faviconImageLoader,
+    ) {
+        LoomfeedAppContent(
+            feedUiState = feedUiState,
+            feedArticles = feedArticles,
+            nowEpochMillis = clock.now().toEpochMilli(),
+            callbacks = feedCallbacks,
+            starredUiState = starredUiState,
+            starredArticles = starredArticles,
+            starredCallbacks = StarredAppCallbacks(
+                onArticleClick = starredViewModel::onArticleClick,
+                onArticleLongPress = starredViewModel::onArticleLongPress,
+                onSwipeToggleRead = starredViewModel::toggleArticleReadStatus,
+                onSwipeToggleStarred = starredViewModel::requestToggleStarred,
+                onContextToggleRead = starredViewModel::onContextToggleRead,
+                onContextToggleStarred = starredViewModel::onContextToggleStarred,
+                onDismissArticleContextMenu = starredViewModel::dismissArticleContextMenu,
+                onConfirmUnstarDetached = starredViewModel::confirmUnstarDetachedArticle,
+                onDismissUnstarDetached = starredViewModel::dismissDetachedUnstarDialog,
+                onShareArticle = { article ->
+                    starredViewModel.dismissArticleContextMenu()
+                    shareArticle(context, article.title, article.canonicalLink)
+                },
+                onOpenOriginalArticle = { article ->
+                    starredViewModel.dismissArticleContextMenu()
+                    article.canonicalLink?.let { url ->
+                        openExternalLink(
+                            context = context,
+                            url = url,
+                            toolbarColor = customTabToolbarColor,
+                            preferCustomTabs = preferCustomTabs,
+                        )
                     }
                 },
-            )
-        },
-        searchRoute = { scope, onNavigateBack, onOpenArticle ->
-            SearchRoute(
-                initialScope = scope,
-                nowEpochMillis = clock.now().toEpochMilli(),
-                onNavigateBack = onNavigateBack,
-                onOpenArticle = onOpenArticle,
-            )
-        },
-        modifier = modifier,
-    )
+                onMessageShown = starredViewModel::onMessageShown,
+            ),
+            subscriptionsUiState = subscriptionsUiState,
+            subscriptionsCallbacks = SubscriptionsAppCallbacks(
+                onOpenCreateFolder = subscriptionsViewModel::openCreateFolderDialog,
+                onOpenRenameFolder = subscriptionsViewModel::openRenameFolderDialog,
+                onFolderNameChanged = subscriptionsViewModel::onFolderNameInputChanged,
+                onSubmitFolderEditor = subscriptionsViewModel::submitFolderEditor,
+                onDismissFolderEditor = subscriptionsViewModel::dismissFolderEditorDialog,
+                onOpenDeleteFolder = subscriptionsViewModel::openDeleteFolderDialog,
+                onConfirmDeleteFolder = subscriptionsViewModel::confirmDeleteFolder,
+                onDismissDeleteFolder = subscriptionsViewModel::dismissDeleteFolderDialog,
+                onOpenEditFeed = subscriptionsViewModel::openEditFeedSheet,
+                onEditFeedCustomTitleChanged = subscriptionsViewModel::onEditFeedCustomTitleChanged,
+                onEditFeedFolderSelected = subscriptionsViewModel::onEditFeedFolderSelected,
+                onSaveFeedEdits = subscriptionsViewModel::saveFeedEdits,
+                onRequestUnsubscribeFeed = subscriptionsViewModel::requestUnsubscribeFeed,
+                onDismissUnsubscribeConfirm = subscriptionsViewModel::dismissUnsubscribeConfirm,
+                onConfirmUnsubscribeFeed = subscriptionsViewModel::confirmUnsubscribeFeed,
+                onDismissEditFeedSheet = subscriptionsViewModel::dismissEditFeedSheet,
+                onOpenFeedDiagnostics = subscriptionsViewModel::openFeedDiagnostics,
+                onDismissFeedDiagnostics = subscriptionsViewModel::dismissFeedDiagnostics,
+                onRetryFeed = subscriptionsViewModel::retryFeed,
+                onRequestUnsubscribeDiagnosticFeed = subscriptionsViewModel::requestUnsubscribeDiagnosticFeed,
+                onDismissDiagnosticUnsubscribeConfirm = subscriptionsViewModel::dismissDiagnosticUnsubscribeConfirm,
+                onConfirmUnsubscribeDiagnosticFeed = subscriptionsViewModel::confirmUnsubscribeDiagnosticFeed,
+                onMessageShown = subscriptionsViewModel::onMessageShown,
+            ),
+            scopedArticlesRoute = { scope, onNavigateBack, onViewFailingFeeds, onOpenArticle, onOpenSearch ->
+                ScopedArticleListRoute(
+                    scope = scope,
+                    nowEpochMillis = clock.now().toEpochMilli(),
+                    preferCustomTabs = preferCustomTabs,
+                    onNavigateBack = onNavigateBack,
+                    onEditFeed = subscriptionsViewModel::openEditFeedSheet,
+                    onViewFailingFeeds = onViewFailingFeeds,
+                    onOpenArticle = onOpenArticle,
+                    onOpenSearch = onOpenSearch,
+                    pendingSubscriptionsMessage = subscriptionsUiState.pendingMessage,
+                    onSubscriptionsMessageShown = subscriptionsViewModel::onMessageShown,
+                )
+            },
+            readerRoute = { initialArticleId, queueSource, onNavigateBack ->
+                ReaderRoute(
+                    initialArticleId = initialArticleId,
+                    queueSource = queueSource,
+                    nowEpochMillis = clock.now().toEpochMilli(),
+                    onNavigateBack = onNavigateBack,
+                    onArticleAutoMarkedRead = { readArticleId ->
+                        if (queueSource is ReaderQueueSource.AllArticles) {
+                            feedViewModel.retainReadArticle(readArticleId)
+                        }
+                    },
+                )
+            },
+            searchRoute = { scope, onNavigateBack, onOpenArticle ->
+                SearchRoute(
+                    initialScope = scope,
+                    nowEpochMillis = clock.now().toEpochMilli(),
+                    onNavigateBack = onNavigateBack,
+                    onOpenArticle = onOpenArticle,
+                )
+            },
+            settingsRoute = { onNavigateBack ->
+                SettingsRoute(
+                    nowEpochMillis = clock.now().toEpochMilli(),
+                    onNavigateBack = onNavigateBack,
+                )
+            },
+            modifier = modifier,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -346,6 +370,11 @@ internal fun LoomfeedAppContent(
             scope: SearchScope,
             onNavigateBack: () -> Unit,
             onOpenArticle: (Long, ReaderQueueSource) -> Unit,
+        ) -> Unit
+    )? = null,
+    settingsRoute: (
+        @Composable (
+            onNavigateBack: () -> Unit,
         ) -> Unit
     )? = null,
 ) {
@@ -549,6 +578,9 @@ internal fun LoomfeedAppContent(
                 openArticleInTab(currentTab, articleId, queueSource)
             }
         }
+        entry<LoomfeedDestination.Settings> {
+            settingsRoute?.invoke(popActiveStack)
+        }
     }
 
     val decoratedEntriesByTab: Map<TopLevelTab, List<NavEntry<NavKey>>> =
@@ -630,6 +662,20 @@ internal fun LoomfeedAppContent(
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_create_new_folder),
                                     contentDescription = stringResource(R.string.cd_create_folder),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (settingsRoute != null &&
+                                        subscriptionsBackStack.lastOrNull() != LoomfeedDestination.Settings
+                                    ) {
+                                        subscriptionsBackStack.add(LoomfeedDestination.Settings)
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_settings),
+                                    contentDescription = stringResource(R.string.cd_open_settings),
                                 )
                             }
                         }

@@ -15,6 +15,7 @@ import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.FolderMutationResult
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
@@ -779,5 +780,7 @@ class FeedViewModelTest {
         override suspend fun deleteDetachedArticle(articleId: Long): Boolean = true
 
         override suspend fun markAllAsRead(scope: MarkAllAsReadScope, cutoffEpochMillis: Long): Int = 0
+
+        override suspend fun runReadArticleRetentionCleanup(policy: ReadRetentionPolicy): Int = 0
     }
 }

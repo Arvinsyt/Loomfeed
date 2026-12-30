@@ -15,9 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import java.util.Locale
 
@@ -28,6 +30,9 @@ fun FeedFaviconOrMonogram(
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
 ) {
+    val context = LocalContext.current
+    val faviconImageLoader = LocalFaviconImageLoader.current ?: SingletonImageLoader.get(context)
+    val imagePolicy = LocalImageLoadingPolicy.current
     var loadFailed by remember(faviconUrl) { mutableStateOf(false) }
     val monogram = remember(feedDisplayTitle) {
         val trimmed = feedDisplayTitle.trim()
@@ -41,8 +46,16 @@ fun FeedFaviconOrMonogram(
     val shape = RoundedCornerShape(if (size >= 24.dp) 6.dp else 4.dp)
 
     if (!faviconUrl.isNullOrBlank() && !loadFailed) {
+        val request = remember(context, faviconUrl, imagePolicy) {
+            buildFaviconImageRequest(
+                context = context,
+                faviconUrl = faviconUrl,
+                policy = imagePolicy,
+            )
+        }
         AsyncImage(
-            model = faviconUrl,
+            model = request,
+            imageLoader = faviconImageLoader,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             onError = { loadFailed = true },

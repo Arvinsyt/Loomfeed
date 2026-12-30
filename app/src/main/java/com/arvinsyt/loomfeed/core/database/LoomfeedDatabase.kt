@@ -17,9 +17,10 @@ import com.arvinsyt.loomfeed.core.model.DispatcherProvider
         FolderEntity::class,
         FeedEntity::class,
         ArticleEntity::class,
+        PurgedArticleEntity::class,
         ArticleFtsEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
@@ -30,6 +31,8 @@ abstract class LoomfeedDatabase : RoomDatabase() {
     abstract fun feedDao(): FeedDao
 
     abstract fun articleDao(): ArticleDao
+
+    abstract fun purgedArticleDao(): PurgedArticleDao
 
     abstract fun articleFtsDao(): ArticleFtsDao
 
@@ -186,6 +189,36 @@ abstract class LoomfeedDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `purged_articles` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `feed_id` INTEGER NOT NULL,
+                        `remote_id` TEXT,
+                        `canonical_link` TEXT,
+                        `content_fingerprint` TEXT NOT NULL,
+                        `purged_at` INTEGER NOT NULL,
+                        FOREIGN KEY(`feed_id`) REFERENCES `feeds`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_purged_articles_feed_id_remote_id` ON `purged_articles` (`feed_id`, `remote_id`)",
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_purged_articles_feed_id_canonical_link` ON `purged_articles` (`feed_id`, `canonical_link`)",
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_purged_articles_feed_id_content_fingerprint` ON `purged_articles` (`feed_id`, `content_fingerprint`)",
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_purged_articles_feed_id_purged_at` ON `purged_articles` (`feed_id`, `purged_at`)",
+                )
+            }
+        }
+
         fun create(
             context: Context,
             dispatcherProvider: DispatcherProvider,
@@ -195,7 +228,7 @@ abstract class LoomfeedDatabase : RoomDatabase() {
                 name = DATABASE_NAME,
             )
                 .setDriver(BundledSQLiteDriver())
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .setQueryCoroutineContext(dispatcherProvider.io)
                 .build()
     }

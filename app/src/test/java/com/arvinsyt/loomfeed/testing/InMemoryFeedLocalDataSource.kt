@@ -8,6 +8,7 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.arvinsyt.loomfeed.core.data.ArticleSyncedContentUpdate
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
+import com.arvinsyt.loomfeed.core.data.PurgedArticleRecord
 import com.arvinsyt.loomfeed.core.data.StoredArticleMatchKey
 import com.arvinsyt.loomfeed.core.feed.ArticleSearchTextProcessor
 import com.arvinsyt.loomfeed.core.model.Article
@@ -41,10 +42,12 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
     private var nextFolderId = 1L
     private var nextFeedId = 1L
     private var nextArticleId = 1L
+    private var nextPurgedArticleId = 1L
 
     private val foldersFlow = MutableStateFlow<List<Folder>>(emptyList())
     private val feedsFlow = MutableStateFlow<List<Feed>>(emptyList())
     private val articlesFlow = MutableStateFlow<List<Article>>(emptyList())
+    private val purgedArticlesFlow = MutableStateFlow<List<PurgedArticleRecord>>(emptyList())
 
     override suspend fun <T> inTransaction(block: suspend () -> T): T = block()
 
@@ -202,6 +205,8 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
             }
         }
         feedsFlow.value = feedsFlow.value.filterNot { it.id == feedId }
+        // Mirror SQLite ON DELETE CASCADE on purged_articles.feed_id
+        purgedArticlesFlow.value = purgedArticlesFlow.value.filterNot { it.feedId == feedId }
         true
     }
 
@@ -218,6 +223,83 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
                     fetchedAtEpochMillis = article.fetchedAtEpochMillis,
                 )
             }
+
+    override suspend fun getPurgedArticlesForFeed(feedId: Long): List<PurgedArticleRecord> =
+        purgedArticlesFlow.value
+            .filter { it.feedId == feedId }
+            .sortedBy { it.id }
+
+    override suspend fun deletePurgedArticles(ids: List<Long>): Int = mutex.withLock {
+        if (ids.isEmpty()) return 0
+        val idSet = ids.toSet()
+        val before = purgedArticlesFlow.value.size
+        purgedArticlesFlow.value = purgedArticlesFlow.value.filterNot { it.id in idSet }
+        before - purgedArticlesFlow.value.size
+    }
+
+    override suspend fun purgeReadUnstarredArticles(
+        readAtCutoffEpochMillis: Long?,
+        maxReadUnstarredPerFeed: Int,
+        purgedAtEpochMillis: Long,
+    ): Int = mutex.withLock {
+        val safeCap = maxReadUnstarredPerFeed.coerceAtLeast(0)
+        val currentArticles = articlesFlow.value
+        val toPurgeIds = LinkedHashSet<Long>()
+
+        if (readAtCutoffEpochMillis != null) {
+            currentArticles.forEach { article ->
+                val readAt = article.readAtEpochMillis
+                if (article.feedId != null &&
+                    article.isRead &&
+                    !article.isStarred &&
+                    readAt != null &&
+                    readAt <= readAtCutoffEpochMillis
+                ) {
+                    toPurgeIds += article.id
+                }
+            }
+        }
+
+        currentArticles
+            .asSequence()
+            .filter { article ->
+                article.feedId != null &&
+                    article.isRead &&
+                    !article.isStarred &&
+                    article.id !in toPurgeIds
+            }
+            .groupBy { it.feedId!! }
+            .values
+            .forEach { feedReadArticles ->
+                if (feedReadArticles.size > safeCap) {
+                    val sorted = feedReadArticles.sortedWith(
+                        compareByDescending<Article> { it.readAtEpochMillis ?: it.effectiveDateEpochMillis }
+                            .thenByDescending { it.effectiveDateEpochMillis }
+                            .thenByDescending { it.id },
+                    )
+                    sorted.drop(safeCap).forEach { overflow ->
+                        toPurgeIds += overflow.id
+                    }
+                }
+            }
+
+        if (toPurgeIds.isEmpty()) return 0
+
+        val purgedRows = currentArticles.filter { it.id in toPurgeIds }
+        val newTombstones = purgedRows.map { article ->
+            PurgedArticleRecord(
+                id = nextPurgedArticleId++,
+                feedId = article.feedId!!,
+                remoteId = article.remoteId,
+                canonicalLink = article.canonicalLink,
+                contentFingerprint = article.contentFingerprint,
+                purgedAtEpochMillis = purgedAtEpochMillis,
+            )
+        }
+        purgedArticlesFlow.value = purgedArticlesFlow.value + newTombstones
+        articlesFlow.value = currentArticles.filterNot { it.id in toPurgeIds }
+        purgedRows.size
+    }
 
     override suspend fun insertArticles(articles: List<Article>): List<Long> = mutex.withLock {
         val ids = mutableListOf<Long>()

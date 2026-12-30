@@ -19,6 +19,8 @@ import com.arvinsyt.loomfeed.core.database.FeedEntity
 import com.arvinsyt.loomfeed.core.database.FeedWithUnreadCountRow
 import com.arvinsyt.loomfeed.core.database.FolderEntity
 import com.arvinsyt.loomfeed.core.database.LoomfeedDatabase
+import com.arvinsyt.loomfeed.core.database.PurgeableArticleRow
+import com.arvinsyt.loomfeed.core.database.PurgedArticleEntity
 import com.arvinsyt.loomfeed.core.database.ReaderQueueItemRow
 import com.arvinsyt.loomfeed.core.database.StoredArticleKeyRow
 import com.arvinsyt.loomfeed.core.feed.ArticleSearchTextProcessor
@@ -61,6 +63,7 @@ class RoomFeedLocalDataSource(
     private val folderDao = database.folderDao()
     private val feedDao = database.feedDao()
     private val articleDao = database.articleDao()
+    private val purgedArticleDao = database.purgedArticleDao()
     private val articleFtsDao = database.articleFtsDao()
     private val ftsBackfillMutex = Mutex()
     @Volatile
@@ -184,6 +187,68 @@ class RoomFeedLocalDataSource(
 
     override suspend fun getArticleKeysForFeed(feedId: Long): List<StoredArticleMatchKey> =
         articleDao.getKeysByFeedId(feedId).map { it.toDomain() }
+
+    override suspend fun getPurgedArticlesForFeed(feedId: Long): List<PurgedArticleRecord> =
+        purgedArticleDao.getByFeedId(feedId).map { it.toDomain() }
+
+    override suspend fun deletePurgedArticles(ids: List<Long>): Int {
+        if (ids.isEmpty()) return 0
+        var totalDeleted = 0
+        ids.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            totalDeleted += purgedArticleDao.deleteByIds(chunk)
+        }
+        return totalDeleted
+    }
+
+    override suspend fun purgeReadUnstarredArticles(
+        readAtCutoffEpochMillis: Long?,
+        maxReadUnstarredPerFeed: Int,
+        purgedAtEpochMillis: Long,
+    ): Int = inTransaction {
+        val safeCap = maxReadUnstarredPerFeed.coerceAtLeast(0)
+        var totalPurged = 0
+
+        if (readAtCutoffEpochMillis != null) {
+            val expiredRows = articleDao.getExpiredReadUnstarredArticles(readAtCutoffEpochMillis)
+            totalPurged += purgeRowsInTransaction(expiredRows, purgedAtEpochMillis)
+        }
+
+        val overflowingFeedIds = articleDao.getFeedIdsExceedingReadUnstarredCap(safeCap)
+        for (feedId in overflowingFeedIds) {
+            val overflowRows = articleDao.getOverflowReadUnstarredArticlesForFeed(
+                feedId = feedId,
+                maxReadUnstarredPerFeed = safeCap,
+            )
+            totalPurged += purgeRowsInTransaction(overflowRows, purgedAtEpochMillis)
+        }
+
+        totalPurged
+    }
+
+    private suspend fun purgeRowsInTransaction(
+        rows: List<PurgeableArticleRow>,
+        purgedAtEpochMillis: Long,
+    ): Int {
+        if (rows.isEmpty()) return 0
+        val tombstones = rows.map { row ->
+            PurgedArticleEntity(
+                feedId = row.feedId,
+                remoteId = row.remoteId,
+                canonicalLink = row.canonicalLink,
+                contentFingerprint = row.contentFingerprint,
+                purgedAt = purgedAtEpochMillis,
+            )
+        }
+        tombstones.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            purgedArticleDao.insertAll(chunk)
+        }
+        val articleIds = rows.map { it.id }
+        articleIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            articleFtsDao.deleteByRowIds(chunk)
+            articleDao.deleteByIds(chunk)
+        }
+        return rows.size
+    }
 
     override suspend fun insertArticles(articles: List<Article>): List<Long> {
         if (articles.isEmpty()) return emptyList()
@@ -599,6 +664,15 @@ private fun StoredArticleKeyRow.toDomain(): StoredArticleMatchKey = StoredArticl
     contentFingerprint = contentFingerprint,
     bodyHtml = bodyHtml,
     fetchedAtEpochMillis = fetchedAt,
+)
+
+private fun PurgedArticleEntity.toDomain(): PurgedArticleRecord = PurgedArticleRecord(
+    id = id,
+    feedId = feedId,
+    remoteId = remoteId,
+    canonicalLink = canonicalLink,
+    contentFingerprint = contentFingerprint,
+    purgedAtEpochMillis = purgedAt,
 )
 
 private fun ArticleCardRow.toDomain(): ArticleListItem = ArticleListItem(

@@ -71,13 +71,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
-import coil3.decode.BitmapFactoryDecoder
-import coil3.request.ImageRequest
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.feed.InlineSpan
 import com.arvinsyt.loomfeed.core.feed.RichText
 import com.arvinsyt.loomfeed.core.ui.ImageViewerZoomMath
+import com.arvinsyt.loomfeed.core.ui.LocalImageLoadingPolicy
+import com.arvinsyt.loomfeed.core.ui.buildArticleImageRequest
 import com.arvinsyt.loomfeed.core.ui.isSystemReduceMotionEnabled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -400,6 +400,13 @@ private fun DividerBlockView(
     }
 }
 
+private enum class ArticleImageLoadState {
+    LOADING,
+    LOADED,
+    BLOCKED_METERED,
+    FAILED,
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ImageBlockView(
@@ -412,8 +419,13 @@ private fun ImageBlockView(
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val density = LocalDensity.current.density
+    val imagePolicy = LocalImageLoadingPolicy.current
     val reduceMotion = remember(context) { isSystemReduceMotionEnabled(context) }
-    var loadFailed by remember(block.imageUrl) { mutableStateOf(false) }
+    var allowMeteredBypass by remember(block.imageUrl) { mutableStateOf(false) }
+    val effectiveBlockRemote = imagePolicy.shouldBlockRemoteArticleImages && !allowMeteredBypass
+    var loadState by remember(block.imageUrl, effectiveBlockRemote) {
+        mutableStateOf(ArticleImageLoadState.LOADING)
+    }
     var intrinsicSize by remember(block.imageUrl) { mutableStateOf<IntSize?>(null) }
 
     val isRegularImage = ImageViewerZoomMath.isRegularArticleImage(
@@ -424,87 +436,112 @@ private fun ImageBlockView(
         density = density,
     )
 
-    if (loadFailed && block.caption.isNullOrBlank()) {
+    if (loadState == ArticleImageLoadState.FAILED && block.caption.isNullOrBlank()) {
         return
     }
 
-    val imageRequest = remember(context, block.imageUrl, reduceMotion) {
-        ImageRequest.Builder(context)
-            .data(block.imageUrl)
-            .apply {
-                if (reduceMotion) {
-                    // Force static bitmap decode so animated GIF/WebP freezes strictly on frame 0
-                    decoderFactory(BitmapFactoryDecoder.Factory())
-                }
-            }
-            .build()
+    val imageRequest = remember(context, block.imageUrl, imagePolicy, allowMeteredBypass, reduceMotion) {
+        buildArticleImageRequest(
+            context = context,
+            imageUrl = block.imageUrl,
+            policy = imagePolicy,
+            bypassMeteredBlock = allowMeteredBypass,
+            freezeAnimatedFirstFrame = reduceMotion,
+        )
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (!loadFailed) {
-            if (isRegularImage && block.galleryIndex >= 0) {
-                val declaredAspect = if (intrinsicSize == null &&
-                    block.widthPx != null &&
-                    block.heightPx != null &&
-                    block.widthPx > 0 &&
-                    block.heightPx > 0
-                ) {
-                    (block.widthPx.toFloat() / block.heightPx.toFloat()).coerceIn(0.25f, 4f)
-                } else {
-                    null
-                }
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = block.alt ?: block.caption,
-                    contentScale = ContentScale.FillWidth,
-                    onSuccess = { success ->
-                        val img = success.result.image
-                        if (img.width > 0 && img.height > 0) {
-                            intrinsicSize = IntSize(img.width, img.height)
-                        }
-                    },
-                    onError = { loadFailed = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .let { if (declaredAspect != null) it.aspectRatio(declaredAspect) else it }
-                        .clip(ImageShape)
-                        .background(colorScheme.surfaceContainerLow)
-                        .combinedClickable(
-                            onClick = { onOpenImage(block.galleryIndex) },
-                            onLongClick = { onLongPressImage(block) },
-                        ),
+        when (loadState) {
+            ArticleImageLoadState.BLOCKED_METERED -> {
+                MeteredImagePlaceholderCard(
+                    altText = block.alt,
+                    onLoadClick = { allowMeteredBypass = true },
                 )
-            } else {
-                val maxWidthDp = (block.widthPx ?: 119).coerceIn(24, 119).dp
-                val targetUrl = block.linkUrl
-                Box(
-                    contentAlignment = Alignment.CenterStart,
-                    modifier = if (targetUrl != null) {
-                        Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clickable { onOpenLink(targetUrl) }
+            }
+
+            ArticleImageLoadState.FAILED -> Unit
+
+            ArticleImageLoadState.LOADING,
+            ArticleImageLoadState.LOADED,
+            -> {
+                if (isRegularImage && block.galleryIndex >= 0) {
+                    val declaredAspect = if (intrinsicSize == null &&
+                        block.widthPx != null &&
+                        block.heightPx != null &&
+                        block.widthPx > 0 &&
+                        block.heightPx > 0
+                    ) {
+                        (block.widthPx.toFloat() / block.heightPx.toFloat()).coerceIn(0.25f, 4f)
                     } else {
-                        Modifier
-                    },
-                ) {
+                        null
+                    }
                     AsyncImage(
                         model = imageRequest,
                         contentDescription = block.alt ?: block.caption,
-                        contentScale = ContentScale.Fit,
+                        contentScale = ContentScale.FillWidth,
                         onSuccess = { success ->
                             val img = success.result.image
                             if (img.width > 0 && img.height > 0) {
                                 intrinsicSize = IntSize(img.width, img.height)
                             }
+                            loadState = ArticleImageLoadState.LOADED
                         },
-                        onError = { loadFailed = true },
+                        onError = {
+                            loadState = if (effectiveBlockRemote) {
+                                ArticleImageLoadState.BLOCKED_METERED
+                            } else {
+                                ArticleImageLoadState.FAILED
+                            }
+                        },
                         modifier = Modifier
-                            .widthIn(max = maxWidthDp)
-                            .clip(ImageShape),
+                            .fillMaxWidth()
+                            .let { if (declaredAspect != null) it.aspectRatio(declaredAspect) else it }
+                            .clip(ImageShape)
+                            .background(colorScheme.surfaceContainerLow)
+                            .combinedClickable(
+                                onClick = { onOpenImage(block.galleryIndex) },
+                                onLongClick = { onLongPressImage(block) },
+                            ),
                     )
+                } else {
+                    val maxWidthDp = (block.widthPx ?: 119).coerceIn(24, 119).dp
+                    val targetUrl = block.linkUrl
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = if (targetUrl != null) {
+                            Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clickable { onOpenLink(targetUrl) }
+                        } else {
+                            Modifier
+                        },
+                    ) {
+                        AsyncImage(
+                            model = imageRequest,
+                            contentDescription = block.alt ?: block.caption,
+                            contentScale = ContentScale.Fit,
+                            onSuccess = { success ->
+                                val img = success.result.image
+                                if (img.width > 0 && img.height > 0) {
+                                    intrinsicSize = IntSize(img.width, img.height)
+                                }
+                                loadState = ArticleImageLoadState.LOADED
+                            },
+                            onError = {
+                                loadState = if (effectiveBlockRemote) {
+                                    ArticleImageLoadState.BLOCKED_METERED
+                                } else {
+                                    ArticleImageLoadState.FAILED
+                                }
+                            },
+                            modifier = Modifier
+                                .widthIn(max = maxWidthDp)
+                                .clip(ImageShape),
+                        )
+                    }
                 }
             }
         }
@@ -516,6 +553,55 @@ private fun ImageBlockView(
                 color = colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+@Composable
+private fun MeteredImagePlaceholderCard(
+    altText: String?,
+    onLoadClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onLoadClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp),
+        shape = ImageShape,
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_image),
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = altText?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: stringResource(R.string.reader_image_metered_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.reader_image_metered_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

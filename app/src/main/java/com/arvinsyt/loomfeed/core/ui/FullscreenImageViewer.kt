@@ -81,8 +81,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowInsetsControllerCompat
 import coil3.compose.AsyncImage
-import coil3.decode.BitmapFactoryDecoder
-import coil3.request.ImageRequest
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.model.GalleryImage
 import kotlinx.coroutines.Job
@@ -250,12 +248,16 @@ private fun ZoomableGalleryImagePage(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val imagePolicy = LocalImageLoadingPolicy.current
     val scope = rememberCoroutineScope()
     val motionScheme = MaterialTheme.motionScheme
     val currentOnScaleChanged by rememberUpdatedState(onScaleChanged)
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnResetZoomConsumed by rememberUpdatedState(onResetZoomConsumed)
 
+    var allowMeteredBypass by remember(image.imageUrl) { mutableStateOf(false) }
+    val effectiveBlockRemote = imagePolicy.shouldBlockRemoteArticleImages && !allowMeteredBypass
+    var blockedByMetered by remember(image.imageUrl, effectiveBlockRemote) { mutableStateOf(false) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var intrinsicSize by remember(image.imageUrl) { mutableStateOf<IntSize?>(null) }
 
@@ -321,16 +323,14 @@ private fun ZoomableGalleryImagePage(
         }
     }
 
-    val imageRequest = remember(context, image.imageUrl, reduceMotion) {
-        ImageRequest.Builder(context)
-            .data(image.imageUrl)
-            .apply {
-                if (reduceMotion) {
-                    // Force static bitmap decode so animated GIF/WebP freezes strictly on frame 0
-                    decoderFactory(BitmapFactoryDecoder.Factory())
-                }
-            }
-            .build()
+    val imageRequest = remember(context, image.imageUrl, imagePolicy, allowMeteredBypass, reduceMotion) {
+        buildArticleImageRequest(
+            context = context,
+            imageUrl = image.imageUrl,
+            policy = imagePolicy,
+            bypassMeteredBlock = allowMeteredBypass,
+            freezeAnimatedFirstFrame = reduceMotion,
+        )
     }
 
     Box(
@@ -555,23 +555,38 @@ private fun ZoomableGalleryImagePage(
             Modifier.fillMaxSize()
         }
 
-        AsyncImage(
-            model = imageRequest,
-            contentDescription = image.alt ?: image.caption,
-            contentScale = if (loadedSize != null) ContentScale.FillBounds else ContentScale.Fit,
-            onSuccess = { success ->
-                val img = success.result.image
-                if (img.width > 0 && img.height > 0) {
-                    intrinsicSize = IntSize(img.width, img.height)
-                }
-            },
-            modifier = imageModifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = offsetX
-                translationY = offsetY
-            },
-        )
+        if (blockedByMetered) {
+            ViewerActionPill(
+                iconRes = R.drawable.ic_image,
+                label = stringResource(R.string.reader_image_metered_subtitle),
+                emphasized = true,
+                onClick = { allowMeteredBypass = true },
+            )
+        } else {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = image.alt ?: image.caption,
+                contentScale = if (loadedSize != null) ContentScale.FillBounds else ContentScale.Fit,
+                onSuccess = { success ->
+                    val img = success.result.image
+                    if (img.width > 0 && img.height > 0) {
+                        intrinsicSize = IntSize(img.width, img.height)
+                    }
+                    blockedByMetered = false
+                },
+                onError = {
+                    if (effectiveBlockRemote) {
+                        blockedByMetered = true
+                    }
+                },
+                modifier = imageModifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
+                },
+            )
+        }
     }
 }
 

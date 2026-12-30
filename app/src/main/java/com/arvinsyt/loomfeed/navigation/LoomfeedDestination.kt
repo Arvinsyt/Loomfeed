@@ -36,6 +36,9 @@ sealed interface LoomfeedDestination : NavKey {
     data class Search(
         val scope: SearchScope = SearchScope.All,
     ) : LoomfeedDestination
+
+    @Serializable
+    data object Settings : LoomfeedDestination
 }
 
 internal enum class TopLevelTab(

@@ -24,6 +24,7 @@ import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DefaultDispatcherProvider
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
+import com.arvinsyt.loomfeed.core.model.ImageCacheManager
 import com.arvinsyt.loomfeed.core.model.SystemClock
 import com.arvinsyt.loomfeed.core.network.ConnectivityNetworkMonitor
 import com.arvinsyt.loomfeed.core.network.DiscoveryFetcher
@@ -33,6 +34,7 @@ import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import com.arvinsyt.loomfeed.core.network.OkHttpDiscoveryFetcher
 import com.arvinsyt.loomfeed.core.network.OkHttpFeedFetcher
 import com.arvinsyt.loomfeed.core.ui.CoilDiskCacheImageFileStore
+import com.arvinsyt.loomfeed.core.ui.CoilImageCacheManager
 import com.arvinsyt.loomfeed.core.ui.FileProviderShareImageLauncher
 import com.arvinsyt.loomfeed.core.ui.MediaStoreGalleryImageSink
 import com.arvinsyt.loomfeed.core.ui.RawByteArticleImageExporter
@@ -49,6 +51,7 @@ interface AppContainer {
     val userPreferencesRepository: UserPreferencesRepository
     val articleBodyParser: ArticleBodyParser
     val articleImageExporter: ArticleImageExporter
+    val imageCacheManager: ImageCacheManager
     val feedRepository: FeedRepository
 }
 
@@ -136,6 +139,13 @@ class DefaultAppContainer(
         )
     }
 
+    override val imageCacheManager: ImageCacheManager by lazy {
+        CoilImageCacheManager(
+            articleImageLoaderProvider = { SingletonImageLoader.get(appContext) },
+            dispatcherProvider = dispatcherProvider,
+        )
+    }
+
     private val feedLocalDataSource: FeedLocalDataSource by lazy {
         RoomFeedLocalDataSource(database)
     }
@@ -170,6 +180,7 @@ class DefaultAppContainer(
             syncCoordinator = syncCoordinator,
             discoveryCoordinator = feedDiscoveryCoordinator,
             clock = clock,
+            onGlobalSyncCompleted = { userPreferencesRepository.recordGlobalSyncNow() },
         )
     }
 }

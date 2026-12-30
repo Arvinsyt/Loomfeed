@@ -17,6 +17,7 @@ import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
+import com.arvinsyt.loomfeed.core.model.ImageCacheManager
 import com.arvinsyt.loomfeed.core.model.ImageSaveResult
 import com.arvinsyt.loomfeed.core.model.ImageShareResult
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
@@ -41,6 +42,10 @@ class TestAppContainer(
     override val articleImageExporter: ArticleImageExporter = object : ArticleImageExporter {
         override suspend fun saveImageToGallery(imageUrl: String): ImageSaveResult = ImageSaveResult.CacheMiss
         override suspend fun shareImage(imageUrl: String): ImageShareResult = ImageShareResult.CacheMiss
+    },
+    override val imageCacheManager: ImageCacheManager = object : ImageCacheManager {
+        override suspend fun getArticleImageCacheSizeBytes(): Long = 0L
+        override suspend fun clearArticleImageCache(): Boolean = true
     },
     preferencesFile: File? = null,
 ) : AppContainer {
@@ -105,6 +110,7 @@ class TestAppContainer(
             syncCoordinator = syncCoordinator,
             discoveryCoordinator = feedDiscoveryCoordinator,
             clock = clock,
+            onGlobalSyncCompleted = { userPreferencesRepository.recordGlobalSyncNow() },
         )
     }
 }

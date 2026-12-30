@@ -13,6 +13,7 @@ import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.FolderMutationResult
 import com.arvinsyt.loomfeed.core.model.MarkAllAsReadScope
+import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
@@ -116,6 +117,10 @@ interface FeedRepository {
         scope: MarkAllAsReadScope,
         cutoffEpochMillis: Long,
     ): Int
+
+    suspend fun runReadArticleRetentionCleanup(
+        policy: ReadRetentionPolicy,
+    ): Int
 }
 
 class DefaultFeedRepository(
@@ -123,6 +128,7 @@ class DefaultFeedRepository(
     private val syncCoordinator: SyncCoordinator,
     private val discoveryCoordinator: FeedDiscoveryCoordinator,
     private val clock: Clock,
+    private val onGlobalSyncCompleted: suspend () -> Unit = {},
 ) : FeedRepository {
 
     override val inFlightFeedIds: StateFlow<Set<Long>> = syncCoordinator.inFlightFeedIds
@@ -254,7 +260,13 @@ class DefaultFeedRepository(
         folderId: Long?,
     ): SubscribeResult = syncCoordinator.subscribeFeed(rawUrl = rawUrl, folderId = folderId)
 
-    override suspend fun syncAllFeeds(): SyncBatchResult = syncCoordinator.syncAllFeeds()
+    override suspend fun syncAllFeeds(): SyncBatchResult {
+        val result = syncCoordinator.syncAllFeeds()
+        if (result is SyncBatchResult.Completed) {
+            onGlobalSyncCompleted()
+        }
+        return result
+    }
 
     override suspend fun syncFolder(folderId: Long): SyncBatchResult = syncCoordinator.syncFolder(folderId)
 
@@ -321,4 +333,23 @@ class DefaultFeedRepository(
         cutoffEpochMillis = cutoffEpochMillis,
         readAtEpochMillis = clock.now().toEpochMilli(),
     )
+
+    override suspend fun runReadArticleRetentionCleanup(
+        policy: ReadRetentionPolicy,
+    ): Int {
+        val nowEpochMillis = clock.now().toEpochMilli()
+        val readAtCutoffEpochMillis = policy.retentionDays?.let { days ->
+            nowEpochMillis - days.toLong() * MILLIS_PER_DAY
+        }
+        return localDataSource.purgeReadUnstarredArticles(
+            readAtCutoffEpochMillis = readAtCutoffEpochMillis,
+            maxReadUnstarredPerFeed = MAX_READ_UNSTARRED_PER_FEED,
+            purgedAtEpochMillis = nowEpochMillis,
+        )
+    }
+
+    companion object {
+        const val MAX_READ_UNSTARRED_PER_FEED: Int = 500
+        const val MILLIS_PER_DAY: Long = 24L * 60L * 60L * 1_000L
+    }
 }

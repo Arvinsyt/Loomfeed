@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -62,6 +63,8 @@ fun ArticleCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val context = LocalContext.current
+    val imagePolicy = LocalImageLoadingPolicy.current
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
 
     val containerColor = if (article.isRead) {
@@ -87,7 +90,9 @@ fun ArticleCard(
         summaryMaxLines ?: 2
     }
     val unreadLabel = stringResource(R.string.cd_article_unread)
-    var coverLoadFailed by remember(article.coverImageUrl) { mutableStateOf(false) }
+    var coverLoadFailed by remember(article.coverImageUrl, imagePolicy.shouldBlockRemoteArticleImages) {
+        mutableStateOf(false)
+    }
 
     val resolvedTitle = titleOverride ?: remember(article.title) { AnnotatedString(article.title) }
     val resolvedFeedTitle = feedDisplayTitleOverride
@@ -224,9 +229,17 @@ fun ArticleCard(
                     }
                 }
 
-                if (!article.coverImageUrl.isNullOrBlank() && !coverLoadFailed) {
+                val coverUrl = article.coverImageUrl
+                if (!coverUrl.isNullOrBlank() && !coverLoadFailed) {
+                    val coverRequest = remember(context, coverUrl, imagePolicy) {
+                        buildArticleImageRequest(
+                            context = context,
+                            imageUrl = coverUrl,
+                            policy = imagePolicy,
+                        )
+                    }
                     AsyncImage(
-                        model = article.coverImageUrl,
+                        model = coverRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         onError = { coverLoadFailed = true },

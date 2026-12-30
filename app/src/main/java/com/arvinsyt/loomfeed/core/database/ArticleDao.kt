@@ -109,6 +109,19 @@ data class StoredArticleKeyRow(
     val fetchedAt: Long,
 )
 
+data class PurgeableArticleRow(
+    @ColumnInfo(name = "id")
+    val id: Long,
+    @ColumnInfo(name = "feed_id")
+    val feedId: Long,
+    @ColumnInfo(name = "remote_id")
+    val remoteId: String?,
+    @ColumnInfo(name = "canonical_link")
+    val canonicalLink: String?,
+    @ColumnInfo(name = "content_fingerprint")
+    val contentFingerprint: String,
+)
+
 @Dao
 interface ArticleDao {
 
@@ -301,6 +314,55 @@ interface ArticleDao {
 
     @Query("DELETE FROM articles WHERE id = :articleId AND feed_id IS NULL")
     suspend fun deleteDetachedById(articleId: Long): Int
+
+    @Query(
+        """
+        SELECT id, feed_id, remote_id, canonical_link, content_fingerprint
+        FROM articles
+        WHERE feed_id IS NOT NULL
+          AND is_read = 1
+          AND is_starred = 0
+          AND read_at IS NOT NULL
+          AND read_at <= :readAtCutoffEpochMillis
+        """,
+    )
+    suspend fun getExpiredReadUnstarredArticles(
+        readAtCutoffEpochMillis: Long,
+    ): List<PurgeableArticleRow>
+
+    @Query(
+        """
+        SELECT feed_id
+        FROM articles
+        WHERE feed_id IS NOT NULL
+          AND is_read = 1
+          AND is_starred = 0
+        GROUP BY feed_id
+        HAVING COUNT(*) > :maxReadUnstarredPerFeed
+        """,
+    )
+    suspend fun getFeedIdsExceedingReadUnstarredCap(
+        maxReadUnstarredPerFeed: Int,
+    ): List<Long>
+
+    @Query(
+        """
+        SELECT id, feed_id, remote_id, canonical_link, content_fingerprint
+        FROM articles
+        WHERE feed_id = :feedId
+          AND is_read = 1
+          AND is_starred = 0
+        ORDER BY COALESCE(read_at, effective_date) DESC, effective_date DESC, id DESC
+        LIMIT -1 OFFSET :maxReadUnstarredPerFeed
+        """,
+    )
+    suspend fun getOverflowReadUnstarredArticlesForFeed(
+        feedId: Long,
+        maxReadUnstarredPerFeed: Int,
+    ): List<PurgeableArticleRow>
+
+    @Query("DELETE FROM articles WHERE id IN (:articleIds)")
+    suspend fun deleteByIds(articleIds: List<Long>): Int
 
     @Query(
         """

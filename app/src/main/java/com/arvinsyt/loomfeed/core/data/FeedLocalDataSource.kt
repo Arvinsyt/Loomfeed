@@ -30,6 +30,15 @@ data class StoredArticleMatchKey(
     val fetchedAtEpochMillis: Long,
 )
 
+data class PurgedArticleRecord(
+    val id: Long,
+    val feedId: Long,
+    val remoteId: String?,
+    val canonicalLink: String?,
+    val contentFingerprint: String,
+    val purgedAtEpochMillis: Long,
+)
+
 data class ArticleSyncedContentUpdate(
     val articleId: Long,
     val remoteId: String?,
@@ -93,6 +102,16 @@ interface FeedLocalDataSource {
     suspend fun unsubscribeFeed(feedId: Long): Boolean
 
     suspend fun getArticleKeysForFeed(feedId: Long): List<StoredArticleMatchKey>
+
+    suspend fun getPurgedArticlesForFeed(feedId: Long): List<PurgedArticleRecord>
+
+    suspend fun deletePurgedArticles(ids: List<Long>): Int
+
+    suspend fun purgeReadUnstarredArticles(
+        readAtCutoffEpochMillis: Long?,
+        maxReadUnstarredPerFeed: Int,
+        purgedAtEpochMillis: Long,
+    ): Int
 
     suspend fun insertArticles(articles: List<Article>): List<Long>
 
