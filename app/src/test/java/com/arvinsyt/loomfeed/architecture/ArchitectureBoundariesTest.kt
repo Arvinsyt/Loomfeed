@@ -200,6 +200,73 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun productionCode_doesNotUseCoilRepeatCountZeroToFreezeGifFirstFrame() {
+        val repeatCountZeroRegex = Regex("""\brepeatCount\s*\(\s*0\s*\)""")
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            file.readLines().mapIndexedNotNull { index, rawLine ->
+                val codeLine = rawLine.substringBefore("//")
+                if (repeatCountZeroRegex.containsMatchIn(codeLine)) {
+                    "${file.relativeTo(repoRoot)}:${index + 1} calls repeatCount(0), which plays GIF once to the last frame; use decoderFactory(BitmapFactoryDecoder.Factory()) to freeze frame 0"
+                } else {
+                    null
+                }
+            }
+        }
+
+        assertTrue(
+            "Coil repeatCount(0) violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun productionCode_destroysWebViewInAndroidViewOnReleaseInsteadOfDisposableEffect() {
+        val disposableEffectRegex = Regex("""\bDisposableEffect\s*\(""")
+        val destroyCallRegex = Regex("""\.destroy\s*\(\s*\)""")
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            val content = file.readText()
+            if (!content.contains("android.webkit.WebView")) {
+                emptyList()
+            } else {
+                disposableEffectRegex.findAll(content).mapNotNull { match ->
+                    val blockStart = content.indexOf('{', match.range.last)
+                    if (blockStart == -1) return@mapNotNull null
+                    val blockBody = extractBracedBlock(content, blockStart)
+                    if (destroyCallRegex.containsMatchIn(blockBody)) {
+                        val lineNumber = content.substring(0, match.range.first).count { it == '\n' } + 1
+                        "${file.relativeTo(repoRoot)}:$lineNumber calls WebView.destroy() inside DisposableEffect; detach and destroy inside AndroidView(onRelease = ...)"
+                    } else {
+                        null
+                    }
+                }.toList()
+            }
+        }
+
+        assertTrue(
+            "WebView DisposableEffect.destroy() violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    private fun extractBracedBlock(content: String, openBraceIndex: Int): String {
+        var depth = 0
+        var index = openBraceIndex
+        while (index < content.length) {
+            when (content[index]) {
+                '{' -> depth += 1
+                '}' -> {
+                    depth -= 1
+                    if (depth == 0) {
+                        return content.substring(openBraceIndex + 1, index)
+                    }
+                }
+            }
+            index += 1
+        }
+        return content.substring(openBraceIndex + 1)
+    }
+
     private fun extractParenthesizedArgs(content: String, openParenIndex: Int): String {
         var depth = 0
         var index = openParenIndex

@@ -4,7 +4,8 @@ param(
     [string]$Mode,
 
     [string]$ApplicationId = "com.arvinsyt.loomfeed",
-    [string]$MainActivity = ".MainActivity"
+    [string]$MainActivity = ".MainActivity",
+    [string]$TestClass = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,6 +66,9 @@ function Invoke-ColdLaunchCheck([string]$ApkPath) {
 function Invoke-InstrumentedTests([bool]$IncludeReleaseBuild = $false) {
     & $adb uninstall $ApplicationId 2>$null | Out-Null
     $gradleTasks = @(":app:connectedDebugAndroidTest")
+    if ($TestClass) {
+        $gradleTasks += "-Pandroid.testInstrumentationRunnerArguments.class=$TestClass"
+    }
     if ($IncludeReleaseBuild) {
         $gradleTasks += ":app:assembleRelease"
     }
