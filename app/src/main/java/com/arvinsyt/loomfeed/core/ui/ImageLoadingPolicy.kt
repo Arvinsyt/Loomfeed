@@ -22,8 +22,6 @@ data class ImageLoadingPolicy(
         } else {
             CachePolicy.ENABLED
         }
-
-    fun networkPolicyForFavicon(): CachePolicy = CachePolicy.ENABLED
 }
 
 val LocalImageLoadingPolicy = compositionLocalOf { ImageLoadingPolicy() }
@@ -50,10 +48,9 @@ fun buildArticleImageRequest(
 fun buildFaviconImageRequest(
     context: Context,
     faviconUrl: String,
-    policy: ImageLoadingPolicy = ImageLoadingPolicy(),
 ): ImageRequest = ImageRequest.Builder(context)
     .data(faviconUrl)
     .memoryCachePolicy(CachePolicy.ENABLED)
     .diskCachePolicy(CachePolicy.ENABLED)
-    .networkCachePolicy(policy.networkPolicyForFavicon())
+    .networkCachePolicy(CachePolicy.ENABLED)
     .build()

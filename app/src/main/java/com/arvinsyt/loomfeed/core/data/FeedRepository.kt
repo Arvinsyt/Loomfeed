@@ -262,7 +262,7 @@ class DefaultFeedRepository(
 
     override suspend fun syncAllFeeds(): SyncBatchResult {
         val result = syncCoordinator.syncAllFeeds()
-        if (result is SyncBatchResult.Completed) {
+        if (result is SyncBatchResult.Completed && result.syncedFeedCount > 0) {
             onGlobalSyncCompleted()
         }
         return result
@@ -348,7 +348,7 @@ class DefaultFeedRepository(
         )
     }
 
-    companion object {
+    private companion object {
         const val MAX_READ_UNSTARRED_PER_FEED: Int = 500
         const val MILLIS_PER_DAY: Long = 24L * 60L * 60L * 1_000L
     }

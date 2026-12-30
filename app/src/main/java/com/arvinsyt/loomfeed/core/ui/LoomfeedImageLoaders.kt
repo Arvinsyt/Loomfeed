@@ -17,11 +17,11 @@ import okio.Path.Companion.toOkioPath
 import java.io.File
 
 object LoomfeedImageLoaders {
-    const val ARTICLE_IMAGE_CACHE_DIR = "image_cache"
-    const val FAVICON_CACHE_DIR = "favicon_cache"
-    const val MAX_ARTICLE_IMAGE_CACHE_SPACE_PERCENT = 0.05
-    const val MAX_ARTICLE_IMAGE_CACHE_BYTES = 256L * 1024L * 1024L
-    const val MAX_FAVICON_CACHE_BYTES = 16L * 1024L * 1024L
+    private const val ARTICLE_IMAGE_CACHE_DIR = "image_cache"
+    private const val FAVICON_CACHE_DIR = "favicon_cache"
+    private const val MAX_ARTICLE_IMAGE_CACHE_SPACE_PERCENT = 0.05
+    internal const val MAX_ARTICLE_IMAGE_CACHE_BYTES = 256L * 1024L * 1024L
+    internal const val MAX_FAVICON_CACHE_BYTES = 16L * 1024L * 1024L
 
     fun createArticleImageLoader(
         context: Context,
@@ -43,6 +43,7 @@ object LoomfeedImageLoaders {
         .diskCache {
             DiskCache.Builder()
                 .directory(cacheRootDir.resolve(ARTICLE_IMAGE_CACHE_DIR).toOkioPath())
+                .minimumMaxSizeBytes(1L)
                 .maxSizePercent(MAX_ARTICLE_IMAGE_CACHE_SPACE_PERCENT)
                 .maximumMaxSizeBytes(MAX_ARTICLE_IMAGE_CACHE_BYTES)
                 .build()

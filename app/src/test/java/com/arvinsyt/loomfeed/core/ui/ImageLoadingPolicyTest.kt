@@ -19,7 +19,6 @@ class ImageLoadingPolicyTest {
         assertTrue(meteredWifiOnly.shouldBlockRemoteArticleImages)
         assertEquals(CachePolicy.DISABLED, meteredWifiOnly.networkPolicyForArticleImage(bypassMeteredBlock = false))
         assertEquals(CachePolicy.ENABLED, meteredWifiOnly.networkPolicyForArticleImage(bypassMeteredBlock = true))
-        assertEquals(CachePolicy.ENABLED, meteredWifiOnly.networkPolicyForFavicon())
     }
 
     @Test

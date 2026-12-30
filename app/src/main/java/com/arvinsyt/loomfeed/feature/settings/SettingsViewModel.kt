@@ -11,6 +11,8 @@ import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ThemeMode
 import com.arvinsyt.loomfeed.core.model.UserPreferences
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SettingsPickerDialog {
     THEME_MODE,
@@ -85,7 +88,7 @@ private data class LocalSettingsState(
     val pendingMessage: SettingsSnackbarMessage? = null,
 )
 
-internal fun isRetentionPolicyShorter(
+private fun isRetentionPolicyShorter(
     current: ReadRetentionPolicy,
     target: ReadRetentionPolicy,
 ): Boolean {
@@ -246,12 +249,16 @@ class SettingsViewModel(
                 isRunningRetentionCleanup = true,
             )
         }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var purgedCount: Int? = null
             try {
-                userPreferencesRepository.setReadRetentionPolicy(targetPolicy)
-                purgedCount = feedRepository.runReadArticleRetentionCleanup(targetPolicy)
-                userPreferencesRepository.recordCleanupNow()
+                // Shield policy write + immediate cleanup from Back navigation cancelling viewModelScope.
+                purgedCount = withContext(NonCancellable) {
+                    userPreferencesRepository.setReadRetentionPolicy(targetPolicy)
+                    val purged = feedRepository.runReadArticleRetentionCleanup(targetPolicy)
+                    userPreferencesRepository.recordCleanupNow()
+                    purged
+                }
             } finally {
                 val count = purgedCount
                 localState.update { current ->
@@ -288,12 +295,17 @@ class SettingsViewModel(
                 isClearingImageCache = true,
             )
         }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var cleared = false
             var nextSizeBytes = localState.value.imageCacheSizeBytes
             try {
-                cleared = imageCacheManager.clearArticleImageCache()
-                nextSizeBytes = imageCacheManager.getArticleImageCacheSizeBytes().coerceAtLeast(0L)
+                val result = withContext(NonCancellable) {
+                    val didClear = imageCacheManager.clearArticleImageCache()
+                    val remainingBytes = imageCacheManager.getArticleImageCacheSizeBytes().coerceAtLeast(0L)
+                    didClear to remainingBytes
+                }
+                cleared = result.first
+                nextSizeBytes = result.second
             } finally {
                 localState.update {
                     it.copy(

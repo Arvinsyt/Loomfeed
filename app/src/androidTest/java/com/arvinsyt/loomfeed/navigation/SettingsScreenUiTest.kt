@@ -6,8 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -166,10 +168,11 @@ class SettingsScreenUiTest {
         // Zero active feeds disables OPML export
         composeRule.onNodeWithText("导出 OPML").assertIsNotEnabled()
 
-        // Shortening retention period shows confirmation dialog
+        // Shortening retention period shows selectable radio semantics and confirmation dialog
         composeRule.onNodeWithText("历史已读文章清理周期").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("7 天").performClick()
+        composeRule.onNode(hasText("30 天") and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText("7 天") and isSelectable()).assertIsNotSelected().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("缩短已读文章清理周期？").assertIsDisplayed()
         composeRule.onNodeWithText("确认并立即清理").performClick()

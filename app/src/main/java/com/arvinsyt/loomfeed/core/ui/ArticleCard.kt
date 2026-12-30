@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -244,6 +245,7 @@ fun ArticleCard(
                         contentScale = ContentScale.Crop,
                         onError = { coverLoadFailed = true },
                         modifier = Modifier
+                            .testTag(ARTICLE_CARD_THUMBNAIL_TEST_TAG)
                             .size(82.dp)
                             .clip(ThumbnailShape)
                             .background(colorScheme.surfaceContainer)
@@ -260,3 +262,4 @@ private val ThumbnailShape = RoundedCornerShape(12.dp)
 private val DetachedBadgeShape = RoundedCornerShape(6.dp)
 private const val READ_THUMBNAIL_ALPHA = 0.72f
 private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
+internal const val ARTICLE_CARD_THUMBNAIL_TEST_TAG = "article_card_thumbnail"

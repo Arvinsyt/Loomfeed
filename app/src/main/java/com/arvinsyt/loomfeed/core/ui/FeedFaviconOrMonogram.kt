@@ -32,7 +32,6 @@ fun FeedFaviconOrMonogram(
 ) {
     val context = LocalContext.current
     val faviconImageLoader = LocalFaviconImageLoader.current ?: SingletonImageLoader.get(context)
-    val imagePolicy = LocalImageLoadingPolicy.current
     var loadFailed by remember(faviconUrl) { mutableStateOf(false) }
     val monogram = remember(feedDisplayTitle) {
         val trimmed = feedDisplayTitle.trim()
@@ -46,11 +45,10 @@ fun FeedFaviconOrMonogram(
     val shape = RoundedCornerShape(if (size >= 24.dp) 6.dp else 4.dp)
 
     if (!faviconUrl.isNullOrBlank() && !loadFailed) {
-        val request = remember(context, faviconUrl, imagePolicy) {
+        val request = remember(context, faviconUrl) {
             buildFaviconImageRequest(
                 context = context,
                 faviconUrl = faviconUrl,
-                policy = imagePolicy,
             )
         }
         AsyncImage(

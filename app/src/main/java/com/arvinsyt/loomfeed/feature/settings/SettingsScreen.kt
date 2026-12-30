@@ -1,6 +1,5 @@
 package com.arvinsyt.loomfeed.feature.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -397,37 +398,18 @@ private fun SettingsActionSegmentRow(
     onClick: () -> Unit,
     enabled: Boolean = true,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     SegmentedListItem(
         onClick = onClick,
         enabled = enabled,
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         supportingContent = {
-            Text(
-                text = supportingText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (enabled) {
-                    colorScheme.onSurfaceVariant
-                } else {
-                    colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                },
-            )
+            SettingsRowSupportingText(text = supportingText, enabled = enabled)
         },
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) {
-                colorScheme.onSurface
-            } else {
-                colorScheme.onSurface.copy(alpha = 0.5f)
-            },
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        SettingsRowTitle(text = title, enabled = enabled)
     }
 }
 
@@ -439,25 +421,16 @@ private fun SettingsStaticSegmentRow(
     index: Int,
     count: Int,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     SegmentedListItem(
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         supportingContent = {
-            Text(
-                text = supportingText,
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-            )
+            SettingsRowSupportingText(text = supportingText, enabled = true)
         },
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colorScheme.onSurface,
-        )
+        SettingsRowTitle(text = title, enabled = true)
     }
 }
 
@@ -472,28 +445,19 @@ private fun SettingsSwitchSegmentRow(
     count: Int,
     enabled: Boolean = true,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     SegmentedListItem(
         onClick = { onCheckedChange(!checked) },
         enabled = enabled,
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         modifier = Modifier.semantics {
             role = Role.Switch
             toggleableState = ToggleableState(checked)
         },
         supportingContent = {
-            Text(
-                text = supportingText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (enabled) {
-                    colorScheme.onSurfaceVariant
-                } else {
-                    colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                },
-            )
+            SettingsRowSupportingText(text = supportingText, enabled = enabled)
         },
         trailingContent = {
             Switch(
@@ -503,18 +467,36 @@ private fun SettingsSwitchSegmentRow(
             )
         },
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) {
-                colorScheme.onSurface
-            } else {
-                colorScheme.onSurface.copy(alpha = 0.5f)
-            },
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        SettingsRowTitle(text = title, enabled = enabled)
     }
+}
+
+@Composable
+private fun SettingsRowTitle(
+    text: String,
+    enabled: Boolean,
+) {
+    val color = MaterialTheme.colorScheme.onSurface
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (enabled) color else color.copy(alpha = 0.5f),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun SettingsRowSupportingText(
+    text: String,
+    enabled: Boolean,
+) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (enabled) color else color.copy(alpha = 0.6f),
+    )
 }
 
 @Composable
@@ -701,19 +683,25 @@ private fun <T> SingleChoiceSettingsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
             ) {
                 options.forEach { (value, label) ->
+                    val isSelected = value == selected
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
-                            .clickable(role = Role.RadioButton) { onSelect(value) }
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(value) },
+                            )
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
-                            selected = value == selected,
+                            selected = isSelected,
                             onClick = null,
                         )
                         Spacer(modifier = Modifier.width(12.dp))

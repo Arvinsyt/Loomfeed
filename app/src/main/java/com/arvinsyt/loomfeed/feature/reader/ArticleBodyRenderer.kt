@@ -467,6 +467,20 @@ private fun ImageBlockView(
             ArticleImageLoadState.LOADING,
             ArticleImageLoadState.LOADED,
             -> {
+                val onImageSuccess: (coil3.compose.AsyncImagePainter.State.Success) -> Unit = { success ->
+                    val img = success.result.image
+                    if (img.width > 0 && img.height > 0) {
+                        intrinsicSize = IntSize(img.width, img.height)
+                    }
+                    loadState = ArticleImageLoadState.LOADED
+                }
+                val onImageError: (coil3.compose.AsyncImagePainter.State.Error) -> Unit = {
+                    loadState = if (effectiveBlockRemote) {
+                        ArticleImageLoadState.BLOCKED_METERED
+                    } else {
+                        ArticleImageLoadState.FAILED
+                    }
+                }
                 if (isRegularImage && block.galleryIndex >= 0) {
                     val declaredAspect = if (intrinsicSize == null &&
                         block.widthPx != null &&
@@ -482,20 +496,8 @@ private fun ImageBlockView(
                         model = imageRequest,
                         contentDescription = block.alt ?: block.caption,
                         contentScale = ContentScale.FillWidth,
-                        onSuccess = { success ->
-                            val img = success.result.image
-                            if (img.width > 0 && img.height > 0) {
-                                intrinsicSize = IntSize(img.width, img.height)
-                            }
-                            loadState = ArticleImageLoadState.LOADED
-                        },
-                        onError = {
-                            loadState = if (effectiveBlockRemote) {
-                                ArticleImageLoadState.BLOCKED_METERED
-                            } else {
-                                ArticleImageLoadState.FAILED
-                            }
-                        },
+                        onSuccess = onImageSuccess,
+                        onError = onImageError,
                         modifier = Modifier
                             .fillMaxWidth()
                             .let { if (declaredAspect != null) it.aspectRatio(declaredAspect) else it }
@@ -523,20 +525,8 @@ private fun ImageBlockView(
                             model = imageRequest,
                             contentDescription = block.alt ?: block.caption,
                             contentScale = ContentScale.Fit,
-                            onSuccess = { success ->
-                                val img = success.result.image
-                                if (img.width > 0 && img.height > 0) {
-                                    intrinsicSize = IntSize(img.width, img.height)
-                                }
-                                loadState = ArticleImageLoadState.LOADED
-                            },
-                            onError = {
-                                loadState = if (effectiveBlockRemote) {
-                                    ArticleImageLoadState.BLOCKED_METERED
-                                } else {
-                                    ArticleImageLoadState.FAILED
-                                }
-                            },
+                            onSuccess = onImageSuccess,
+                            onError = onImageError,
                             modifier = Modifier
                                 .widthIn(max = maxWidthDp)
                                 .clip(ImageShape),

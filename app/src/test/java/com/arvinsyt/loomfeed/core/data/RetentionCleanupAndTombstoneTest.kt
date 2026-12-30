@@ -286,6 +286,67 @@ class RetentionCleanupAndTombstoneTest {
         assertTrue(local.getPurgedArticlesForFeed(feedId).isEmpty())
     }
 
+    @Test
+    fun syncAllFeeds_recordsGlobalSyncTimestampOnlyWhenAtLeastOneFeedSynced() = runTest {
+        val clock = FakeClock(Instant.parse("2026-12-30T08:00:00Z"))
+        val local = InMemoryFeedLocalDataSource()
+        var fetchResponse: FeedFetchResult = FeedFetchResult.HttpError(500, "Server Error")
+        var globalSyncRecordedCount = 0
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dispatchers = TestDispatcherProvider(dispatcher)
+        val networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED)
+        val parser = FeedParser(KxmlPullParserFactory())
+        val coordinator = SyncCoordinator(
+            localDataSource = local,
+            feedFetcher = object : FeedFetcher {
+                override suspend fun fetch(url: String, etag: String?, lastModified: String?): FeedFetchResult =
+                    fetchResponse
+            },
+            feedParser = parser,
+            networkMonitor = networkMonitor,
+            clock = clock,
+            dispatcherProvider = dispatchers,
+        )
+        val repository = DefaultFeedRepository(
+            localDataSource = local,
+            syncCoordinator = coordinator,
+            discoveryCoordinator = FeedDiscoveryCoordinator(
+                localDataSource = local,
+                discoveryFetcher = UnusedDiscoveryFetcher,
+                feedParser = parser,
+                syncCoordinator = coordinator,
+                networkMonitor = networkMonitor,
+                dispatcherProvider = dispatchers,
+            ),
+            clock = clock,
+            onGlobalSyncCompleted = { globalSyncRecordedCount += 1 },
+        )
+
+        // 0 feeds -> must not stamp lastGlobalSyncAt
+        repository.syncAllFeeds()
+        assertEquals(0, globalSyncRecordedCount)
+
+        // 1 feed that fails -> must not stamp lastGlobalSyncAt
+        local.insertFeed(
+            Feed(
+                canonicalUrl = "https://global-sync.example.com/feed.xml",
+                remoteTitle = "测试源",
+                createdAtEpochMillis = 1_000L,
+            ),
+        )
+        repository.syncAllFeeds()
+        assertEquals(0, globalSyncRecordedCount)
+
+        // 1 feed succeeds (304) -> stamps lastGlobalSyncAt
+        fetchResponse = FeedFetchResult.NotModified(
+            canonicalUrlAfterPermanentRedirects = "https://global-sync.example.com/feed.xml",
+            etag = "\"v1\"",
+            lastModified = null,
+        )
+        repository.syncAllFeeds()
+        assertEquals(1, globalSyncRecordedCount)
+    }
+
     private fun createRepository(
         local: InMemoryFeedLocalDataSource,
         clock: FakeClock,
