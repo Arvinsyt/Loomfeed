@@ -28,6 +28,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Track and cancel every animated transform `Job` (such as double-tap zoom) on re-grab, reset, or page switch, and clamp scale/offset on every frame of underdamped `MotionScheme.expressive()` spatial springs so overshoot never shrinks below `1f` or exceeds pan bounds.
 - When snapping back with underdamped `MotionScheme.expressive()` spatial springs, gate directional reveal backgrounds on the active gesture direction so spring overshoot past `0f` cannot flash the opposite edge's reveal content.
 - When building `remember`-cached objects that hold event callbacks (such as `AnnotatedString` `LinkAnnotation.Clickable`), read callbacks through `rememberUpdatedState` instead of closing over raw lambda parameters so parent recompositions never invoke stale handlers.
+- When coordinating programmatic `LazyListState.scrollToItem` (silent restore or live typography re-anchoring) with `snapshotFlow` observers, seed anchor state immediately after restore, gate observers on `!isParsing` and settled layout keys, and scroll evicted anchor indices back into view before measuring new heights on layout shrink.
 
 ## Navigation 3 State Preservation
 
@@ -40,6 +41,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 
 - Never swallow `CancellationException` inside `suspend` `catch` blocks; rethrow it or catch narrower exceptions.
 - Run shared in-flight `Deferred` jobs (such as `SyncCoordinator` per-feed syncs) in an independent `SupervisorJob` scope so cancelling one caller does not abort attached callers; reset `ViewModel` busy flags (`isSyncing`, `isSubmitting`) inside `finally`.
+- When a `ViewModel` persists debounced state that must also flush or clear on `onCleared()` or boundary events (such as **Reading Progress**), serialize all writes and clears through a single `Mutex` and per-entity monotonic generation counter on an injected-dispatcher scope so immediate back-navigation cannot drop clears and stale writes cannot overwrite newer clears or **Sync** resets.
 - Inject `DispatcherProvider` and `Clock` into every database builder, DataStore factory, repository, coordinator, and `ViewModel`—including `TestAppContainer`—so unit tests execute deterministically.
 - Wire `ConnectivityManager.registerDefaultNetworkCallback` so `onLost` emits `NetworkStatus.OFFLINE` directly instead of re-reading `activeNetwork`, and require both `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_VALIDATED`.
 - When nesting concurrency permits (such as per-host and global `Semaphore`s), acquire the narrower per-resource permit before the global permit so queued work for one resource cannot hold global slots and starve others.

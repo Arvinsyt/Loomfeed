@@ -3,6 +3,7 @@
 Non-obvious environment facts for running Gradle, emulators, and APK verification in this workspace:
 
 - **SDK path**: read `sdk.dir` from `local.properties` (tools are not assumed to be on `PATH`). Binaries live under `<sdk.dir>\platform-tools\adb.exe`, `<sdk.dir>\emulator\emulator.exe`, and `<sdk.dir>\cmdline-tools\latest\bin\android.exe`.
+- **Inspecting dependency bytecode**: scope `javap` lookups to `$env:USERPROFILE\.gradle\caches\modules-2\files-2.1\<group>\<artifact>` rather than recursing the entire `.gradle\caches` tree.
 - **Per-command daemon lifecycle**: each shell invocation tears down child processes on exit, stopping both the Gradle daemon and `adb` server.
   - Batch related Gradle tasks into one command (for example `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:assembleRelease`) to pay JVM startup once. Pass `--no-daemon` for isolated one-off Gradle checks to avoid accumulating stopped daemon records.
   - On unit test failures, read `app/build/test-results/testDebugUnitTest/TEST-*.xml` directly for exact assertion messages and stack traces before re-running Gradle.

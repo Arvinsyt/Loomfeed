@@ -15,7 +15,7 @@ Non-obvious API differences from Room 2.x and Material 3 1.3.x that do not show 
 - **Dialog / Sheet clicks in Compose UI tests**: Call `composeRule.waitForIdle()` after `performClick()` inside a `ModalBottomSheet` or `AlertDialog` before asserting plain JUnit state flags so the dialog frame finishes dispatching clicks on software-rendered emulators.
 - **Dialog duplicate text in Compose UI tests**: `onNodeWithText(...)` searches both the underlying `Activity` and open `Dialog` windows; when a dialog repeats text already on screen (such as an image caption), scope assertions with `hasText(...) and hasAnyAncestor(isDialog())`.
 - **Scrolling a `LazyColumn` with horizontal scrollers in Compose UI tests**: Match the list with `hasScrollToKeyAction()` instead of `hasScrollAction()` whenever children use `horizontalScroll`, `LazyRow`, or `HorizontalPager`, which also expose `ScrollBy` and fail single-node matchers.
-- **Connected segmented toggles**: Use `ToggleButton` with `ButtonGroupDefaults.connectedLeadingButtonShapes()` / `connectedTrailingButtonShapes()` and `Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)`.
+- **Connected segmented toggles**: Use `ToggleButton` with `ButtonGroupDefaults.connectedLeadingButtonShapes()` / `connectedMiddleButtonShapes()` / `connectedTrailingButtonShapes()` and `Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)`.
 - **Segmented list stacks**: Use `SegmentedListItem(onClick, onLongClick, shapes = ListItemDefaults.segmentedShapes(index, count), colors = ListItemDefaults.segmentedColors(containerColor = ...))` inside a `Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap))` (use the non-clickable overload without `onClick` for static headers).
 - **Navigation badges in Compose UI tests**: `NavigationBarItem` merges descendants; assert `Badge` text via `useUnmergedTree = true`.
 
@@ -28,6 +28,10 @@ Non-obvious API differences from Room 2.x and Material 3 1.3.x that do not show 
 
 - **`GET /favicon.ico` in `QueueDispatcher`**: `MockWebServer`'s default `QueueDispatcher` intercepts `GET /favicon.ico HTTP/1.1` with a synthetic 404 without dequeuing from `responseQueue`, shifting every later `enqueue(...)` response. Use a custom `Dispatcher` in any test that requests `/favicon.ico`.
 - **`HEAD` responses**: OkHttp attaches an empty `ResponseBody` (`contentLength() == 0L`) to `HEAD` responses regardless of headers. Read `response.header("Content-Length")` and `response.header("Content-Type")` directly, and configure mock responses with `setHeader("Content-Length", ...)` (rather than `addHeader`, which appends beside `MockResponse`'s default `0`).
+
+## DataStore Preferences (`androidx.datastore:1.3.0`)
+
+- **Windows Host JVM tests**: Both `PreferenceDataStoreFactory.create(produceFile = ...)` and `createWithPath(...)` delegate to Android `FileStorage` (`FileMoves.android.kt`), which falls back to `File.renameTo()` when `Build.VERSION.SDK_INT == 0` and fails on Windows whenever overwriting an existing `.preferences_pb` file. Always create Host JVM test DataStores via `createTestPreferencesDataStore(...)` (`OkioStorage(FileSystem.SYSTEM, PreferencesSerializer)`), run them on a test-scheduler dispatcher, and await `job.cancelAndJoin()` before reopening the same file.
 
 ## Coil 3 (`coil3:3.6.3`) & WebView (`androidx.webkit:1.17.1`)
 

@@ -8,6 +8,7 @@ class ArchitectureBoundariesTest {
 
     private val repoRoot: File = locateRepoRoot()
     private val mainJavaRoot: File = repoRoot.resolve("app/src/main/java/com/arvinsyt/loomfeed")
+    private val testJavaRoot: File = repoRoot.resolve("app/src/test/java/com/arvinsyt/loomfeed")
     private val versionCatalogFile: File = repoRoot.resolve("gradle/libs.versions.toml")
 
     @Test
@@ -247,6 +248,90 @@ class ArchitectureBoundariesTest {
             "WebView DisposableEffect.destroy() violations:\n${violations.joinToString("\n")}",
             violations.isEmpty(),
         )
+    }
+
+    @Test
+    fun unitTests_useCreateTestPreferencesDataStoreInsteadOfPreferenceDataStoreFactory() {
+        val allowedFiles = setOf(
+            testJavaRoot.resolve("testing/TestPreferencesDataStoreFactory.kt").canonicalFile,
+            testJavaRoot.resolve("architecture/ArchitectureBoundariesTest.kt").canonicalFile,
+        )
+        val factoryCallRegex = Regex("""\bPreferenceDataStoreFactory\.(?:create|createWithPath)\s*\(""")
+
+        val violations = kotlinFilesIn(testJavaRoot)
+            .filter { it.canonicalFile !in allowedFiles }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val codeLine = rawLine.substringBefore("//")
+                    if (factoryCallRegex.containsMatchIn(codeLine)) {
+                        "${file.relativeTo(repoRoot)}:${index + 1} calls PreferenceDataStoreFactory directly in Host JVM tests; use createTestPreferencesDataStore(...) so atomic writes succeed on Windows"
+                    } else {
+                        null
+                    }
+                }
+            }
+
+        assertTrue(
+            "Host JVM PreferenceDataStoreFactory violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun productionCode_usesNonTransparentDarkScrimForSystemBarStyleLight() {
+        val lightStyleStartRegex = Regex("""\bSystemBarStyle\.light\s*\(""")
+        val transparentDarkScrimNamedRegex = Regex("""\bdarkScrim\s*=\s*(?:(?:android\.graphics\.)?Color\.TRANSPARENT|0(?:x0+)?)\b""")
+        val transparentLiteralRegex = Regex("""^(?:(?:android\.graphics\.)?Color\.TRANSPARENT|0(?:x0+)?)$""")
+
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            val content = file.readText()
+            lightStyleStartRegex.findAll(content).mapNotNull { match ->
+                val args = extractParenthesizedArgs(content, match.range.last)
+                val hasTransparentNamed = transparentDarkScrimNamedRegex.containsMatchIn(args)
+                val secondPositional = splitTopLevelArgs(args).getOrNull(1)?.trim()
+                val hasTransparentPositional = secondPositional != null &&
+                    !secondPositional.contains("=") &&
+                    transparentLiteralRegex.matches(secondPositional)
+                if (hasTransparentNamed || hasTransparentPositional) {
+                    val lineNumber = content.substring(0, match.range.first).count { it == '\n' } + 1
+                    "${file.relativeTo(repoRoot)}:$lineNumber passes transparent darkScrim to SystemBarStyle.light(...); use a dark scrim (e.g. 0x801B1B1B) so API 24-25 light nav bar buttons remain legible"
+                } else {
+                    null
+                }
+            }.toList()
+        }
+
+        assertTrue(
+            "SystemBarStyle.light transparent darkScrim violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    private fun splitTopLevelArgs(args: String): List<String> {
+        val parts = mutableListOf<String>()
+        val current = StringBuilder()
+        var depth = 0
+        for (ch in args) {
+            when (ch) {
+                '(', '[', '{' -> {
+                    depth += 1
+                    current.append(ch)
+                }
+                ')', ']', '}' -> {
+                    depth = (depth - 1).coerceAtLeast(0)
+                    current.append(ch)
+                }
+                ',' if depth == 0 -> {
+                    parts += current.toString()
+                    current.setLength(0)
+                }
+                else -> current.append(ch)
+            }
+        }
+        if (current.isNotEmpty()) {
+            parts += current.toString()
+        }
+        return parts
     }
 
     private fun extractBracedBlock(content: String, openBraceIndex: Int): String {
