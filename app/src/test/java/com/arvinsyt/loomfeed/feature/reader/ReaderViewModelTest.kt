@@ -1,8 +1,11 @@
 package com.arvinsyt.loomfeed.feature.reader
 
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
+import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
+import com.arvinsyt.loomfeed.core.model.ImageSaveResult
+import com.arvinsyt.loomfeed.core.model.ImageShareResult
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
@@ -74,6 +77,7 @@ class ReaderViewModelTest {
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.UNREAD),
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -135,6 +139,7 @@ class ReaderViewModelTest {
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -179,6 +184,7 @@ class ReaderViewModelTest {
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.UNREAD),
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
             onArticleAutoMarkedRead = { autoMarkedIds += it },
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
@@ -262,6 +268,7 @@ class ReaderViewModelTest {
             queueSource = ReaderQueueSource.StarredArticles,
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -324,6 +331,7 @@ class ReaderViewModelTest {
             queueSource = ReaderQueueSource.StarredArticles,
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -366,6 +374,7 @@ class ReaderViewModelTest {
             queueSource = ReaderQueueSource.StarredArticles,
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -403,6 +412,7 @@ class ReaderViewModelTest {
             queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
             feedRepository = container.feedRepository,
             articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
         )
         val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
         runCurrent()
@@ -416,6 +426,131 @@ class ReaderViewModelTest {
         viewModel.onMessageShown(msg!!.id)
         runCurrent()
         assertNull(viewModel.uiState.value.pendingMessage)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun complexTableAndImageGallery_openIndexPreserveLinkMetadataAndInvokeExporter() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val localDataSource = InMemoryFeedLocalDataSource()
+        val savedUrls = mutableListOf<String>()
+        val sharedUrls = mutableListOf<String>()
+        val fakeExporter = object : ArticleImageExporter {
+            override suspend fun saveImageToGallery(imageUrl: String): ImageSaveResult {
+                savedUrls += imageUrl
+                return if (imageUrl.contains("cached")) {
+                    ImageSaveResult.Saved("loomfeed-test.png")
+                } else {
+                    ImageSaveResult.CacheMiss
+                }
+            }
+
+            override suspend fun shareImage(imageUrl: String): ImageShareResult {
+                sharedUrls += imageUrl
+                return if (imageUrl.contains("cached")) {
+                    ImageShareResult.Launched
+                } else {
+                    ImageShareResult.CacheMiss
+                }
+            }
+        }
+        val container = TestAppContainer(
+            dispatcherProvider = TestDispatcherProvider(dispatcher),
+            feedLocalDataSource = localDataSource,
+            articleImageExporter = fakeExporter,
+        )
+        val feedId = localDataSource.insertFeed(
+            Feed(canonicalUrl = "https://rich.example.com/feed.xml", remoteTitle = "图文周刊", createdAtEpochMillis = 1L),
+        )
+        val bodyHtml = """
+            <figure>
+              <img src="https://cdn.example.com/cached-1.jpg" alt="第一张" width="800" height="600" />
+              <figcaption>第一张图注</figcaption>
+            </figure>
+            <table>
+              <tr><th colspan="2">复杂汇总</th><th colspan="2">备注</th></tr>
+              <tr><td>A</td><td>1</td><td>B</td><td>2</td></tr>
+            </table>
+            <figure>
+              <a href="https://example.com/linked-target">
+                <img src="https://cdn.example.com/missing-2.png" alt="第二张带链" width="1200" height="900" />
+              </a>
+              <figcaption>第二张带链图注</figcaption>
+            </figure>
+        """.trimIndent()
+        val articleId = localDataSource.insertArticles(
+            listOf(sampleArticle(feedId = feedId, title = "富媒体文章", bodyHtml = bodyHtml)),
+        ).single()
+
+        val viewModel = ReaderViewModel(
+            initialArticleId = articleId,
+            queueSource = ReaderQueueSource.AllArticles(FeedFilter.ALL),
+            feedRepository = container.feedRepository,
+            articleBodyParser = container.articleBodyParser,
+            articleImageExporter = container.articleImageExporter,
+        )
+        val collector = backgroundScope.launch(dispatcher) { viewModel.uiState.collect {} }
+        runCurrent()
+
+        // Gallery exposes all article images in order with hyperlink & caption metadata intact
+        val gallery = viewModel.uiState.value.galleryImages
+        assertEquals(2, gallery.size)
+        assertEquals("https://cdn.example.com/cached-1.jpg", gallery[0].imageUrl)
+        assertNull(gallery[0].linkUrl)
+        assertEquals("https://cdn.example.com/missing-2.png", gallery[1].imageUrl)
+        assertEquals("https://example.com/linked-target", gallery[1].linkUrl)
+        assertEquals("第二张带链图注", gallery[1].caption)
+
+        // Open complex table sandbox and dismiss
+        val complexTable = viewModel.uiState.value.parsedBody!!.blocks
+            .filterIsInstance<ArticleBodyBlock.ComplexTable>()
+            .single()
+        viewModel.openComplexTable(complexTable)
+        runCurrent()
+        assertEquals(complexTable, viewModel.uiState.value.activeComplexTable)
+        viewModel.dismissComplexTable()
+        runCurrent()
+        assertNull(viewModel.uiState.value.activeComplexTable)
+
+        // Long-press image opens context menu -> View opens gallery at index 1
+        viewModel.openImageContextMenu(gallery[1])
+        runCurrent()
+        assertEquals(gallery[1], viewModel.uiState.value.contextMenuImage)
+        viewModel.viewContextMenuImage()
+        runCurrent()
+        assertNull(viewModel.uiState.value.contextMenuImage)
+        assertEquals(1, viewModel.uiState.value.activeImageViewerIndex)
+
+        // Save cached image while viewer is open emits viewerMessage (not hidden behind dialog)
+        viewModel.saveImage("https://cdn.example.com/cached-1.jpg")
+        runCurrent()
+        assertEquals(listOf("https://cdn.example.com/cached-1.jpg"), savedUrls)
+        val savedMsg = viewModel.uiState.value.viewerMessage
+        assertTrue(savedMsg is ReaderSnackbarMessage.ImageSaved)
+        assertNull(viewModel.uiState.value.pendingMessage)
+        viewModel.onViewerMessageShown(savedMsg!!.id)
+        runCurrent()
+        assertNull(viewModel.uiState.value.viewerMessage)
+
+        // Share uncached image while viewer is open emits ImageCacheMiss in viewerMessage
+        viewModel.shareImage("https://cdn.example.com/missing-2.png")
+        runCurrent()
+        assertEquals(listOf("https://cdn.example.com/missing-2.png"), sharedUrls)
+        assertTrue(viewModel.uiState.value.viewerMessage is ReaderSnackbarMessage.ImageCacheMiss)
+
+        // Dismiss viewer -> saving from reader context menu emits pendingMessage on ReaderScreen
+        viewModel.dismissImageViewer()
+        runCurrent()
+        assertNull(viewModel.uiState.value.activeImageViewerIndex)
+        assertNull(viewModel.uiState.value.viewerMessage)
+
+        viewModel.openImageContextMenu(gallery[0])
+        viewModel.saveImage(gallery[0].imageUrl)
+        runCurrent()
+        assertNull(viewModel.uiState.value.contextMenuImage)
+        assertTrue(viewModel.uiState.value.pendingMessage is ReaderSnackbarMessage.ImageSaved)
 
         collector.cancel()
     }

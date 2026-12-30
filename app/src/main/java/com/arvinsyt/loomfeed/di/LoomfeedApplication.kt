@@ -1,11 +1,14 @@
 package com.arvinsyt.loomfeed.di
 
 import android.app.Application
+import android.os.Build
 import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.arvinsyt.loomfeed.core.work.LoomfeedWorkerFactory
 import okio.Path.Companion.toOkioPath
@@ -29,6 +32,11 @@ class LoomfeedApplication : Application(), Configuration.Provider, SingletonImag
                         callFactory = { appContainer.coilHttpClient },
                     ),
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    add(AnimatedImageDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
             }
             .diskCache {
                 DiskCache.Builder()

@@ -58,10 +58,13 @@ import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.feed.RichText
 import com.arvinsyt.loomfeed.core.feed.UrlNormalizer
+import com.arvinsyt.loomfeed.core.model.GalleryImage
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
+import com.arvinsyt.loomfeed.core.ui.ArticleImageContextMenuSheet
 import com.arvinsyt.loomfeed.core.ui.DetachedUnstarConfirmDialog
 import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
+import com.arvinsyt.loomfeed.core.ui.FullscreenImageViewerDialog
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -78,10 +81,19 @@ fun ReaderScreen(
     onNavigatePrevious: () -> Unit,
     onNavigateNext: () -> Unit,
     onCodeCopied: () -> Unit,
-    onComplexTableWithoutOriginalLink: () -> Unit,
+    onOpenComplexTable: (ArticleBodyBlock.ComplexTable) -> Unit,
+    onDismissComplexTable: () -> Unit,
+    onOpenImage: (Int) -> Unit,
+    onDismissImageViewer: () -> Unit,
+    onLongPressImage: (GalleryImage) -> Unit,
+    onDismissImageContextMenu: () -> Unit,
+    onViewContextMenuImage: () -> Unit,
+    onSaveImage: (String) -> Unit,
+    onShareImage: (String) -> Unit,
     onConfirmUnstarDetached: () -> Unit,
     onDismissUnstarDetached: () -> Unit,
     onMessageShown: (Long) -> Unit,
+    onViewerMessageShown: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -94,10 +106,11 @@ fun ReaderScreen(
         }
     }
 
+    val isViewerOpen = uiState.activeImageViewerIndex != null && uiState.galleryImages.isNotEmpty()
     val messageText = uiState.pendingMessage?.let { formatReaderSnackbarMessage(it) }
-    LaunchedEffect(uiState.pendingMessage?.id) {
+    LaunchedEffect(uiState.pendingMessage?.id, isViewerOpen) {
         val message = uiState.pendingMessage
-        if (message != null && messageText != null) {
+        if (!isViewerOpen && message != null && messageText != null) {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = messageText,
@@ -225,14 +238,9 @@ fun ReaderScreen(
                         onOpenLink = onOpenLink,
                         onOpenFootnote = onOpenFootnote,
                         onCodeCopied = onCodeCopied,
-                        onOpenComplexTable = {
-                            val originalUrl = activeArticle.canonicalLink
-                            if (!originalUrl.isNullOrBlank()) {
-                                onOpenLink(originalUrl)
-                            } else {
-                                onComplexTableWithoutOriginalLink()
-                            }
-                        },
+                        onOpenComplexTable = onOpenComplexTable,
+                        onOpenImage = onOpenImage,
+                        onLongPressImage = { imageBlock -> onLongPressImage(imageBlock.toGalleryImage()) },
                         modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
                     )
                 }
@@ -246,6 +254,8 @@ fun ReaderScreen(
                             onOpenFootnote = onOpenFootnote,
                             onCodeCopied = onCodeCopied,
                             onOpenComplexTable = {},
+                            onOpenImage = {},
+                            onLongPressImage = {},
                             modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
                         )
                     }
@@ -278,6 +288,53 @@ fun ReaderScreen(
             footnote = activeFootnote,
             onOpenLink = onOpenLink,
             onDismissRequest = onDismissFootnote,
+        )
+    }
+
+    val activeComplexTable = uiState.activeComplexTable
+    if (activeComplexTable != null && activeArticle != null) {
+        ComplexTableSandboxDialog(
+            table = activeComplexTable,
+            articleBaseUrl = activeArticle.canonicalLink ?: activeArticle.feedSiteUrl,
+            knownFootnoteIds = uiState.parsedBody?.footnotes?.keys.orEmpty(),
+            onOpenLink = onOpenLink,
+            onOpenFootnote = { footnoteId ->
+                onDismissComplexTable()
+                onOpenFootnote(footnoteId)
+            },
+            onDismissRequest = onDismissComplexTable,
+        )
+    }
+
+    val activeImageViewerIndex = uiState.activeImageViewerIndex
+    if (activeImageViewerIndex != null && uiState.galleryImages.isNotEmpty()) {
+        val viewerMessage = uiState.viewerMessage
+        val viewerMessageText = viewerMessage?.let { formatReaderSnackbarMessage(it) }
+        FullscreenImageViewerDialog(
+            images = uiState.galleryImages,
+            initialIndex = activeImageViewerIndex,
+            snackbarMessageId = viewerMessage?.id,
+            snackbarMessageText = viewerMessageText,
+            onSnackbarMessageShown = onViewerMessageShown,
+            onOpenLink = onOpenLink,
+            onSaveImage = onSaveImage,
+            onShareImage = onShareImage,
+            onDismissRequest = onDismissImageViewer,
+        )
+    }
+
+    val contextMenuImage = uiState.contextMenuImage
+    if (contextMenuImage != null) {
+        ArticleImageContextMenuSheet(
+            image = contextMenuImage,
+            onViewImage = onViewContextMenuImage,
+            onOpenAssociatedLink = { url ->
+                onDismissImageContextMenu()
+                onOpenLink(url)
+            },
+            onSaveImage = { onSaveImage(contextMenuImage.imageUrl) },
+            onShareImage = { onShareImage(contextMenuImage.imageUrl) },
+            onDismissRequest = onDismissImageContextMenu,
         )
     }
 
@@ -582,8 +639,10 @@ private fun ArticleNeighborCard(
 private fun formatReaderSnackbarMessage(message: ReaderSnackbarMessage): String = when (message) {
     is ReaderSnackbarMessage.CodeCopied -> stringResource(R.string.reader_snackbar_code_copied)
     is ReaderSnackbarMessage.DetachedArticleRemoved -> stringResource(R.string.snackbar_detached_article_removed)
-    is ReaderSnackbarMessage.ComplexTableNoOriginalLink ->
-        stringResource(R.string.reader_snackbar_complex_table_no_link)
+    is ReaderSnackbarMessage.ImageSaved -> stringResource(R.string.snackbar_image_saved)
+    is ReaderSnackbarMessage.ImageCacheMiss -> stringResource(R.string.snackbar_image_cache_miss)
+    is ReaderSnackbarMessage.ImageSaveFailed -> stringResource(R.string.snackbar_image_save_failed)
+    is ReaderSnackbarMessage.ImageShareFailed -> stringResource(R.string.snackbar_image_share_failed)
 }
 
 private val READER_HORIZONTAL_MARGIN = 20.dp

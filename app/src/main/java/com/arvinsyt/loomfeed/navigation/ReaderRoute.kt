@@ -29,6 +29,7 @@ internal fun ReaderRoute(
                 queueSource = queueSource,
                 feedRepository = container.feedRepository,
                 articleBodyParser = container.articleBodyParser,
+                articleImageExporter = container.articleImageExporter,
                 onArticleAutoMarkedRead = onArticleAutoMarkedRead,
             )
         },
@@ -49,9 +50,18 @@ internal fun ReaderRoute(
         onNavigatePrevious = readerViewModel::navigateToPrevious,
         onNavigateNext = readerViewModel::navigateToNext,
         onCodeCopied = readerViewModel::onCodeCopied,
-        onComplexTableWithoutOriginalLink = readerViewModel::onComplexTableWithoutOriginalLink,
+        onOpenComplexTable = readerViewModel::openComplexTable,
+        onDismissComplexTable = readerViewModel::dismissComplexTable,
+        onOpenImage = readerViewModel::openImageViewer,
+        onDismissImageViewer = readerViewModel::dismissImageViewer,
+        onLongPressImage = readerViewModel::openImageContextMenu,
+        onDismissImageContextMenu = readerViewModel::dismissImageContextMenu,
+        onViewContextMenuImage = readerViewModel::viewContextMenuImage,
+        onSaveImage = readerViewModel::saveImage,
+        onShareImage = readerViewModel::shareImage,
         onConfirmUnstarDetached = readerViewModel::confirmUnstarDetachedArticle,
         onDismissUnstarDetached = readerViewModel::dismissDetachedUnstarDialog,
         onMessageShown = readerViewModel::onMessageShown,
+        onViewerMessageShown = readerViewModel::onViewerMessageShown,
     )
 }

@@ -4,9 +4,14 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.ArticleFootnote
 import com.arvinsyt.loomfeed.core.feed.ParsedArticleBody
+import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
+import com.arvinsyt.loomfeed.core.model.GalleryImage
+import com.arvinsyt.loomfeed.core.model.ImageSaveResult
+import com.arvinsyt.loomfeed.core.model.ImageShareResult
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
@@ -39,7 +44,22 @@ sealed interface ReaderSnackbarMessage {
     ) : ReaderSnackbarMessage
 
     @Immutable
-    data class ComplexTableNoOriginalLink(
+    data class ImageSaved(
+        override val id: Long,
+    ) : ReaderSnackbarMessage
+
+    @Immutable
+    data class ImageCacheMiss(
+        override val id: Long,
+    ) : ReaderSnackbarMessage
+
+    @Immutable
+    data class ImageSaveFailed(
+        override val id: Long,
+    ) : ReaderSnackbarMessage
+
+    @Immutable
+    data class ImageShareFailed(
         override val id: Long,
     ) : ReaderSnackbarMessage
 }
@@ -48,13 +68,18 @@ sealed interface ReaderSnackbarMessage {
 data class ReaderUiState(
     val article: ReaderArticle? = null,
     val parsedBody: ParsedArticleBody? = null,
+    val galleryImages: List<GalleryImage> = emptyList(),
     val isParsingBody: Boolean = false,
     val previousArticle: ReaderQueueItem? = null,
     val nextArticle: ReaderQueueItem? = null,
     val activeFootnote: ArticleFootnote? = null,
+    val activeComplexTable: ArticleBodyBlock.ComplexTable? = null,
+    val activeImageViewerIndex: Int? = null,
+    val contextMenuImage: GalleryImage? = null,
     val showDetachedUnstarDialog: Boolean = false,
     val shouldNavigateBack: Boolean = false,
     val pendingMessage: ReaderSnackbarMessage? = null,
+    val viewerMessage: ReaderSnackbarMessage? = null,
 )
 
 private data class LocalReaderState(
@@ -62,9 +87,13 @@ private data class LocalReaderState(
     val parsedBody: ParsedArticleBody? = null,
     val isParsingBody: Boolean = false,
     val activeFootnote: ArticleFootnote? = null,
+    val activeComplexTable: ArticleBodyBlock.ComplexTable? = null,
+    val activeImageViewerIndex: Int? = null,
+    val contextMenuImage: GalleryImage? = null,
     val showDetachedUnstarDialog: Boolean = false,
     val shouldNavigateBack: Boolean = false,
     val pendingMessage: ReaderSnackbarMessage? = null,
+    val viewerMessage: ReaderSnackbarMessage? = null,
 )
 
 private data class ParsedBodyKey(
@@ -89,6 +118,7 @@ class ReaderViewModel(
     private val queueSource: ReaderQueueSource,
     private val feedRepository: FeedRepository,
     private val articleBodyParser: ArticleBodyParser,
+    private val articleImageExporter: ArticleImageExporter,
     private val onArticleAutoMarkedRead: (Long) -> Unit = {},
 ) : ViewModel() {
 
@@ -120,17 +150,26 @@ class ReaderViewModel(
             activeArticle != null &&
             activeArticle.isDetached &&
             activeArticle.isStarred
+        val gallery = local.parsedBody?.galleryImages.orEmpty().map { it.toGalleryImage() }
+        val validatedViewerIndex = local.activeImageViewerIndex
+            ?.takeIf { gallery.isNotEmpty() }
+            ?.coerceIn(0, gallery.lastIndex)
 
         ReaderUiState(
             article = activeArticle,
             parsedBody = local.parsedBody,
+            galleryImages = gallery,
             isParsingBody = local.isParsingBody,
             previousArticle = previous,
             nextArticle = next,
             activeFootnote = local.activeFootnote,
+            activeComplexTable = local.activeComplexTable,
+            activeImageViewerIndex = validatedViewerIndex,
+            contextMenuImage = local.contextMenuImage,
             showDetachedUnstarDialog = showDetachedDialog,
             shouldNavigateBack = local.shouldNavigateBack,
             pendingMessage = local.pendingMessage,
+            viewerMessage = if (validatedViewerIndex != null) local.viewerMessage else null,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -196,6 +235,10 @@ class ReaderViewModel(
                 parsedBody = if (articleChanged) null else current.parsedBody,
                 isParsingBody = needsReparse,
                 activeFootnote = if (articleChanged) null else current.activeFootnote,
+                activeComplexTable = if (articleChanged) null else current.activeComplexTable,
+                activeImageViewerIndex = if (articleChanged) null else current.activeImageViewerIndex,
+                contextMenuImage = if (articleChanged) null else current.contextMenuImage,
+                viewerMessage = if (articleChanged) null else current.viewerMessage,
                 showDetachedUnstarDialog = if (articleChanged) false else current.showDetachedUnstarDialog,
             )
         }
@@ -266,6 +309,10 @@ class ReaderViewModel(
                     parsedBody = null,
                     isParsingBody = true,
                     activeFootnote = null,
+                    activeComplexTable = null,
+                    activeImageViewerIndex = null,
+                    contextMenuImage = null,
+                    viewerMessage = null,
                     showDetachedUnstarDialog = false,
                 )
             }
@@ -278,6 +325,10 @@ class ReaderViewModel(
                     parsedBody = null,
                     isParsingBody = false,
                     activeFootnote = null,
+                    activeComplexTable = null,
+                    activeImageViewerIndex = null,
+                    contextMenuImage = null,
+                    viewerMessage = null,
                     showDetachedUnstarDialog = false,
                     shouldNavigateBack = true,
                 )
@@ -316,6 +367,10 @@ class ReaderViewModel(
         localState.update { current ->
             current.copy(
                 activeFootnote = null,
+                activeComplexTable = null,
+                activeImageViewerIndex = null,
+                contextMenuImage = null,
+                viewerMessage = null,
                 showDetachedUnstarDialog = false,
             )
         }
@@ -329,6 +384,83 @@ class ReaderViewModel(
 
     fun dismissFootnote() {
         localState.update { it.copy(activeFootnote = null) }
+    }
+
+    fun openComplexTable(table: ArticleBodyBlock.ComplexTable) {
+        localState.update { it.copy(activeComplexTable = table) }
+    }
+
+    fun dismissComplexTable() {
+        localState.update { it.copy(activeComplexTable = null) }
+    }
+
+    fun openImageViewer(galleryIndex: Int) {
+        val gallerySize = localState.value.parsedBody?.galleryImages?.size ?: 0
+        if (gallerySize == 0) return
+        localState.update {
+            it.copy(
+                activeImageViewerIndex = galleryIndex.coerceIn(0, gallerySize - 1),
+                contextMenuImage = null,
+            )
+        }
+    }
+
+    fun dismissImageViewer() {
+        localState.update {
+            it.copy(
+                activeImageViewerIndex = null,
+                viewerMessage = null,
+            )
+        }
+    }
+
+    fun openImageContextMenu(image: GalleryImage) {
+        localState.update { it.copy(contextMenuImage = image) }
+    }
+
+    fun dismissImageContextMenu() {
+        localState.update { it.copy(contextMenuImage = null) }
+    }
+
+    fun viewContextMenuImage() {
+        val target = localState.value.contextMenuImage ?: return
+        openImageViewer(target.galleryIndex)
+    }
+
+    fun saveImage(imageUrl: String) {
+        localState.update { it.copy(contextMenuImage = null) }
+        viewModelScope.launch {
+            val message = when (articleImageExporter.saveImageToGallery(imageUrl)) {
+                is ImageSaveResult.Saved -> ReaderSnackbarMessage.ImageSaved(nextMessageId())
+                ImageSaveResult.CacheMiss -> ReaderSnackbarMessage.ImageCacheMiss(nextMessageId())
+                ImageSaveResult.Failed -> ReaderSnackbarMessage.ImageSaveFailed(nextMessageId())
+            }
+            emitImageFeedbackMessage(message)
+        }
+    }
+
+    fun shareImage(imageUrl: String) {
+        localState.update { it.copy(contextMenuImage = null) }
+        viewModelScope.launch {
+            val message = when (articleImageExporter.shareImage(imageUrl)) {
+                ImageShareResult.Launched -> null
+                ImageShareResult.CacheMiss -> ReaderSnackbarMessage.ImageCacheMiss(nextMessageId())
+                ImageShareResult.Failed -> ReaderSnackbarMessage.ImageShareFailed(nextMessageId())
+            }
+            if (message != null) {
+                emitImageFeedbackMessage(message)
+            }
+        }
+    }
+
+    private fun emitImageFeedbackMessage(message: ReaderSnackbarMessage) {
+        localState.update { current ->
+            if (current.activeImageViewerIndex != null) {
+                current.copy(viewerMessage = message)
+            } else {
+                current.copy(pendingMessage = message)
+            }
+        }
     }
 
     fun requestToggleStarred() {
@@ -371,16 +503,20 @@ class ReaderViewModel(
         }
     }
 
-    fun onComplexTableWithoutOriginalLink() {
-        localState.update {
-            it.copy(pendingMessage = ReaderSnackbarMessage.ComplexTableNoOriginalLink(nextMessageId()))
-        }
-    }
-
     fun onMessageShown(id: Long) {
         localState.update { current ->
             if (current.pendingMessage?.id == id) {
                 current.copy(pendingMessage = null)
+            } else {
+                current
+            }
+        }
+    }
+
+    fun onViewerMessageShown(id: Long) {
+        localState.update { current ->
+            if (current.viewerMessage?.id == id) {
+                current.copy(viewerMessage = null)
             } else {
                 current
             }
@@ -392,3 +528,13 @@ class ReaderViewModel(
         return nextMessageId
     }
 }
+
+internal fun ArticleBodyBlock.ImageBlock.toGalleryImage(): GalleryImage = GalleryImage(
+    imageUrl = imageUrl,
+    alt = alt,
+    caption = caption,
+    linkUrl = linkUrl,
+    widthPx = widthPx,
+    heightPx = heightPx,
+    galleryIndex = galleryIndex,
+)

@@ -3,6 +3,7 @@ package com.arvinsyt.loomfeed.core.feed
 data class ParsedArticleBody(
     val blocks: List<ArticleBodyBlock>,
     val footnotes: Map<String, ArticleFootnote> = emptyMap(),
+    val galleryImages: List<ArticleBodyBlock.ImageBlock> = emptyList(),
 )
 
 data class ArticleFootnote(
@@ -92,6 +93,7 @@ sealed interface ArticleBodyBlock {
         val linkUrl: String? = null,
         val widthPx: Int? = null,
         val heightPx: Int? = null,
+        val galleryIndex: Int = 0,
     ) : ArticleBodyBlock
 
     data class CodeBlock(

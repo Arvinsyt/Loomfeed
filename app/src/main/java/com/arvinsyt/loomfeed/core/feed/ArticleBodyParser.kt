@@ -88,14 +88,55 @@ class ArticleBodyParser(
                 body = document.body(),
                 baseUrl = resolvedBase,
             )
-            val blocks = BlockConverter(
+            val rawBlocks = BlockConverter(
                 baseUrl = resolvedBase,
                 footnoteIndex = footnoteIndex,
             ).parseContainerBlocks(document.body())
+            val galleryImages = mutableListOf<ArticleBodyBlock.ImageBlock>()
+            val indexedBlocks = assignGalleryIndices(rawBlocks, galleryImages)
             return ParsedArticleBody(
-                blocks = blocks,
+                blocks = indexedBlocks,
                 footnotes = footnoteIndex.footnotes,
+                galleryImages = galleryImages.toList(),
             )
+        }
+
+        private fun assignGalleryIndices(
+            blocks: List<ArticleBodyBlock>,
+            galleryOut: MutableList<ArticleBodyBlock.ImageBlock>,
+        ): List<ArticleBodyBlock> = blocks.map { block ->
+            when (block) {
+                is ArticleBodyBlock.ImageBlock -> {
+                    val indexed = block.copy(galleryIndex = galleryOut.size)
+                    galleryOut += indexed
+                    indexed
+                }
+
+                is ArticleBodyBlock.Blockquote -> {
+                    block.copy(blocks = assignGalleryIndices(block.blocks, galleryOut))
+                }
+
+                is ArticleBodyBlock.ListBlock -> {
+                    block.copy(items = assignListItemGalleryIndices(block.items, galleryOut))
+                }
+
+                else -> block
+            }
+        }
+
+        private fun assignListItemGalleryIndices(
+            items: List<ListItemBlock>,
+            galleryOut: MutableList<ArticleBodyBlock.ImageBlock>,
+        ): List<ListItemBlock> = items.map { item ->
+            val indexedImages = item.images.map { img ->
+                val indexed = img.copy(galleryIndex = galleryOut.size)
+                galleryOut += indexed
+                indexed
+            }
+            val indexedNested = item.nestedLists.map { nested ->
+                nested.copy(items = assignListItemGalleryIndices(nested.items, galleryOut))
+            }
+            item.copy(images = indexedImages, nestedLists = indexedNested)
         }
 
         private class FootnoteIndex(

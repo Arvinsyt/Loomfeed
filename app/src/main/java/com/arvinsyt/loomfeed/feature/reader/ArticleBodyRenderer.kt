@@ -2,8 +2,10 @@ package com.arvinsyt.loomfeed.feature.reader
 
 import android.content.ClipData
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,11 +14,13 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -46,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -61,13 +67,18 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
+import coil3.gif.repeatCount
+import coil3.request.ImageRequest
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.feed.InlineSpan
 import com.arvinsyt.loomfeed.core.feed.RichText
+import com.arvinsyt.loomfeed.core.ui.ImageViewerZoomMath
+import com.arvinsyt.loomfeed.core.ui.isSystemReduceMotionEnabled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,6 +90,8 @@ internal fun ArticleBodyBlockView(
     onOpenFootnote: (String) -> Unit,
     onCodeCopied: () -> Unit,
     onOpenComplexTable: (ArticleBodyBlock.ComplexTable) -> Unit,
+    onOpenImage: (Int) -> Unit,
+    onLongPressImage: (ArticleBodyBlock.ImageBlock) -> Unit,
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
@@ -106,6 +119,8 @@ internal fun ArticleBodyBlockView(
             onOpenFootnote = onOpenFootnote,
             onCodeCopied = onCodeCopied,
             onOpenComplexTable = onOpenComplexTable,
+            onOpenImage = onOpenImage,
+            onLongPressImage = onLongPressImage,
             modifier = modifier,
         )
 
@@ -115,6 +130,8 @@ internal fun ArticleBodyBlockView(
             textColor = textColor,
             onOpenLink = onOpenLink,
             onOpenFootnote = onOpenFootnote,
+            onOpenImage = onOpenImage,
+            onLongPressImage = onLongPressImage,
             modifier = modifier,
         )
 
@@ -123,6 +140,8 @@ internal fun ArticleBodyBlockView(
         is ArticleBodyBlock.ImageBlock -> ImageBlockView(
             block = block,
             onOpenLink = onOpenLink,
+            onOpenImage = onOpenImage,
+            onLongPressImage = onLongPressImage,
             modifier = modifier,
         )
 
@@ -222,6 +241,8 @@ private fun BlockquoteView(
     onOpenFootnote: (String) -> Unit,
     onCodeCopied: () -> Unit,
     onOpenComplexTable: (ArticleBodyBlock.ComplexTable) -> Unit,
+    onOpenImage: (Int) -> Unit,
+    onLongPressImage: (ArticleBodyBlock.ImageBlock) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -259,6 +280,8 @@ private fun BlockquoteView(
                     onOpenFootnote = onOpenFootnote,
                     onCodeCopied = onCodeCopied,
                     onOpenComplexTable = onOpenComplexTable,
+                    onOpenImage = onOpenImage,
+                    onLongPressImage = onLongPressImage,
                 )
             }
         }
@@ -272,6 +295,8 @@ private fun ListBlockView(
     textColor: Color,
     onOpenLink: (String) -> Unit,
     onOpenFootnote: (String) -> Unit,
+    onOpenImage: (Int) -> Unit,
+    onLongPressImage: (ArticleBodyBlock.ImageBlock) -> Unit,
     modifier: Modifier = Modifier,
     depth: Int = 0,
 ) {
@@ -323,6 +348,8 @@ private fun ListBlockView(
                             ImageBlockView(
                                 block = imageBlock,
                                 onOpenLink = onOpenLink,
+                                onOpenImage = onOpenImage,
+                                onLongPressImage = onLongPressImage,
                             )
                         }
                         item.nestedLists.forEach { nested ->
@@ -332,6 +359,8 @@ private fun ListBlockView(
                                 textColor = textColor,
                                 onOpenLink = onOpenLink,
                                 onOpenFootnote = onOpenFootnote,
+                                onOpenImage = onOpenImage,
+                                onLongPressImage = onLongPressImage,
                                 depth = depth + 1,
                             )
                         }
@@ -368,17 +397,43 @@ private fun DividerBlockView(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ImageBlockView(
     block: ArticleBodyBlock.ImageBlock,
     onOpenLink: (String) -> Unit,
+    onOpenImage: (Int) -> Unit,
+    onLongPressImage: (ArticleBodyBlock.ImageBlock) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val density = LocalDensity.current.density
+    val reduceMotion = remember(context) { isSystemReduceMotionEnabled(context) }
     var loadFailed by remember(block.imageUrl) { mutableStateOf(false) }
+    var intrinsicSize by remember(block.imageUrl) { mutableStateOf<IntSize?>(null) }
+
+    val isRegularImage = ImageViewerZoomMath.isRegularArticleImage(
+        declaredWidthPx = block.widthPx,
+        declaredHeightPx = block.heightPx,
+        intrinsicWidthPx = intrinsicSize?.width,
+        intrinsicHeightPx = intrinsicSize?.height,
+        density = density,
+    )
 
     if (loadFailed && block.caption.isNullOrBlank()) {
         return
+    }
+
+    val imageRequest = remember(context, block.imageUrl, reduceMotion) {
+        ImageRequest.Builder(context)
+            .data(block.imageUrl)
+            .apply {
+                if (reduceMotion) {
+                    repeatCount(0)
+                }
+            }
+            .build()
     }
 
     Column(
@@ -386,24 +441,52 @@ private fun ImageBlockView(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (!loadFailed) {
-            val imageModifier = Modifier
-                .fillMaxWidth()
-                .clip(ImageShape)
-                .background(colorScheme.surfaceContainerLow)
-                .let { base ->
-                    val targetUrl = block.linkUrl
-                    if (targetUrl != null) {
-                        base.clickable { onOpenLink(targetUrl) }
-                    } else {
-                        base
-                    }
+            val baseModifier = if (isRegularImage) {
+                val declaredAspect = if (intrinsicSize == null &&
+                    block.widthPx != null &&
+                    block.heightPx != null &&
+                    block.widthPx > 0 &&
+                    block.heightPx > 0
+                ) {
+                    (block.widthPx.toFloat() / block.heightPx.toFloat()).coerceIn(0.25f, 4f)
+                } else {
+                    null
                 }
+                Modifier
+                    .fillMaxWidth()
+                    .let { if (declaredAspect != null) it.aspectRatio(declaredAspect) else it }
+                    .clip(ImageShape)
+                    .background(colorScheme.surfaceContainerLow)
+                    .combinedClickable(
+                        onClick = { onOpenImage(block.galleryIndex) },
+                        onLongClick = { onLongPressImage(block) },
+                    )
+            } else {
+                val maxWidthDp = (block.widthPx ?: 119).coerceIn(24, 119).dp
+                Modifier
+                    .widthIn(max = maxWidthDp)
+                    .clip(ImageShape)
+                    .let { small ->
+                        val targetUrl = block.linkUrl
+                        if (targetUrl != null) {
+                            small.clickable { onOpenLink(targetUrl) }
+                        } else {
+                            small
+                        }
+                    }
+            }
             AsyncImage(
-                model = block.imageUrl,
+                model = imageRequest,
                 contentDescription = block.alt ?: block.caption,
-                contentScale = ContentScale.FillWidth,
+                contentScale = if (isRegularImage) ContentScale.FillWidth else ContentScale.Fit,
+                onSuccess = { success ->
+                    val img = success.result.image
+                    if (img.width > 0 && img.height > 0) {
+                        intrinsicSize = IntSize(img.width, img.height)
+                    }
+                },
                 onError = { loadFailed = true },
-                modifier = imageModifier,
+                modifier = baseModifier,
             )
         }
         val caption = block.caption
@@ -620,6 +703,7 @@ private fun ComplexTableCardView(
     }
 
     Surface(
+        onClick = onOpenComplexTable,
         modifier = modifier.fillMaxWidth(),
         shape = CodeCardShape,
         color = colorScheme.surfaceContainerLow,
@@ -658,7 +742,7 @@ private fun ComplexTableCardView(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.reader_action_open_table_in_original),
+                    text = stringResource(R.string.reader_action_view_table),
                     style = MaterialTheme.typography.labelLarge,
                 )
             }

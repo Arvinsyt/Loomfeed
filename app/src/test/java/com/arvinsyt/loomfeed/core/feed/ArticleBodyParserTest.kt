@@ -322,6 +322,62 @@ class ArticleBodyParserTest {
     }
 
     @Test
+    fun parseSync_assignsSequentialGalleryIndicesAcrossTopLevelBlockquoteAndListImages() {
+        val html = """
+            <figure>
+              <a href="https://example.com/detail-1">
+                <img src="https://example.com/1.jpg" alt="图一" width="900" height="600" />
+              </a>
+              <figcaption>第一张带链图</figcaption>
+            </figure>
+            <blockquote>
+              <p>引用说明</p>
+              <img src="https://example.com/2.gif" alt="引用动图" />
+            </blockquote>
+            <ul>
+              <li>
+                列表图文
+                <img src="https://example.com/3.png" alt="列表图" />
+                <ul>
+                  <li><img src="https://example.com/4.webp" alt="嵌套列表图" /></li>
+                </ul>
+              </li>
+            </ul>
+            <p><img src="https://example.com/1.jpg" alt="复用URL第五张" /></p>
+        """.trimIndent()
+
+        val parsed = ArticleBodyParser.parseSync(html, baseUrl = "https://example.com/post")
+
+        assertEquals(5, parsed.galleryImages.size)
+        assertEquals(listOf(0, 1, 2, 3, 4), parsed.galleryImages.map { it.galleryIndex })
+        assertEquals(
+            listOf(
+                "https://example.com/1.jpg",
+                "https://example.com/2.gif",
+                "https://example.com/3.png",
+                "https://example.com/4.webp",
+                "https://example.com/1.jpg",
+            ),
+            parsed.galleryImages.map { it.imageUrl },
+        )
+        assertEquals("https://example.com/detail-1", parsed.galleryImages[0].linkUrl)
+        assertEquals("第一张带链图", parsed.galleryImages[0].caption)
+
+        val topImage = parsed.blocks[0] as ArticleBodyBlock.ImageBlock
+        val quoteImage = (parsed.blocks[1] as ArticleBodyBlock.Blockquote).blocks[1] as ArticleBodyBlock.ImageBlock
+        val listBlock = parsed.blocks[2] as ArticleBodyBlock.ListBlock
+        val listImage = listBlock.items.single().images.single()
+        val nestedImage = listBlock.items.single().nestedLists.single().items.single().images.single()
+        val lastImage = parsed.blocks[3] as ArticleBodyBlock.ImageBlock
+
+        assertEquals(0, topImage.galleryIndex)
+        assertEquals(1, quoteImage.galleryIndex)
+        assertEquals(2, listImage.galleryIndex)
+        assertEquals(3, nestedImage.galleryIndex)
+        assertEquals(4, lastImage.galleryIndex)
+    }
+
+    @Test
     fun extractDisplayHost_stripsWwwAndRejectsInvalidUrls() {
         assertEquals("example.com", UrlNormalizer.extractDisplayHost("https://www.example.com/posts/1"))
         assertEquals("feeds.loomweekly.example", UrlNormalizer.extractDisplayHost("https://feeds.loomweekly.example/a/b"))

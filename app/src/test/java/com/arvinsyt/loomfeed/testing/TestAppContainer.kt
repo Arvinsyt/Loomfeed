@@ -12,8 +12,11 @@ import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
+import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
+import com.arvinsyt.loomfeed.core.model.ImageSaveResult
+import com.arvinsyt.loomfeed.core.model.ImageShareResult
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import com.arvinsyt.loomfeed.core.network.OkHttpDiscoveryFetcher
@@ -33,6 +36,10 @@ class TestAppContainer(
     override val httpClient: OkHttpClient = LoomfeedHttpClientFactory.createBaseClient("test"),
     override val coilHttpClient: OkHttpClient = LoomfeedHttpClientFactory.createCoilClient(httpClient),
     val feedLocalDataSource: FeedLocalDataSource = InMemoryFeedLocalDataSource(),
+    override val articleImageExporter: ArticleImageExporter = object : ArticleImageExporter {
+        override suspend fun saveImageToGallery(imageUrl: String): ImageSaveResult = ImageSaveResult.CacheMiss
+        override suspend fun shareImage(imageUrl: String): ImageShareResult = ImageShareResult.CacheMiss
+    },
     preferencesFile: File? = null,
 ) : AppContainer {
 

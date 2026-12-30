@@ -3,6 +3,7 @@ package com.arvinsyt.loomfeed.di
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import coil3.SingletonImageLoader
 import com.arvinsyt.loomfeed.BuildConfig
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
 import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
@@ -16,6 +17,7 @@ import com.arvinsyt.loomfeed.core.datastore.LoomfeedPreferencesDataStoreFactory
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
+import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DefaultDispatcherProvider
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
@@ -27,6 +29,10 @@ import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import com.arvinsyt.loomfeed.core.network.OkHttpDiscoveryFetcher
 import com.arvinsyt.loomfeed.core.network.OkHttpFeedFetcher
+import com.arvinsyt.loomfeed.core.ui.CoilDiskCacheImageFileStore
+import com.arvinsyt.loomfeed.core.ui.FileProviderShareImageLauncher
+import com.arvinsyt.loomfeed.core.ui.MediaStoreGalleryImageSink
+import com.arvinsyt.loomfeed.core.ui.RawByteArticleImageExporter
 import okhttp3.OkHttpClient
 
 interface AppContainer {
@@ -38,6 +44,7 @@ interface AppContainer {
     val coilHttpClient: OkHttpClient
     val preferencesDataStore: DataStore<Preferences>
     val articleBodyParser: ArticleBodyParser
+    val articleImageExporter: ArticleImageExporter
     val feedRepository: FeedRepository
 }
 
@@ -97,6 +104,22 @@ class DefaultAppContainer(
 
     override val articleBodyParser: ArticleBodyParser by lazy {
         ArticleBodyParser(dispatcherProvider = dispatcherProvider)
+    }
+
+    override val articleImageExporter: ArticleImageExporter by lazy {
+        RawByteArticleImageExporter(
+            cachedImageFileStore = CoilDiskCacheImageFileStore(
+                imageLoaderProvider = { SingletonImageLoader.get(appContext) },
+                dispatcherProvider = dispatcherProvider,
+            ),
+            galleryImageSink = MediaStoreGalleryImageSink(appContext),
+            shareImageLauncher = FileProviderShareImageLauncher(
+                context = appContext,
+                dispatcherProvider = dispatcherProvider,
+            ),
+            clock = clock,
+            dispatcherProvider = dispatcherProvider,
+        )
     }
 
     private val feedLocalDataSource: FeedLocalDataSource by lazy {
