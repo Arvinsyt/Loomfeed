@@ -18,7 +18,7 @@ Read `docs/mvp-spec.md` for product scope, toolchain versions, package boundarie
 
 ### Code review
 
-Read `CODING_STANDARDS.md` during code review; mechanical rules live in `ArchitectureBoundariesTest`, Kotlin `-Werror`, and Android Lint.
+Read `docs/agents/CODING_STANDARDS.md` during code review; mechanical rules live in `ArchitectureBoundariesTest`, Kotlin `-Werror`, and Android Lint.
 
 ### Toolchain gotchas
 
