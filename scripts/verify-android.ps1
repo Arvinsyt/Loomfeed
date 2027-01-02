@@ -120,8 +120,14 @@ function Invoke-DebugLaunch {
 }
 
 function Invoke-ReleaseLaunch {
+    $signedApk = Join-Path $repoRoot "app\build\outputs\apk\release\app-release.apk"
+    if (Test-Path $signedApk) {
+        Invoke-ColdLaunchCheck -ApkPath $signedApk
+        return
+    }
+
     $unsignedApk = Join-Path $repoRoot "app\build\outputs\apk\release\app-release-unsigned.apk"
-    if (-not (Test-Path $unsignedApk)) { throw "Missing $unsignedApk; build :app:assembleRelease first" }
+    if (-not (Test-Path $unsignedApk)) { throw "Missing release APK ($signedApk or $unsignedApk); build :app:assembleRelease first" }
     $apksigner = (Get-ChildItem -Recurse (Join-Path $sdkDir "build-tools") -Filter "apksigner.bat" |
         Sort-Object FullName -Descending |
         Select-Object -First 1).FullName

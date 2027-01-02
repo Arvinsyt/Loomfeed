@@ -819,7 +819,7 @@ private fun SettingsScreenPreview() {
                 activeFeedCount = 3,
                 imageCacheSizeBytes = 14_500_000L,
                 supportsDynamicColor = true,
-                versionName = "1.0.0",
+                versionName = "0.1.0",
             ),
             nowEpochMillis = 1_767_000_000_000L,
             callbacks = SettingsScreenCallbacks(),

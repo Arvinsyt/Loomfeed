@@ -1,9 +1,40 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room3)
+}
+
+val envKeystorePath = providers.environmentVariable("LOOMFEED_KEYSTORE_PATH").orNull?.trim().orEmpty()
+val envKeystorePassword = providers.environmentVariable("LOOMFEED_KEYSTORE_PASSWORD").orNull.orEmpty()
+val envKeyAlias = providers.environmentVariable("LOOMFEED_KEY_ALIAS").orNull?.trim().orEmpty()
+val envKeyPassword = providers.environmentVariable("LOOMFEED_KEY_PASSWORD").orNull.orEmpty()
+
+val keystorePropertiesText = providers
+    .fileContents(rootProject.layout.projectDirectory.file("keystore.properties"))
+    .asText
+    .orNull
+
+val releaseSigningProps: Map<String, String>? = when {
+    envKeystorePath.isNotEmpty() -> mapOf(
+        "storeFile" to envKeystorePath,
+        "storePassword" to envKeystorePassword,
+        "keyAlias" to envKeyAlias,
+        "keyPassword" to envKeyPassword,
+    )
+    keystorePropertiesText != null -> {
+        val props = Properties().apply { load(keystorePropertiesText.reader()) }
+        mapOf(
+            "storeFile" to props.getProperty("storeFile").orEmpty().trim(),
+            "storePassword" to props.getProperty("storePassword").orEmpty(),
+            "keyAlias" to props.getProperty("keyAlias").orEmpty().trim(),
+            "keyPassword" to props.getProperty("keyPassword").orEmpty(),
+        )
+    }
+    else -> null
 }
 
 android {
@@ -19,13 +50,39 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (releaseSigningProps != null) {
+        val missing = releaseSigningProps.filterValues { it.isEmpty() }.keys
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Incomplete release signing config; missing: ${missing.joinToString(", ")}",
+            )
+        }
+        val resolvedStoreFile = rootProject.file(releaseSigningProps.getValue("storeFile"))
+        if (!resolvedStoreFile.isFile) {
+            throw GradleException(
+                "Release keystore file not found: ${resolvedStoreFile.absolutePath}",
+            )
+        }
+        signingConfigs {
+            create("release") {
+                storeFile = resolvedStoreFile
+                storePassword = releaseSigningProps.getValue("storePassword")
+                keyAlias = releaseSigningProps.getValue("keyAlias")
+                keyPassword = releaseSigningProps.getValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseSigningProps != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                 enable = true
             }
