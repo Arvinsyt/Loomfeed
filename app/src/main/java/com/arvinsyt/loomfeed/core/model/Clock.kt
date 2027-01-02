@@ -2,7 +2,7 @@ package com.arvinsyt.loomfeed.core.model
 
 import java.time.Instant
 
-interface Clock {
+fun interface Clock {
     fun now(): Instant
 }
 

@@ -47,3 +47,8 @@ Non-obvious API differences from Room 2.x and Material 3 1.3.x that do not show 
 
 - **`PeriodicWorkRequestBuilder` immediate first run**: `PeriodicWorkRequestBuilder` defaults `initialDelay` to `0` and may execute immediately on `enqueueUniquePeriodicWork`; set `setInitialDelay(...)` when enqueueing must not trigger an immediate background run (such as after subscribing or on startup reconciliation).
 - **Testing `Result.success()`-collapsing workers**: When a worker intentionally returns `Result.success()` across both execution and silent-skip branches (such as `SyncWorker`), wrap its runner in `LoomfeedWorkerFactory` tests to assert the concrete domain outcome (e.g. `Executed` vs `SkippedRecentGlobalSync`) rather than inferring execution from `Result.success()` alone.
+
+## Coroutines Testing & Android SAF
+
+- **`withTimeout` inside `runTest` with real dispatchers**: Inside `runTest`, bare `withTimeout(...)` advances virtual test time and expires immediately before real-dispatcher work (`Dispatchers.IO`, `Dispatchers.Default`, or Room/WorkManager callbacks) completes; wrap real-time waits in `withContext(Dispatchers.Default) { withTimeout(...) { ... } }` or use `runBlocking`.
+- **SAF `CreateDocument` for custom extensions (`.opml`)**: Passing `"text/xml"` or `"application/xml"` makes DocumentsUI append `.xml` onto `.opml` filenames, and some providers reject `"wt"` mode on `openOutputStream`; pass `"text/x-opml"` and fall back from `openOutputStream(uri, "wt")` to `openOutputStream(uri)`.

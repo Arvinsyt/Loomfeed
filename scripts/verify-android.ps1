@@ -91,7 +91,8 @@ function Invoke-InstrumentedTests([bool]$IncludeReleaseBuild = $false) {
     if ($IncludeReleaseBuild) {
         $gradleTasks += ":app:assembleRelease"
     }
-    & .\gradlew.bat @gradleTasks --no-daemon
+    & .\gradlew.bat @gradleTasks --no-daemon |
+        Where-Object { $_ -notmatch '^> Task .+ (UP-TO-DATE|NO-SOURCE|SKIPPED)$' }
     if ($LASTEXITCODE -ne 0) {
         Write-FailedInstrumentedTests
         throw "connectedDebugAndroidTest failed"
