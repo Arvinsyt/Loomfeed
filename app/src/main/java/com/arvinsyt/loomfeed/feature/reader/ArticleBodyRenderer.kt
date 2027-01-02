@@ -1,6 +1,7 @@
 package com.arvinsyt.loomfeed.feature.reader
 
 import android.content.ClipData
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -72,13 +73,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
 import com.arvinsyt.loomfeed.core.feed.InlineSpan
 import com.arvinsyt.loomfeed.core.feed.RichText
 import com.arvinsyt.loomfeed.core.ui.ImageViewerZoomMath
 import com.arvinsyt.loomfeed.core.ui.LocalImageLoadingPolicy
 import com.arvinsyt.loomfeed.core.ui.buildArticleImageRequest
-import com.arvinsyt.loomfeed.core.ui.isSystemReduceMotionEnabled
+import com.arvinsyt.loomfeed.core.ui.insertUrlSoftBreaks
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -420,7 +422,7 @@ private fun ImageBlockView(
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val imagePolicy = LocalImageLoadingPolicy.current
-    val reduceMotion = remember(context) { isSystemReduceMotionEnabled(context) }
+    val reduceMotion = LocalReduceMotion.current
     var allowMeteredBypass by remember(block.imageUrl) { mutableStateOf(false) }
     val effectiveBlockRemote = imagePolicy.shouldBlockRemoteArticleImages && !allowMeteredBypass
     var loadState by remember(block.imageUrl, effectiveBlockRemote) {
@@ -596,6 +598,7 @@ private fun MeteredImagePlaceholderCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CodeBlockView(
     block: ArticleBodyBlock.CodeBlock,
@@ -604,6 +607,7 @@ private fun CodeBlockView(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember(block.code) { mutableStateOf(false) }
@@ -615,6 +619,25 @@ private fun CodeBlockView(
         }
     }
 
+    val copyButtonContainerColor by animateColorAsState(
+        targetValue = if (copied) {
+            colorScheme.primaryContainer
+        } else {
+            colorScheme.surfaceContainerLow
+        },
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "codeCopyBg",
+    )
+    val copyButtonContentColor by animateColorAsState(
+        targetValue = if (copied) {
+            colorScheme.onPrimaryContainer
+        } else {
+            colorScheme.onSurface
+        },
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "codeCopyContent",
+    )
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = CodeCardShape,
@@ -624,7 +647,7 @@ private fun CodeBlockView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, top = 6.dp, end = 8.dp, bottom = 6.dp),
+                    .padding(start = 14.dp, top = 2.dp, end = 4.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -645,19 +668,12 @@ private fun CodeBlockView(
                         }
                     },
                     shape = RoundedCornerShape(999.dp),
-                    color = if (copied) {
-                        colorScheme.primaryContainer
-                    } else {
-                        colorScheme.surfaceContainerLow
-                    },
-                    contentColor = if (copied) {
-                        colorScheme.onPrimaryContainer
-                    } else {
-                        colorScheme.onSurface
-                    },
+                    color = copyButtonContainerColor,
+                    contentColor = copyButtonContentColor,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -853,11 +869,13 @@ internal fun rememberRichTextAnnotatedString(
     val currentOnOpenLink by rememberUpdatedState(onOpenLink)
     val currentOnOpenFootnote by rememberUpdatedState(onOpenFootnote)
     return remember(richText, colorScheme) {
-        buildRichTextAnnotatedString(
-            richText = richText,
-            colorScheme = colorScheme,
-            onOpenLink = { url -> currentOnOpenLink(url) },
-            onOpenFootnote = { id -> currentOnOpenFootnote(id) },
+        insertUrlSoftBreaks(
+            buildRichTextAnnotatedString(
+                richText = richText,
+                colorScheme = colorScheme,
+                onOpenLink = { url -> currentOnOpenLink(url) },
+                onOpenFootnote = { id -> currentOnOpenFootnote(id) },
+            ),
         )
     }
 }

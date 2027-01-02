@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -72,6 +73,7 @@ fun SwipeableArticleCard(
     val hapticFeedback = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val motionScheme = MaterialTheme.motionScheme
+    val reduceMotion = LocalReduceMotion.current
 
     val thresholdPx = with(density) { SWIPE_THRESHOLD_DP.dp.toPx() }
     val maxOffsetPx = with(density) { SWIPE_MAX_OFFSET_DP.dp.toPx() }
@@ -86,6 +88,7 @@ fun SwipeableArticleCard(
     val currentOnSwipeToggleRead by rememberUpdatedState(onSwipeToggleRead)
     val currentOnSwipeToggleStarred by rememberUpdatedState(onSwipeToggleStarred)
     val currentSpringSpec by rememberUpdatedState(motionScheme.defaultSpatialSpec<Float>())
+    val currentReduceMotion by rememberUpdatedState(reduceMotion)
 
     val cardLeftInWindowPx = remember { mutableFloatStateOf(0f) }
     var displayOffsetPx by remember(article.id) { mutableFloatStateOf(0f) }
@@ -127,7 +130,7 @@ fun SwipeableArticleCard(
 
     fun launchSpringBack(fromOffset: Float) {
         springBackJob?.cancel()
-        if (fromOffset == 0f) {
+        if (fromOffset == 0f || currentReduceMotion) {
             displayOffsetPx = 0f
             activeSwipeDirection = 0
             return
@@ -259,6 +262,7 @@ fun SwipeableArticleCard(
                 thresholdPx = thresholdPx,
                 isRead = article.isRead,
                 isStarred = article.isStarred,
+                reduceMotion = reduceMotion,
                 modifier = Modifier.matchParentSize(),
             )
         }
@@ -268,6 +272,7 @@ fun SwipeableArticleCard(
             nowEpochMillis = nowEpochMillis,
             onClick = onClick,
             onLongClick = onLongClick,
+            onLongClickLabel = moreActionsLabel,
             customActions = customActions,
             modifier = Modifier.graphicsLayer {
                 translationX = displayOffsetPx
@@ -283,6 +288,7 @@ private fun SwipeRevealBackground(
     thresholdPx: Float,
     isRead: Boolean,
     isStarred: Boolean,
+    reduceMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val isRightSwipe = offsetPx > 0f
@@ -311,7 +317,7 @@ private fun SwipeRevealBackground(
         label = "swipeRevealContent",
     )
     val iconScale by animateFloatAsState(
-        targetValue = if (crossedThreshold) 1.15f else 1f,
+        targetValue = if (crossedThreshold && !reduceMotion) 1.15f else 1f,
         animationSpec = motionScheme.fastSpatialSpec(),
         label = "swipeRevealIconScale",
     )

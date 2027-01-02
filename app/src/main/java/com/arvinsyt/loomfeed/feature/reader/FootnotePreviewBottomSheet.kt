@@ -1,9 +1,11 @@
 package com.arvinsyt.loomfeed.feature.reader
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -19,8 +21,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -37,11 +45,19 @@ internal fun FootnotePreviewBottomSheet(
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val colorScheme = MaterialTheme.colorScheme
+    val sheetFocusRequester = remember(footnote.id) { FocusRequester() }
     val annotated = rememberRichTextAnnotatedString(
         richText = footnote.content,
         onOpenLink = onOpenLink,
         onOpenFootnote = {},
     )
+
+    LaunchedEffect(footnote.id, sheetState.currentValue) {
+        if (sheetState.currentValue != SheetValue.Hidden) {
+            withFrameNanos { }
+            runCatching { sheetFocusRequester.requestFocus() }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -56,7 +72,11 @@ internal fun FootnotePreviewBottomSheet(
                 .padding(bottom = 24.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(FOOTNOTE_SHEET_FOCUS_TARGET_TAG)
+                    .focusRequester(sheetFocusRequester)
+                    .focusable(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -66,7 +86,10 @@ internal fun FootnotePreviewBottomSheet(
                     color = colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
-                TextButton(onClick = onDismissRequest) {
+                TextButton(
+                    onClick = onDismissRequest,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
                     Text(text = stringResource(R.string.reader_action_close))
                 }
             }
@@ -86,3 +109,5 @@ internal fun FootnotePreviewBottomSheet(
         }
     }
 }
+
+internal const val FOOTNOTE_SHEET_FOCUS_TARGET_TAG = "footnote_sheet_focus_target"

@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -36,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.Folder
@@ -90,6 +93,7 @@ fun AddFeedModalBottomSheet(
     onSelectFolder: (Long?) -> Unit = {},
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val reduceMotion = LocalReduceMotion.current
     val errorText = state.errorCode?.let { formatFeedErrorMessage(it, state.errorDetail) }
     LaunchedEffect(sheetState.currentValue, state.hasCandidates) {
         if (state.hasCandidates && sheetState.currentValue == SheetValue.PartiallyExpanded) {
@@ -152,11 +156,19 @@ fun AddFeedModalBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (state.isDiscovering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
+                        if (reduceMotion) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_search),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(R.string.action_discovering_feeds))
                     } else {
@@ -206,11 +218,19 @@ fun AddFeedModalBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (state.isSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
+                        if (reduceMotion) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_empty_rss),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(R.string.action_subscribing))
                     } else if (state.selectedCount > 0) {
@@ -305,7 +325,7 @@ private fun DiscoveredFeedCandidateRow(
                     }
                 }
                 Text(
-                    text = candidate.canonicalUrl,
+                    text = insertUrlSoftBreaks(candidate.canonicalUrl),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,

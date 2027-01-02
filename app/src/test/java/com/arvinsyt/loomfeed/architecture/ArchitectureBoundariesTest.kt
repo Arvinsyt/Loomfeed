@@ -358,6 +358,46 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun productionCode_doesNotUseSharedTransitionLayout() {
+        val bannedPattern = Regex("""\bSharedTransitionLayout\b""")
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            file.readLines().mapIndexedNotNull { index, rawLine ->
+                val codeLine = rawLine.substringBefore("//")
+                if (bannedPattern.containsMatchIn(codeLine)) {
+                    "${file.relativeTo(repoRoot)}:${index + 1} uses forbidden SharedTransitionLayout: ${rawLine.trim()}"
+                } else {
+                    null
+                }
+            }
+        }
+
+        assertTrue(
+            "SharedTransitionLayout violations (MVP forbids cross-screen SharedTransitionLayout):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun productionCode_doesNotHardLockFontScale() {
+        val hardLockPattern = Regex("""\bDensity\s*\([^)]*fontScale\s*=|\.fontScale\s*=\s*\d""")
+        val violations = kotlinFilesIn(mainJavaRoot).flatMap { file ->
+            file.readLines().mapIndexedNotNull { index, rawLine ->
+                val codeLine = rawLine.substringBefore("//")
+                if (hardLockPattern.containsMatchIn(codeLine)) {
+                    "${file.relativeTo(repoRoot)}:${index + 1} hard-locks fontScale: ${rawLine.trim()}"
+                } else {
+                    null
+                }
+            }
+        }
+
+        assertTrue(
+            "Hard-locked fontScale violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun splitTopLevelArgs(args: String): List<String> {
         val parts = mutableListOf<String>()
         val current = StringBuilder()

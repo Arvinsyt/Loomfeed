@@ -57,14 +57,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
+import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedEmptyState
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedScreenPreviews
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
+import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleSearchResult
+import com.arvinsyt.loomfeed.core.model.HighlightSpan
 import com.arvinsyt.loomfeed.core.model.HighlightedText
 import com.arvinsyt.loomfeed.core.model.SearchScope
 import com.arvinsyt.loomfeed.core.ui.ArticleCard
+import kotlinx.coroutines.flow.flowOf
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -392,3 +399,57 @@ private fun resolveScopeChipLabel(
 }
 
 private val SearchBarShape = RoundedCornerShape(28.dp)
+
+@LoomfeedScreenPreviews
+@Composable
+private fun SearchScreenPreview() {
+    val nowMs = 1_767_000_000_000L
+    val sampleResults = flowOf(
+        PagingData.from(
+            listOf(
+                ArticleSearchResult(
+                    article = ArticleListItem(
+                        id = 1L,
+                        feedId = 10L,
+                        feedDisplayTitle = "织物周刊",
+                        feedFaviconUrl = null,
+                        title = "离线中文全文检索与 FTS5 实践",
+                        summary = "应用层预分词让 1 字、2 字和长词组检索都能准确命中。",
+                        coverImageUrl = null,
+                        effectiveDateEpochMillis = nowMs - 45 * 60_000L,
+                        isRead = false,
+                        isStarred = true,
+                    ),
+                    titleHighlighted = HighlightedText(
+                        text = "离线中文全文检索与 FTS5 实践",
+                        highlights = listOf(HighlightSpan(4, 8)),
+                    ),
+                    feedTitleHighlighted = HighlightedText(text = "织物周刊"),
+                    authorHighlighted = null,
+                    snippetHighlighted = HighlightedText(
+                        text = "应用层预分词让 1 字、2 字和长词组检索都能准确命中。",
+                        highlights = listOf(HighlightSpan(18, 20)),
+                    ),
+                ),
+            ),
+        ),
+    ).collectAsLazyPagingItems()
+    LoomfeedTheme(useDynamicColor = false) {
+        SearchScreen(
+            uiState = SearchUiState(
+                initialScope = SearchScope.All,
+                activeScope = SearchScope.All,
+                queryInput = "全文检索",
+                submittedQuery = "全文检索",
+                hasValidQuery = true,
+            ),
+            results = sampleResults,
+            nowEpochMillis = nowMs,
+            onQueryChange = {},
+            onClearQuery = {},
+            onSelectScope = {},
+            onResultClick = {},
+            onNavigateBack = {},
+        )
+    }
+}

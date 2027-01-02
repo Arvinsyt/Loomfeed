@@ -8,7 +8,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -32,6 +31,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalTalkBackEnabled
+import com.arvinsyt.loomfeed.core.designsystem.resolveAccessibleSnackbarDuration
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
@@ -62,13 +63,17 @@ internal fun FeedSnackbarEffect(
 ) {
     val messageText = message?.let { formatFeedSnackbarMessage(it) }
     val actionLabel = message?.let { formatFeedSnackbarActionLabel(it) }
+    val talkBackEnabled = LocalTalkBackEnabled.current
     LaunchedEffect(enabled, message?.id) {
         if (enabled && message != null && messageText != null) {
             snackbarHostState.currentSnackbarData?.dismiss()
             val result = snackbarHostState.showSnackbar(
                 message = messageText,
                 actionLabel = actionLabel,
-                duration = SnackbarDuration.Short,
+                duration = resolveAccessibleSnackbarDuration(
+                    hasAction = actionLabel != null,
+                    talkBackEnabled = talkBackEnabled,
+                ),
             )
             when {
                 result == SnackbarResult.ActionPerformed &&
@@ -98,12 +103,16 @@ internal fun SimpleSnackbarEffect(
     onMessageShown: (Long) -> Unit,
     enabled: Boolean = true,
 ) {
+    val talkBackEnabled = LocalTalkBackEnabled.current
     LaunchedEffect(enabled, messageId) {
         if (enabled && messageId != null && messageText != null) {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = messageText,
-                duration = SnackbarDuration.Short,
+                duration = resolveAccessibleSnackbarDuration(
+                    hasAction = false,
+                    talkBackEnabled = talkBackEnabled,
+                ),
             )
             onMessageShown(messageId)
         }

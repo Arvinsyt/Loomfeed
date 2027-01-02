@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.Folder
@@ -50,6 +51,7 @@ import com.arvinsyt.loomfeed.core.ui.FolderPickerChips
 import com.arvinsyt.loomfeed.core.ui.formatFeedBackoffRemaining
 import com.arvinsyt.loomfeed.core.ui.formatFeedDiagnosticSummary
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
+import com.arvinsyt.loomfeed.core.ui.insertUrlSoftBreaks
 
 @Composable
 fun FolderEditorDialog(
@@ -163,6 +165,7 @@ fun EditFeedModalBottomSheet(
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val reduceMotion = LocalReduceMotion.current
     LaunchedEffect(sheetState.currentValue) {
         if (sheetState.currentValue == SheetValue.PartiallyExpanded) {
             sheetState.expand()
@@ -227,7 +230,7 @@ fun EditFeedModalBottomSheet(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = state.feed.canonicalUrl,
+                text = insertUrlSoftBreaks(state.feed.canonicalUrl),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -240,11 +243,19 @@ fun EditFeedModalBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
+                    if (reduceMotion) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_refresh),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Text(text = stringResource(R.string.action_save))
@@ -293,6 +304,7 @@ fun FeedDiagnosticsModalBottomSheet(
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val reduceMotion = LocalReduceMotion.current
     LaunchedEffect(sheetState.currentValue) {
         if (sheetState.currentValue == SheetValue.PartiallyExpanded) {
             sheetState.expand()
@@ -339,7 +351,7 @@ fun FeedDiagnosticsModalBottomSheet(
                     color = colorScheme.onSurface,
                 )
                 Text(
-                    text = feed.canonicalUrl,
+                    text = insertUrlSoftBreaks(feed.canonicalUrl),
                     style = typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                 )
@@ -483,11 +495,19 @@ fun FeedDiagnosticsModalBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (isRetrying) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = colorScheme.onPrimary,
-                    )
+                    if (reduceMotion) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_refresh),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = colorScheme.onPrimary,
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = stringResource(R.string.action_retrying_sync))
                 } else {
@@ -527,7 +547,7 @@ private fun DiagnosticFieldRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = value,
+            text = insertUrlSoftBreaks(value),
             style = MaterialTheme.typography.bodyMedium,
             color = valueColor,
         )

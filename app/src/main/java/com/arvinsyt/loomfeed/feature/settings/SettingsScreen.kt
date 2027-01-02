@@ -25,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -48,10 +47,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalTalkBackEnabled
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedScreenPreviews
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
+import com.arvinsyt.loomfeed.core.designsystem.resolveAccessibleSnackbarDuration
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.OpmlExportErrorCode
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
@@ -98,6 +99,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val talkBackEnabled = LocalTalkBackEnabled.current
     val message = uiState.pendingMessage
     val messageText = message?.let { formatSettingsSnackbarMessage(it) }
 
@@ -106,7 +108,10 @@ fun SettingsScreen(
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = messageText,
-                duration = SnackbarDuration.Short,
+                duration = resolveAccessibleSnackbarDuration(
+                    hasAction = false,
+                    talkBackEnabled = talkBackEnabled,
+                ),
             )
             callbacks.onMessageShown(message.id)
         }
@@ -805,7 +810,7 @@ private fun formatSettingsSnackbarMessage(message: SettingsSnackbarMessage): Str
     }
 }
 
-@Preview(showBackground = true)
+@LoomfeedScreenPreviews
 @Composable
 private fun SettingsScreenPreview() {
     LoomfeedTheme(useDynamicColor = false) {

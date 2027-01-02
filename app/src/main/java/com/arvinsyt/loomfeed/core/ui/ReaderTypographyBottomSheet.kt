@@ -130,7 +130,7 @@ fun ReaderTypographyBottomSheet(
                             checked = fontSizeSp == sizeOption,
                             onCheckedChange = { onSelectFontSizeSp(sizeOption) },
                             shapes = connectedButtonShapes(index, sizes.size),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
@@ -140,6 +140,7 @@ fun ReaderTypographyBottomSheet(
                                 text = sizeOption.toString(),
                                 style = typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

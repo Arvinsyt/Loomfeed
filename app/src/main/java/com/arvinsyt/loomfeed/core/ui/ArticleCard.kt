@@ -1,5 +1,12 @@
 package com.arvinsyt.loomfeed.core.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -54,6 +62,7 @@ fun ArticleCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     customActions: List<CustomAccessibilityAction> = emptyList(),
     titleOverride: AnnotatedString? = null,
     feedDisplayTitleOverride: AnnotatedString? = null,
@@ -64,26 +73,40 @@ fun ArticleCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val motionScheme = MaterialTheme.motionScheme
+    val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     val imagePolicy = LocalImageLoadingPolicy.current
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
 
-    val containerColor = if (article.isRead) {
-        colorScheme.surfaceContainerLowest
-    } else {
-        colorScheme.surfaceContainerLow
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (article.isRead) {
+            colorScheme.surfaceContainerLowest
+        } else {
+            colorScheme.surfaceContainerLow
+        },
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "articleCardContainerColor",
+    )
     val titleStyle = if (article.isRead) {
         typography.titleMedium
     } else {
         typography.titleMediumEmphasized
     }
-    val titleColor = if (article.isRead) {
-        colorScheme.onSurfaceVariant
-    } else {
-        colorScheme.onSurface
-    }
-    val thumbnailAlpha = if (article.isRead) READ_THUMBNAIL_ALPHA else 1f
+    val titleColor by animateColorAsState(
+        targetValue = if (article.isRead) {
+            colorScheme.onSurfaceVariant
+        } else {
+            colorScheme.onSurface
+        },
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "articleCardTitleColor",
+    )
+    val thumbnailAlpha by animateFloatAsState(
+        targetValue = if (article.isRead) READ_THUMBNAIL_ALPHA else 1f,
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "articleCardThumbnailAlpha",
+    )
     val titleMaxLines = if (isLargeFont) 3 else 2
     val effectiveSummaryMaxLines = if (isLargeFont) {
         largeFontSummaryMaxLines ?: 1
@@ -95,10 +118,14 @@ fun ArticleCard(
         mutableStateOf(false)
     }
 
-    val resolvedTitle = titleOverride ?: remember(article.title) { AnnotatedString(article.title) }
+    val resolvedTitle = remember(titleOverride, article.title) {
+        insertUrlSoftBreaks(titleOverride ?: AnnotatedString(article.title))
+    }
     val resolvedFeedTitle = feedDisplayTitleOverride
         ?: remember(article.feedDisplayTitle) { AnnotatedString(article.feedDisplayTitle) }
-    val resolvedSummary = summaryOverride ?: remember(article.summary) { AnnotatedString(article.summary) }
+    val resolvedSummary = remember(summaryOverride, article.summary) {
+        insertUrlSoftBreaks(summaryOverride ?: AnnotatedString(article.summary))
+    }
     val feedAndAuthorLine = remember(resolvedFeedTitle, authorOverride) {
         if (authorOverride != null && authorOverride.text.isNotBlank()) {
             buildAnnotatedString {
@@ -118,6 +145,7 @@ fun ArticleCard(
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
+                onLongClickLabel = onLongClickLabel,
             )
             .semantics(mergeDescendants = true) {
                 if (customActions.isNotEmpty()) {
@@ -189,17 +217,24 @@ fun ArticleCard(
                         style = typography.labelMedium,
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                if (article.isStarred) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_nav_starred_filled),
-                        contentDescription = stringResource(R.string.cd_article_starred),
-                        tint = colorScheme.tertiary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                AnimatedVisibility(
+                    visible = article.isStarred,
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn(motionScheme.defaultEffectsSpec()),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut(motionScheme.defaultEffectsSpec()),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_nav_starred_filled),
+                            contentDescription = stringResource(R.string.cd_article_starred),
+                            tint = colorScheme.tertiary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
 
@@ -232,11 +267,12 @@ fun ArticleCard(
 
                 val coverUrl = article.coverImageUrl
                 if (!coverUrl.isNullOrBlank() && !coverLoadFailed) {
-                    val coverRequest = remember(context, coverUrl, imagePolicy) {
+                    val coverRequest = remember(context, coverUrl, imagePolicy, reduceMotion) {
                         buildArticleImageRequest(
                             context = context,
                             imageUrl = coverUrl,
                             policy = imagePolicy,
+                            freezeAnimatedFirstFrame = reduceMotion,
                         )
                     }
                     AsyncImage(

@@ -2,10 +2,6 @@ package com.arvinsyt.loomfeed.navigation
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +53,7 @@ import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
@@ -515,7 +512,9 @@ internal fun LoomfeedAppContent(
         rememberViewModelStoreNavEntryDecorator(),
     )
     val provider = entryProvider<NavKey> {
-        entry<LoomfeedDestination.Feed> {
+        entry<LoomfeedDestination.Feed>(
+            metadata = navTierMetadata(NavDestinationTier.TOP_LEVEL_TAB),
+        ) {
             FeedScreen(
                 uiState = feedUiState,
                 articles = feedArticles,
@@ -537,7 +536,9 @@ internal fun LoomfeedAppContent(
                 onSwipeToggleStarred = callbacks.onSwipeToggleStarred,
             )
         }
-        entry<LoomfeedDestination.Starred> {
+        entry<LoomfeedDestination.Starred>(
+            metadata = navTierMetadata(NavDestinationTier.TOP_LEVEL_TAB),
+        ) {
             StarredScreen(
                 uiState = starredUiState,
                 articles = resolvedStarredArticles,
@@ -555,7 +556,9 @@ internal fun LoomfeedAppContent(
                 onSwipeToggleStarred = starredCallbacks.onSwipeToggleStarred,
             )
         }
-        entry<LoomfeedDestination.Subscriptions> {
+        entry<LoomfeedDestination.Subscriptions>(
+            metadata = navTierMetadata(NavDestinationTier.TOP_LEVEL_TAB),
+        ) {
             SubscriptionsScreen(
                 uiState = subscriptionsUiState,
                 onAddFeedClick = callbacks.onOpenAddFeedSheet,
@@ -576,7 +579,9 @@ internal fun LoomfeedAppContent(
                 onRetryFeed = { feed -> subscriptionsCallbacks.onRetryFeed(feed.id) },
             )
         }
-        entry<LoomfeedDestination.FolderArticles> { key ->
+        entry<LoomfeedDestination.FolderArticles>(
+            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+        ) { key ->
             scopedArticlesRoute?.invoke(
                 ArticleListScope.Folder(key.folderId),
                 popActiveStack,
@@ -589,7 +594,9 @@ internal fun LoomfeedAppContent(
                 },
             )
         }
-        entry<LoomfeedDestination.FeedArticles> { key ->
+        entry<LoomfeedDestination.FeedArticles>(
+            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+        ) { key ->
             scopedArticlesRoute?.invoke(
                 ArticleListScope.Feed(key.feedId),
                 popActiveStack,
@@ -602,14 +609,18 @@ internal fun LoomfeedAppContent(
                 },
             )
         }
-        entry<LoomfeedDestination.ArticleReader> { key ->
+        entry<LoomfeedDestination.ArticleReader>(
+            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+        ) { key ->
             readerRoute?.invoke(
                 key.initialArticleId,
                 key.queueSource,
                 popActiveStack,
             )
         }
-        entry<LoomfeedDestination.Search> { key ->
+        entry<LoomfeedDestination.Search>(
+            metadata = navTierMetadata(NavDestinationTier.SEARCH_VERTICAL),
+        ) { key ->
             searchRoute?.invoke(
                 key.scope,
                 popActiveStack,
@@ -617,7 +628,9 @@ internal fun LoomfeedAppContent(
                 openArticleInTab(currentTab, articleId, queueSource)
             }
         }
-        entry<LoomfeedDestination.Settings> {
+        entry<LoomfeedDestination.Settings>(
+            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+        ) {
             settingsRoute?.invoke(popActiveStack)
         }
     }
@@ -639,10 +652,7 @@ internal fun LoomfeedAppContent(
     }
 
     val motionScheme = MaterialTheme.motionScheme
-    val tabCrossfade: () -> ContentTransform = {
-        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
-            fadeOut(motionScheme.defaultEffectsSpec())
-    }
+    val reduceMotion = LocalReduceMotion.current
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -806,9 +816,31 @@ internal fun LoomfeedAppContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                transitionSpec = { tabCrossfade() },
-                popTransitionSpec = { tabCrossfade() },
-                predictivePopTransitionSpec = { tabCrossfade() },
+                transitionSpec = {
+                    buildNavPushTransition(
+                        initialTier = initialState.destinationTier(),
+                        targetTier = targetState.destinationTier(),
+                        motionScheme = motionScheme,
+                        reduceMotion = reduceMotion,
+                    )
+                },
+                popTransitionSpec = {
+                    buildNavPopTransition(
+                        initialTier = initialState.destinationTier(),
+                        targetTier = targetState.destinationTier(),
+                        motionScheme = motionScheme,
+                        reduceMotion = reduceMotion,
+                    )
+                },
+                predictivePopTransitionSpec = { swipeEdge ->
+                    buildNavPredictivePopTransition(
+                        initialTier = initialState.destinationTier(),
+                        targetTier = targetState.destinationTier(),
+                        swipeEdge = swipeEdge,
+                        motionScheme = motionScheme,
+                        reduceMotion = reduceMotion,
+                    )
+                },
             )
         }
     }

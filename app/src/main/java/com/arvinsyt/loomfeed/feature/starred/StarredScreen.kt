@@ -14,12 +14,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
+import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedEmptyState
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedScreenPreviews
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
 import com.arvinsyt.loomfeed.core.ui.SwipeableArticleCard
+import kotlinx.coroutines.flow.flowOf
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -54,6 +60,7 @@ fun StarredScreen(
 
     val listState = rememberLazyListState()
     val motionScheme = MaterialTheme.motionScheme
+    val reduceMotion = LocalReduceMotion.current
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -75,8 +82,8 @@ fun StarredScreen(
                 onSwipeToggleStarred = { onSwipeToggleStarred(article) },
                 modifier = Modifier.animateItem(
                     fadeInSpec = null,
-                    placementSpec = motionScheme.defaultSpatialSpec(),
-                    fadeOutSpec = motionScheme.fastEffectsSpec(),
+                    placementSpec = if (reduceMotion) null else motionScheme.defaultSpatialSpec(),
+                    fadeOutSpec = if (reduceMotion) null else motionScheme.fastEffectsSpec(),
                 ),
             )
         }
@@ -87,4 +94,42 @@ fun StarredScreen(
 fun formatStarredSnackbarMessage(message: StarredSnackbarMessage): String = when (message) {
     is StarredSnackbarMessage.DetachedArticleRemoved ->
         stringResource(R.string.snackbar_detached_article_removed)
+}
+
+@LoomfeedScreenPreviews
+@Composable
+private fun StarredScreenPreview() {
+    val nowMs = 1_767_000_000_000L
+    val sampleStarred = flowOf(
+        PagingData.from(
+            listOf(
+                ArticleListItem(
+                    id = 10L,
+                    feedId = null,
+                    feedDisplayTitle = "旧日手札",
+                    feedFaviconUrl = null,
+                    title = "已退订源中保留的脱钩收藏长文",
+                    summary = "即使退订了原订阅源，这篇收藏文章依然安全保留在本地收藏列表中。",
+                    coverImageUrl = null,
+                    effectiveDateEpochMillis = nowMs - 2 * 86_400_000L,
+                    isRead = true,
+                    isStarred = true,
+                ),
+            ),
+        ),
+    ).collectAsLazyPagingItems()
+    LoomfeedTheme(useDynamicColor = false) {
+        StarredScreen(
+            uiState = StarredUiState(
+                starredCount = 1,
+                isInitialLoadComplete = true,
+            ),
+            articles = sampleStarred,
+            nowEpochMillis = nowMs,
+            onArticleClick = {},
+            onArticleLongPress = {},
+            onSwipeToggleRead = {},
+            onSwipeToggleStarred = {},
+        )
+    }
 }

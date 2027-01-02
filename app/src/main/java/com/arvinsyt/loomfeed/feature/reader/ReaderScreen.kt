@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -43,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -66,6 +66,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -73,8 +75,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -85,9 +87,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
+import com.arvinsyt.loomfeed.core.designsystem.LocalTalkBackEnabled
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedScreenPreviews
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
+import com.arvinsyt.loomfeed.core.designsystem.resolveAccessibleSnackbarDuration
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyBlock
+import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.RichText
 import com.arvinsyt.loomfeed.core.feed.UrlNormalizer
+import com.arvinsyt.loomfeed.core.model.Article
 import com.arvinsyt.loomfeed.core.model.GalleryImage
 import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
@@ -99,8 +108,6 @@ import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
 import com.arvinsyt.loomfeed.core.ui.FullscreenImageViewerDialog
 import com.arvinsyt.loomfeed.core.ui.ReaderTypographyBottomSheet
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
-import com.arvinsyt.loomfeed.core.ui.isSystemReduceMotionEnabled
-import com.arvinsyt.loomfeed.core.ui.isTalkBackTouchExplorationEnabled
 import com.arvinsyt.loomfeed.core.ui.toComposeFontFamily
 import kotlin.math.roundToInt
 
@@ -172,10 +179,9 @@ fun ReaderScreen(
     callbacks: ReaderScreenCallbacks,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val density = LocalDensity.current
-    val reduceMotion = remember(context) { isSystemReduceMotionEnabled(context) }
-    val talkBackEnabled = remember(context) { isTalkBackTouchExplorationEnabled(context) }
+    val reduceMotion = LocalReduceMotion.current
+    val talkBackEnabled = LocalTalkBackEnabled.current
     val colorScheme = MaterialTheme.colorScheme
     val motionScheme = MaterialTheme.motionScheme
     val snackbarHostState = remember { SnackbarHostState() }
@@ -195,7 +201,10 @@ fun ReaderScreen(
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = messageText,
-                duration = SnackbarDuration.Short,
+                duration = resolveAccessibleSnackbarDuration(
+                    hasAction = false,
+                    talkBackEnabled = talkBackEnabled,
+                ),
             )
             currentCallbacks.onMessageShown(message.id)
         }
@@ -203,6 +212,18 @@ fun ReaderScreen(
 
     val activeArticle = uiState.article
     val listState = key(activeArticle?.id) { rememberLazyListState() }
+    val readerBodyFocusRequester = remember(activeArticle?.id) { FocusRequester() }
+    var hadActiveFootnote by remember(activeArticle?.id) { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.activeFootnote) {
+        if (uiState.activeFootnote != null) {
+            hadActiveFootnote = true
+        } else if (hadActiveFootnote) {
+            hadActiveFootnote = false
+            withFrameNanos { }
+            runCatching { readerBodyFocusRequester.requestFocus() }
+        }
+    }
     val isScrolledAway by remember(listState) {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > TOP_BAR_ELEVATE_OFFSET_PX
@@ -523,6 +544,9 @@ fun ReaderScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .testTag(READER_BODY_FOCUS_TARGET_TAG)
+                    .focusRequester(readerBodyFocusRequester)
+                    .focusable()
                     .pointerInput(toolbarTracker) {
                         val touchSlop = viewConfiguration.touchSlop
                         val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
@@ -776,6 +800,7 @@ private fun PaperJournalHeader(
                     style = typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if (article.isDetached) {
                     Surface(
@@ -1049,3 +1074,49 @@ private val TOOLBAR_REVEAL_SCROLL_THRESHOLD = 24.dp
 private const val TOP_BAR_ELEVATE_OFFSET_PX = 16
 private val DetachedChipShape = RoundedCornerShape(6.dp)
 private val EndZoneButtonShape = RoundedCornerShape(16.dp)
+internal const val READER_BODY_FOCUS_TARGET_TAG = "reader_body_focus_target"
+
+@LoomfeedScreenPreviews
+@Composable
+private fun ReaderScreenPreview() {
+    val nowMs = 1_767_000_000_000L
+    val bodyHtml = """
+        <h2>纸感书刊排版基线</h2>
+        <p>纯本地离线阅读器在 20sp 正文字号与极端系统字号下保持零截断，长链接 https://loomfeed.example.org/2026/01/02/typography-scale-check?mode=strict 也能平滑软断行。</p>
+        <pre><code class="language-kotlin">val motion = MaterialTheme.motionScheme</code></pre>
+    """.trimIndent()
+    val parsed = ArticleBodyParser.parseSync(bodyHtml, baseUrl = "https://loomfeed.example.org/posts/1")
+    val article = ReaderArticle(
+        article = Article(
+            id = 1L,
+            feedId = 10L,
+            canonicalLink = "https://loomfeed.example.org/posts/1",
+            contentFingerprint = "preview-fp",
+            title = "纸感书刊阅读体验与无障碍弹性布局",
+            author = "林墨",
+            summary = "探讨离线阅读器的排版细节。",
+            bodyHtml = bodyHtml,
+            bodyPlainText = "纸感书刊排版基线",
+            fetchedAtEpochMillis = nowMs - 20 * 60_000L,
+            effectiveDateEpochMillis = nowMs - 20 * 60_000L,
+            isRead = true,
+            isStarred = true,
+        ),
+        feedDisplayTitle = "织物周刊",
+        feedFaviconUrl = null,
+        feedSiteUrl = "https://loomfeed.example.org",
+    )
+    LoomfeedTheme(useDynamicColor = false) {
+        ReaderScreen(
+            uiState = ReaderUiState(
+                article = article,
+                parsedBody = parsed,
+                isParsingBody = false,
+                readerFontSizeSp = 20,
+                nextArticle = ReaderQueueItem(2L, "下一篇：本地 FTS5 检索优化"),
+            ),
+            nowEpochMillis = nowMs,
+            callbacks = ReaderScreenCallbacks(),
+        )
+    }
+}

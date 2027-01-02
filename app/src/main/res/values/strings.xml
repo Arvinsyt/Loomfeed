@@ -91,6 +91,8 @@
     <string name="feed_diagnostics_collision_target_missing">该订阅源曾永久重定向至本地另一订阅地址，当前目标源已不存在，可点击下方立即重试恢复同步。</string>
     <string name="action_retry_sync_now">立即重试</string>
     <string name="action_retrying_sync">正在重试…</string>
+    <string name="action_retrying_short">重试中</string>
+    <string name="syncing_in_progress">正在同步…</string>
     <string name="feed_diagnostics_retry_still_failing">刚刚重试仍失败，异常详情已更新</string>
     <string name="action_jump_to_collision_target">跳转目标订阅源</string>
     <string name="action_unsubscribe_duplicate_feed">退订当前重复源</string>

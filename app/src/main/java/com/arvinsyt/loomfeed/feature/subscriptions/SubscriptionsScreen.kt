@@ -43,8 +43,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedScreenPreviews
+import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedDirectoryItem
+import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
@@ -74,11 +78,16 @@ fun SubscriptionsScreen(
     }
 
     val listState = rememberLazyListState()
+    val reduceMotion = LocalReduceMotion.current
     val hasFailingFeeds = uiState.failingFeeds.isNotEmpty()
-    LaunchedEffect(focusFailingSectionRequestId, hasFailingFeeds) {
+    LaunchedEffect(focusFailingSectionRequestId, hasFailingFeeds, reduceMotion) {
         if (focusFailingSectionRequestId > 0) {
             if (hasFailingFeeds) {
-                listState.animateScrollToItem(0)
+                if (reduceMotion) {
+                    listState.scrollToItem(0)
+                } else {
+                    listState.animateScrollToItem(0)
+                }
             }
             onFocusFailingSectionConsumed()
         }
@@ -168,6 +177,7 @@ private fun FailingFeedsSegmentedStack(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val reduceMotion = LocalReduceMotion.current
     val segmentCount = 1 + failingFeeds.size
     val headerColors = ListItemDefaults.segmentedColors(
         containerColor = colorScheme.errorContainer,
@@ -241,25 +251,51 @@ private fun FailingFeedsSegmentedStack(
                     }
                 },
                 trailingContent = {
-                    IconButton(
-                        onClick = { onRetryFeed(feed) },
-                        enabled = !isRetrying,
-                    ) {
-                        if (isRetrying) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .semantics { contentDescription = retryingLabel },
-                                strokeWidth = 2.dp,
-                                color = colorScheme.error,
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_refresh),
-                                contentDescription = stringResource(R.string.cd_retry_feed_sync),
-                                tint = colorScheme.error,
-                                modifier = Modifier.size(20.dp),
-                            )
+                    if (isRetrying && reduceMotion) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = colorScheme.errorContainer,
+                            contentColor = colorScheme.onErrorContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_refresh),
+                                    contentDescription = null,
+                                    tint = colorScheme.error,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.action_retrying_short),
+                                    style = typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    } else {
+                        IconButton(
+                            onClick = { onRetryFeed(feed) },
+                            enabled = !isRetrying,
+                        ) {
+                            if (isRetrying) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .semantics { contentDescription = retryingLabel },
+                                    strokeWidth = 2.dp,
+                                    color = colorScheme.error,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_refresh),
+                                    contentDescription = stringResource(R.string.cd_retry_feed_sync),
+                                    tint = colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 },
@@ -567,6 +603,55 @@ private fun FailingStatusBadge(
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@LoomfeedScreenPreviews
+@Composable
+private fun SubscriptionsScreenPreview() {
+    val nowMs = 1_767_000_000_000L
+    val failingFeed = Feed(
+        id = 1L,
+        canonicalUrl = "https://broken.example.com/feed.xml",
+        remoteTitle = "异常示例源",
+        status = FeedStatus.FAILING,
+        consecutiveFailures = 3,
+        lastErrorCode = FeedErrorCode.HTTP_ERROR,
+        lastErrorSummary = "HTTP 503",
+        createdAtEpochMillis = nowMs - 86_400_000L,
+    )
+    val folder = Folder(id = 1L, name = "技术深读", createdAtEpochMillis = nowMs - 86_400_000L)
+    val healthyFeed = Feed(
+        id = 2L,
+        canonicalUrl = "https://loomfeed.example.com/rss.xml",
+        remoteTitle = "织物周刊",
+        folderId = 1L,
+        status = FeedStatus.HEALTHY,
+        createdAtEpochMillis = nowMs - 86_400_000L,
+    )
+    LoomfeedTheme(useDynamicColor = false) {
+        SubscriptionsScreen(
+            uiState = SubscriptionsUiState(
+                isInitialLoadComplete = true,
+                failingFeeds = listOf(FailingFeedItem(feed = failingFeed)),
+                folderSections = listOf(
+                    FolderDirectorySection(
+                        folder = folder,
+                        feeds = listOf(FeedDirectoryItem(feed = healthyFeed, unreadCount = 5)),
+                        unreadCount = 5,
+                    ),
+                ),
+                unfiledFeeds = listOf(FeedDirectoryItem(feed = failingFeed, unreadCount = 1)),
+                folders = listOf(folder),
+            ),
+            onAddFeedClick = {},
+            onImportOpmlClick = {},
+            onFolderClick = {},
+            onRenameFolderClick = {},
+            onDeleteFolderClick = {},
+            onFeedClick = {},
+            onEditFeedClick = {},
         )
     }
 }

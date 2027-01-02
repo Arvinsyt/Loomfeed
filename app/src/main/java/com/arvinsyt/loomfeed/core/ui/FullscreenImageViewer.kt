@@ -1,8 +1,5 @@
 package com.arvinsyt.loomfeed.core.ui
 
-import android.content.Context
-import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -42,7 +39,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -82,6 +78,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowInsetsControllerCompat
 import coil3.compose.AsyncImage
 import com.arvinsyt.loomfeed.R
+import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
+import com.arvinsyt.loomfeed.core.designsystem.LocalTalkBackEnabled
+import com.arvinsyt.loomfeed.core.designsystem.resolveAccessibleSnackbarDuration
 import com.arvinsyt.loomfeed.core.model.GalleryImage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -103,9 +102,8 @@ fun FullscreenImageViewerDialog(
 ) {
     if (images.isEmpty()) return
 
-    val context = LocalContext.current
-    val reduceMotion = remember(context) { isSystemReduceMotionEnabled(context) }
-    val talkBackEnabled = remember(context) { isTalkBackTouchExplorationEnabled(context) }
+    val reduceMotion = LocalReduceMotion.current
+    val talkBackEnabled = LocalTalkBackEnabled.current
     val motionScheme = MaterialTheme.motionScheme
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -114,7 +112,10 @@ fun FullscreenImageViewerDialog(
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = snackbarMessageText,
-                duration = SnackbarDuration.Short,
+                duration = resolveAccessibleSnackbarDuration(
+                    hasAction = false,
+                    talkBackEnabled = talkBackEnabled,
+                ),
             )
             onSnackbarMessageShown(snackbarMessageId)
         }
@@ -158,10 +159,31 @@ fun FullscreenImageViewerDialog(
         val currentImage = images[currentPage]
         val activeScale = pageScales[currentPage] ?: ImageViewerZoomMath.MIN_ZOOM
         val showChrome = chromeVisible || talkBackEnabled
+        val entranceScale = remember(reduceMotion) { Animatable(if (reduceMotion) 1f else VIEWER_ENTRANCE_INITIAL_SCALE) }
+        val entranceAlpha = remember(reduceMotion) { Animatable(if (reduceMotion) 1f else 0f) }
+
+        LaunchedEffect(reduceMotion) {
+            if (reduceMotion) {
+                entranceScale.snapTo(1f)
+                entranceAlpha.snapTo(1f)
+            } else {
+                launch {
+                    entranceScale.animateTo(1f, animationSpec = motionScheme.slowSpatialSpec())
+                }
+                launch {
+                    entranceAlpha.animateTo(1f, animationSpec = motionScheme.defaultEffectsSpec())
+                }
+            }
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    alpha = entranceAlpha.value
+                    scaleX = entranceScale.value
+                    scaleY = entranceScale.value
+                }
                 .background(Color.Black),
         ) {
             HorizontalPager(
@@ -284,7 +306,61 @@ private fun ZoomableGalleryImagePage(
     var offsetY by remember(image.imageUrl) { mutableFloatStateOf(0f) }
     var zoomAnimJob by remember(image.imageUrl) { mutableStateOf<Job?>(null) }
 
-    fun resetToScaleOne() {
+    fun animateToTransform(
+        targetScale: Float,
+        targetOffsetX: Float,
+        targetOffsetY: Float,
+        useReturnSlowSpec: Boolean,
+    ) {
+        zoomAnimJob?.cancel()
+        if (reduceMotion) {
+            scale = targetScale
+            offsetX = targetOffsetX
+            offsetY = targetOffsetY
+            currentOnScaleChanged(targetScale)
+            return
+        }
+        val vpW = viewportSize.width.toFloat()
+        val vpH = viewportSize.height.toFloat()
+        val startScale = scale
+        val startX = offsetX
+        val startY = offsetY
+        val spec = if (useReturnSlowSpec) {
+            motionScheme.slowSpatialSpec<Float>()
+        } else {
+            motionScheme.defaultSpatialSpec<Float>()
+        }
+        zoomAnimJob = scope.launch {
+            val anim = Animatable(0f)
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = spec,
+            ) {
+                val t = value
+                val clampedScale = ImageViewerZoomMath.clampZoom(
+                    startScale + (targetScale - startScale) * t,
+                )
+                val bounds = ImageViewerZoomMath.computeMaxPanBounds(
+                    fittedWidth = fitted.width,
+                    fittedHeight = fitted.height,
+                    scale = clampedScale,
+                    viewportWidth = vpW,
+                    viewportHeight = vpH,
+                )
+                val (clampedX, clampedY) = ImageViewerZoomMath.clampOffset(
+                    offsetX = startX + (targetOffsetX - startX) * t,
+                    offsetY = startY + (targetOffsetY - startY) * t,
+                    bounds = bounds,
+                )
+                scale = clampedScale
+                offsetX = clampedX
+                offsetY = clampedY
+                currentOnScaleChanged(clampedScale)
+            }
+        }
+    }
+
+    fun resetToScaleOne(animated: Boolean) {
         zoomAnimJob?.cancel()
         zoomAnimJob = null
         val (initX, initY) = ImageViewerZoomMath.initialOffsetForScale1(
@@ -292,10 +368,19 @@ private fun ZoomableGalleryImagePage(
             viewportWidth = viewportSize.width.toFloat(),
             viewportHeight = viewportSize.height.toFloat(),
         )
-        scale = ImageViewerZoomMath.MIN_ZOOM
-        offsetX = initX
-        offsetY = initY
-        currentOnScaleChanged(ImageViewerZoomMath.MIN_ZOOM)
+        if (animated && !reduceMotion) {
+            animateToTransform(
+                targetScale = ImageViewerZoomMath.MIN_ZOOM,
+                targetOffsetX = initX,
+                targetOffsetY = initY,
+                useReturnSlowSpec = true,
+            )
+        } else {
+            scale = ImageViewerZoomMath.MIN_ZOOM
+            offsetX = initX
+            offsetY = initY
+            currentOnScaleChanged(ImageViewerZoomMath.MIN_ZOOM)
+        }
     }
 
     LaunchedEffect(fitted, viewportSize) {
@@ -312,13 +397,13 @@ private fun ZoomableGalleryImagePage(
 
     LaunchedEffect(isSettledPage, isCurrentPage) {
         if (!isCurrentPage && !isSettledPage && scale > 1.01f) {
-            resetToScaleOne()
+            resetToScaleOne(animated = false)
         }
     }
 
     LaunchedEffect(resetZoomRequested) {
         if (resetZoomRequested) {
-            resetToScaleOne()
+            resetToScaleOne(animated = true)
             currentOnResetZoomConsumed()
         }
     }
@@ -342,7 +427,6 @@ private fun ZoomableGalleryImagePage(
                 detectTapGestures(
                     onTap = { currentOnSingleTap() },
                     onDoubleTap = { tapOffset ->
-                        zoomAnimJob?.cancel()
                         val target = ImageViewerZoomMath.computeDoubleTapTransform(
                             currentScale = scale,
                             currentOffsetX = offsetX,
@@ -353,46 +437,12 @@ private fun ZoomableGalleryImagePage(
                             viewportHeight = viewportSize.height.toFloat(),
                             fitted = fitted,
                         )
-                        if (reduceMotion) {
-                            scale = target.scale
-                            offsetX = target.offsetX
-                            offsetY = target.offsetY
-                            currentOnScaleChanged(target.scale)
-                        } else {
-                            val vpW = viewportSize.width.toFloat()
-                            val vpH = viewportSize.height.toFloat()
-                            val startScale = scale
-                            val startX = offsetX
-                            val startY = offsetY
-                            zoomAnimJob = scope.launch {
-                                val anim = Animatable(0f)
-                                anim.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = motionScheme.defaultSpatialSpec(),
-                                ) {
-                                    val t = value
-                                    val clampedScale = ImageViewerZoomMath.clampZoom(
-                                        startScale + (target.scale - startScale) * t,
-                                    )
-                                    val bounds = ImageViewerZoomMath.computeMaxPanBounds(
-                                        fittedWidth = fitted.width,
-                                        fittedHeight = fitted.height,
-                                        scale = clampedScale,
-                                        viewportWidth = vpW,
-                                        viewportHeight = vpH,
-                                    )
-                                    val (clampedX, clampedY) = ImageViewerZoomMath.clampOffset(
-                                        offsetX = startX + (target.offsetX - startX) * t,
-                                        offsetY = startY + (target.offsetY - startY) * t,
-                                        bounds = bounds,
-                                    )
-                                    scale = clampedScale
-                                    offsetX = clampedX
-                                    offsetY = clampedY
-                                    currentOnScaleChanged(clampedScale)
-                                }
-                            }
-                        }
+                        animateToTransform(
+                            targetScale = target.scale,
+                            targetOffsetX = target.offsetX,
+                            targetOffsetY = target.offsetY,
+                            useReturnSlowSpec = target.scale <= ImageViewerZoomMath.MIN_ZOOM + 0.01f,
+                        )
                     },
                 )
             }
@@ -535,7 +585,11 @@ private fun ZoomableGalleryImagePage(
                                 else -> pagerState.currentPage
                             }
                             scope.launch {
-                                pagerState.animateScrollToPage(targetPage)
+                                if (reduceMotion) {
+                                    pagerState.scrollToPage(targetPage)
+                                } else {
+                                    pagerState.animateScrollToPage(targetPage)
+                                }
                             }
                         }
                     }
@@ -759,17 +813,4 @@ private fun ViewerActionPill(
     }
 }
 
-fun isSystemReduceMotionEnabled(context: Context): Boolean =
-    runCatching {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        ) == 0f
-    }.getOrDefault(false)
-
-fun isTalkBackTouchExplorationEnabled(context: Context): Boolean =
-    runCatching {
-        val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        manager != null && manager.isEnabled && manager.isTouchExplorationEnabled
-    }.getOrDefault(false)
+private const val VIEWER_ENTRANCE_INITIAL_SCALE = 0.92f
