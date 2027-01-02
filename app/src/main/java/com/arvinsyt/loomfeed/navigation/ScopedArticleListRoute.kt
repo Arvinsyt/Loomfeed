@@ -115,6 +115,7 @@ internal fun buildFeedAppCallbacks(
     context: Context,
     customTabToolbarColor: Int,
     preferCustomTabs: Boolean = true,
+    onImportOpmlClick: () -> Unit = {},
 ): FeedAppCallbacks = FeedAppCallbacks(
     onSelectFilter = viewModel::selectFilter,
     onManualSync = viewModel::onManualSync,
@@ -125,7 +126,7 @@ internal fun buildFeedAppCallbacks(
     onDiscoverFeeds = viewModel::discoverFeeds,
     onToggleDiscoveredCandidate = viewModel::toggleDiscoveredCandidate,
     onSubscribeSelectedFeeds = viewModel::subscribeSelectedFeeds,
-    onImportOpmlClick = viewModel::onImportOpmlClick,
+    onImportOpmlClick = onImportOpmlClick,
     onArticleClick = viewModel::onArticleClick,
     onArticleLongPress = viewModel::onArticleLongPress,
     onSwipeToggleRead = viewModel::toggleArticleReadStatus,

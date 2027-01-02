@@ -3,10 +3,13 @@ package com.arvinsyt.loomfeed.feature.settings
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.ImageCacheManager
+import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
 import com.arvinsyt.loomfeed.core.model.ThemeMode
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
 import com.arvinsyt.loomfeed.testing.RecordedScheduleAction
@@ -49,6 +52,7 @@ class SettingsViewModelTest {
             userPreferencesRepository = container.userPreferencesRepository,
             feedRepository = container.feedRepository,
             imageCacheManager = container.imageCacheManager,
+            opmlTransferCoordinator = container.opmlTransferCoordinator,
             supportsDynamicColor = true,
             versionName = "1.0.0",
         )
@@ -110,6 +114,7 @@ class SettingsViewModelTest {
             userPreferencesRepository = container.userPreferencesRepository,
             feedRepository = container.feedRepository,
             imageCacheManager = container.imageCacheManager,
+            opmlTransferCoordinator = container.opmlTransferCoordinator,
             supportsDynamicColor = false,
             versionName = "1.0.0",
         )
@@ -146,9 +151,11 @@ class SettingsViewModelTest {
         scheduler.clear()
 
         // Export OPML is disabled when 0 feeds and enabled once a feed exists
-        viewModel.onExportOpmlClick()
+        val emptyOutput = ByteArrayOutputStream()
+        viewModel.exportOpml { emptyOutput }
         runCurrent()
         assertNull(viewModel.uiState.value.pendingMessage)
+        assertEquals(0, emptyOutput.size())
 
         local.insertFeed(
             Feed(
@@ -172,9 +179,18 @@ class SettingsViewModelTest {
             scheduler.actions,
         )
 
-        viewModel.onExportOpmlClick()
+        val exportedOutput = ByteArrayOutputStream()
+        viewModel.exportOpml { exportedOutput }
         runCurrent()
-        assertTrue(viewModel.uiState.value.pendingMessage is SettingsSnackbarMessage.ExportOpmlComingSoon)
+        val exportedMessage = viewModel.uiState.value.pendingMessage as SettingsSnackbarMessage.OpmlExported
+        assertEquals(1, exportedMessage.feedCount)
+        assertTrue(exportedOutput.toString(Charsets.UTF_8.name()).contains("https://export.example.com/feed.xml"))
+
+        viewModel.onMessageShown(exportedMessage.id)
+        viewModel.exportOpml { throw IOException("Disk full") }
+        runCurrent()
+        val failedMessage = viewModel.uiState.value.pendingMessage as SettingsSnackbarMessage.OpmlExportFailed
+        assertEquals(OpmlErrorCode.WRITE_FAILED, failedMessage.code)
 
         collector.cancel()
     }
@@ -223,6 +239,7 @@ class SettingsViewModelTest {
             userPreferencesRepository = container.userPreferencesRepository,
             feedRepository = container.feedRepository,
             imageCacheManager = container.imageCacheManager,
+            opmlTransferCoordinator = container.opmlTransferCoordinator,
             supportsDynamicColor = true,
             versionName = "1.0.0",
         )
@@ -278,6 +295,7 @@ class SettingsViewModelTest {
             userPreferencesRepository = container.userPreferencesRepository,
             feedRepository = container.feedRepository,
             imageCacheManager = fakeCacheManager,
+            opmlTransferCoordinator = container.opmlTransferCoordinator,
             supportsDynamicColor = true,
             versionName = "1.0.0",
         )

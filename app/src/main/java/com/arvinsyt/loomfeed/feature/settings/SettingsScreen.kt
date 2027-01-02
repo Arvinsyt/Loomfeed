@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
+import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ThemeMode
@@ -314,10 +315,10 @@ fun SettingsScreen(
                     SettingsActionSegmentRow(
                         title = stringResource(R.string.settings_export_opml),
                         supportingText = stringResource(
-                            if (uiState.canExportOpml) {
-                                R.string.settings_export_opml_subtitle
-                            } else {
-                                R.string.settings_export_opml_disabled_subtitle
+                            when {
+                                uiState.isExportingOpml -> R.string.settings_export_opml_busy
+                                uiState.canExportOpml -> R.string.settings_export_opml_subtitle
+                                else -> R.string.settings_export_opml_disabled_subtitle
                             },
                         ),
                         enabled = uiState.canExportOpml,
@@ -795,11 +796,14 @@ private fun formatSettingsSnackbarMessage(message: SettingsSnackbarMessage): Str
         stringResource(R.string.snackbar_retention_cleanup_none)
     }
 
-    is SettingsSnackbarMessage.ImportOpmlComingSoon ->
-        stringResource(R.string.placeholder_import_opml_hint)
+    is SettingsSnackbarMessage.OpmlExported ->
+        stringResource(R.string.snackbar_opml_exported, message.feedCount)
 
-    is SettingsSnackbarMessage.ExportOpmlComingSoon ->
-        stringResource(R.string.placeholder_export_opml_hint)
+    is SettingsSnackbarMessage.OpmlExportFailed -> if (message.code == OpmlErrorCode.NO_ACTIVE_FEEDS) {
+        stringResource(R.string.snackbar_opml_export_no_feeds)
+    } else {
+        stringResource(R.string.snackbar_opml_export_failed)
+    }
 }
 
 @Preview(showBackground = true)

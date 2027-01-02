@@ -1,10 +1,14 @@
 package com.arvinsyt.loomfeed.navigation
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -58,6 +62,7 @@ import com.arvinsyt.loomfeed.core.model.ArticleListScope
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedFilter
 import com.arvinsyt.loomfeed.core.model.Folder
+import com.arvinsyt.loomfeed.core.model.OpmlTransferUiState
 import com.arvinsyt.loomfeed.core.model.ReaderQueueSource
 import com.arvinsyt.loomfeed.core.model.SearchScope
 import com.arvinsyt.loomfeed.core.model.UserPreferences
@@ -68,6 +73,8 @@ import com.arvinsyt.loomfeed.core.ui.ImageLoadingPolicy
 import com.arvinsyt.loomfeed.core.ui.LocalFaviconImageLoader
 import com.arvinsyt.loomfeed.core.ui.LocalImageLoadingPolicy
 import com.arvinsyt.loomfeed.core.ui.MarkAllAsReadDialog
+import com.arvinsyt.loomfeed.core.ui.OpmlInitialSyncProgressBar
+import com.arvinsyt.loomfeed.core.ui.OpmlTransferDialogsHost
 import com.arvinsyt.loomfeed.core.ui.openExternalLink
 import com.arvinsyt.loomfeed.core.ui.shareArticle
 import com.arvinsyt.loomfeed.di.LoomfeedApplication
@@ -221,9 +228,33 @@ fun LoomfeedApp(
     val starredUiState by starredViewModel.uiState.collectAsStateWithLifecycle()
     val starredArticles = starredViewModel.articles.collectAsLazyPagingItems()
     val subscriptionsUiState by subscriptionsViewModel.uiState.collectAsStateWithLifecycle()
+    val opmlTransferState by appContainer.opmlTransferCoordinator.transferState
+        .collectAsStateWithLifecycle()
+    val importOpmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val resolver = context.contentResolver
+            appContainer.opmlTransferCoordinator.startImport {
+                resolver.openInputStream(uri)
+            }
+        }
+    }
     val customTabToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
-    val feedCallbacks = remember(feedViewModel, context, customTabToolbarColor, preferCustomTabs) {
-        buildFeedAppCallbacks(feedViewModel, context, customTabToolbarColor, preferCustomTabs)
+    val feedCallbacks = remember(
+        feedViewModel,
+        context,
+        customTabToolbarColor,
+        preferCustomTabs,
+        importOpmlLauncher,
+    ) {
+        buildFeedAppCallbacks(
+            viewModel = feedViewModel,
+            context = context,
+            customTabToolbarColor = customTabToolbarColor,
+            preferCustomTabs = preferCustomTabs,
+            onImportOpmlClick = { importOpmlLauncher.launch(arrayOf("*/*")) },
+        )
     }
 
     CompositionLocalProvider(
@@ -235,6 +266,9 @@ fun LoomfeedApp(
             feedArticles = feedArticles,
             nowEpochMillis = clock.now().toEpochMilli(),
             callbacks = feedCallbacks,
+            opmlTransferState = opmlTransferState,
+            onDismissOpmlImportSummary = appContainer.opmlTransferCoordinator::dismissImportSummary,
+            onDismissOpmlImportError = appContainer.opmlTransferCoordinator::dismissImportError,
             starredUiState = starredUiState,
             starredArticles = starredArticles,
             starredCallbacks = StarredAppCallbacks(
@@ -349,6 +383,9 @@ internal fun LoomfeedAppContent(
     starredCallbacks: StarredAppCallbacks = StarredAppCallbacks(),
     subscriptionsUiState: SubscriptionsUiState = SubscriptionsUiState(),
     subscriptionsCallbacks: SubscriptionsAppCallbacks = SubscriptionsAppCallbacks(),
+    opmlTransferState: OpmlTransferUiState = OpmlTransferUiState(),
+    onDismissOpmlImportSummary: () -> Unit = {},
+    onDismissOpmlImportError: () -> Unit = {},
     scopedArticlesRoute: (
         @Composable (
             scope: ArticleListScope,
@@ -745,23 +782,33 @@ internal fun LoomfeedAppContent(
             }
         },
     ) { innerPadding ->
-        NavDisplay(
-            entries = activeEntries,
-            onBack = {
-                val stack = tabBackStacks.getValue(currentTab)
-                if (stack.size > 1) {
-                    stack.removeAt(stack.lastIndex)
-                } else if (currentTab != TopLevelTab.FEED) {
-                    currentTab = TopLevelTab.FEED
-                }
-            },
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            transitionSpec = { tabCrossfade() },
-            popTransitionSpec = { tabCrossfade() },
-            predictivePopTransitionSpec = { tabCrossfade() },
-        )
+        ) {
+            val initialSync = opmlTransferState.initialSyncState
+            if (isTopLevelRoute && initialSync != null) {
+                OpmlInitialSyncProgressBar(state = initialSync)
+            }
+            NavDisplay(
+                entries = activeEntries,
+                onBack = {
+                    val stack = tabBackStacks.getValue(currentTab)
+                    if (stack.size > 1) {
+                        stack.removeAt(stack.lastIndex)
+                    } else if (currentTab != TopLevelTab.FEED) {
+                        currentTab = TopLevelTab.FEED
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                transitionSpec = { tabCrossfade() },
+                popTransitionSpec = { tabCrossfade() },
+                predictivePopTransitionSpec = { tabCrossfade() },
+            )
+        }
     }
 
     LoomfeedModalHost(
@@ -771,6 +818,9 @@ internal fun LoomfeedAppContent(
         starredCallbacks = starredCallbacks,
         subscriptionsUiState = subscriptionsUiState,
         subscriptionsCallbacks = subscriptionsCallbacks,
+        opmlTransferState = opmlTransferState,
+        onDismissOpmlImportSummary = onDismissOpmlImportSummary,
+        onDismissOpmlImportError = onDismissOpmlImportError,
         nowEpochMillis = nowEpochMillis,
         onJumpToCollisionTarget = { targetFeed ->
             subscriptionsCallbacks.onDismissFeedDiagnostics()
@@ -787,6 +837,9 @@ private fun LoomfeedModalHost(
     starredCallbacks: StarredAppCallbacks,
     subscriptionsUiState: SubscriptionsUiState,
     subscriptionsCallbacks: SubscriptionsAppCallbacks,
+    opmlTransferState: OpmlTransferUiState,
+    onDismissOpmlImportSummary: () -> Unit,
+    onDismissOpmlImportError: () -> Unit,
     nowEpochMillis: Long,
     onJumpToCollisionTarget: (Feed) -> Unit,
 ) {
@@ -895,4 +948,10 @@ private fun LoomfeedModalHost(
             onDismissRequest = subscriptionsCallbacks.onDismissFeedDiagnostics,
         )
     }
+
+    OpmlTransferDialogsHost(
+        state = opmlTransferState,
+        onDismissSummary = onDismissOpmlImportSummary,
+        onDismissError = onDismissOpmlImportError,
+    )
 }

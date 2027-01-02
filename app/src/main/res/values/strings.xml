@@ -283,6 +283,7 @@
     <string name="settings_export_opml">导出 OPML</string>
     <string name="settings_export_opml_subtitle">将当前订阅目录导出为 OPML 2.0 文件</string>
     <string name="settings_export_opml_disabled_subtitle">暂无活跃订阅源可导出</string>
+    <string name="settings_export_opml_busy">正在导出 OPML 2.0 文件…</string>
 
     <string name="settings_group_about">关于</string>
     <string name="settings_version">版本号</string>
@@ -297,7 +298,24 @@
     <string name="snackbar_retention_cleanup_purged">已更新清理周期，并清理 %1$d 篇历史已读文章</string>
     <string name="snackbar_retention_cleanup_none">已更新清理周期，当前无需清理历史文章</string>
 
-    <!-- Placeholder entry feedback for later slices -->
-    <string name="placeholder_import_opml_hint">导入 OPML 功能将在下一阶段接入</string>
-    <string name="placeholder_export_opml_hint">导出 OPML 功能将在下一阶段接入</string>
+    <!-- OPML Transfer -->
+    <string name="opml_import_progress_title">正在导入 OPML</string>
+    <string name="opml_import_progress_message_starting">正在读取并解析 OPML 文件…</string>
+    <string name="opml_import_progress_message_counting">正在流式解析并写入订阅目录（已处理 %1$d 项）…</string>
+    <string name="opml_import_summary_title">OPML 导入完成</string>
+    <string name="opml_import_summary_imported">新增订阅源：%1$d 个</string>
+    <string name="opml_import_summary_skipped_duplicates">跳过重复源：%1$d 个</string>
+    <string name="opml_import_summary_invalid">无效项：%1$d 个</string>
+    <string name="opml_import_summary_reattached">已自动重连脱钩收藏文章：%1$d 篇</string>
+    <string name="opml_import_summary_sync_started">已在后台为新增的 %1$d 个订阅源启动首轮同步</string>
+    <string name="opml_import_summary_offline_deferred">当前处于离线状态，新增订阅源已保持正常状态，将在联网后同步</string>
+    <string name="opml_import_summary_action_ok">知道了</string>
+    <string name="opml_import_error_title">无法导入 OPML</string>
+    <string name="opml_error_file_too_large">所选 OPML 文件超过 5 MB 上限，无法导入。</string>
+    <string name="opml_error_invalid_format">未能识别为有效的 OPML 文件，请检查文件内容后重试。</string>
+    <string name="opml_error_read_failed">读取所选文件失败，请确认文件可读后重试。</string>
+    <string name="opml_initial_sync_banner">正在同步新导入的订阅源（%1$d/%2$d）…</string>
+    <string name="snackbar_opml_exported">已导出 %1$d 个订阅源至 OPML 文件</string>
+    <string name="snackbar_opml_export_failed">导出 OPML 失败，请稍后重试</string>
+    <string name="snackbar_opml_export_no_feeds">暂无活跃订阅源可导出</string>
 </resources>

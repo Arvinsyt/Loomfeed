@@ -61,6 +61,8 @@ interface FeedLocalDataSource {
 
     fun observeFolders(): Flow<List<Folder>>
 
+    suspend fun getAllFolders(): List<Folder>
+
     fun observeFolder(folderId: Long): Flow<Folder?>
 
     suspend fun getFolderById(folderId: Long): Folder?

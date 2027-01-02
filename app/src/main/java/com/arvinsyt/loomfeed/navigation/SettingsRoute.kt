@@ -1,12 +1,15 @@
 package com.arvinsyt.loomfeed.navigation
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,12 +28,14 @@ internal fun SettingsRoute(
     clock: Clock,
     onNavigateBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val settingsViewModel: SettingsViewModel = viewModel(
         factory = loomfeedViewModelFactory { container ->
             SettingsViewModel(
                 userPreferencesRepository = container.userPreferencesRepository,
                 feedRepository = container.feedRepository,
                 imageCacheManager = container.imageCacheManager,
+                opmlTransferCoordinator = container.opmlTransferCoordinator,
                 supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                 versionName = BuildConfig.VERSION_NAME,
             )
@@ -38,6 +43,27 @@ internal fun SettingsRoute(
     )
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     var nowEpochMillis by remember { mutableLongStateOf(clock.now().toEpochMilli()) }
+
+    val importOpmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val resolver = context.contentResolver
+            settingsViewModel.importOpml { resolver.openInputStream(uri) }
+        }
+    }
+
+    val exportOpmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(OPML_EXPORT_MIME_TYPE),
+    ) { uri ->
+        if (uri != null) {
+            val resolver = context.contentResolver
+            settingsViewModel.exportOpml {
+                runCatching { resolver.openOutputStream(uri, "wt") }.getOrNull()
+                    ?: resolver.openOutputStream(uri)
+            }
+        }
+    }
 
     LaunchedEffect(uiState.preferences.lastGlobalSyncAtEpochMillis) {
         nowEpochMillis = clock.now().toEpochMilli()
@@ -57,7 +83,7 @@ internal fun SettingsRoute(
         settingsViewModel.refreshImageCacheSize()
     }
 
-    val callbacks = remember(settingsViewModel, onNavigateBack) {
+    val callbacks = remember(settingsViewModel, onNavigateBack, importOpmlLauncher, exportOpmlLauncher) {
         SettingsScreenCallbacks(
             onNavigateBack = onNavigateBack,
             onOpenPicker = settingsViewModel::openPicker,
@@ -78,8 +104,12 @@ internal fun SettingsRoute(
             onRequestClearImageCache = settingsViewModel::requestClearImageCache,
             onConfirmClearImageCache = settingsViewModel::confirmClearImageCache,
             onDismissClearImageCache = settingsViewModel::dismissClearImageCacheDialog,
-            onImportOpmlClick = settingsViewModel::onImportOpmlClick,
-            onExportOpmlClick = settingsViewModel::onExportOpmlClick,
+            onImportOpmlClick = { importOpmlLauncher.launch(arrayOf("*/*")) },
+            onExportOpmlClick = {
+                if (settingsViewModel.uiState.value.canExportOpml) {
+                    exportOpmlLauncher.launch(settingsViewModel.suggestedOpmlExportFileName())
+                }
+            },
             onOpenLicenses = settingsViewModel::openLicensesDialog,
             onDismissLicenses = settingsViewModel::dismissLicensesDialog,
             onMessageShown = settingsViewModel::onMessageShown,
@@ -94,3 +124,4 @@ internal fun SettingsRoute(
 }
 
 private const val RELATIVE_TIME_REFRESH_INTERVAL_MILLIS: Long = 60_000L
+private const val OPML_EXPORT_MIME_TYPE: String = "text/x-opml"

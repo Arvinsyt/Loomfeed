@@ -72,11 +72,6 @@ sealed interface FeedSnackbarMessage {
     ) : FeedSnackbarMessage
 
     @Immutable
-    data class ImportOpmlComingSoon(
-        override val id: Long,
-    ) : FeedSnackbarMessage
-
-    @Immutable
     data class MarkedReadWithUndo(
         override val id: Long,
         val articleId: Long,
@@ -600,12 +595,6 @@ class FeedViewModel(
                     }
                 }
             }
-        }
-    }
-
-    fun onImportOpmlClick() {
-        localState.update {
-            it.copy(pendingMessage = FeedSnackbarMessage.ImportOpmlComingSoon(nextMessageId()))
         }
     }
 

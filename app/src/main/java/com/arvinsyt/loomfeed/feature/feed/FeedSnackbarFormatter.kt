@@ -34,9 +34,6 @@ fun formatFeedSnackbarMessage(message: FeedSnackbarMessage): String = when (mess
     is FeedSnackbarMessage.FeedAlreadySubscribed ->
         stringResource(R.string.snackbar_feed_already_subscribed, message.feedTitle)
 
-    is FeedSnackbarMessage.ImportOpmlComingSoon ->
-        stringResource(R.string.placeholder_import_opml_hint)
-
     is FeedSnackbarMessage.MarkedReadWithUndo ->
         stringResource(R.string.snackbar_marked_read)
 }

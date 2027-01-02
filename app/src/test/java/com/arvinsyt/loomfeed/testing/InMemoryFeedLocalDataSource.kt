@@ -55,6 +55,9 @@ class InMemoryFeedLocalDataSource : FeedLocalDataSource {
         folders.sortedWith(compareBy<Folder> { it.name.lowercase() }.thenBy { it.id })
     }
 
+    override suspend fun getAllFolders(): List<Folder> =
+        foldersFlow.value.sortedWith(compareBy<Folder> { it.name.lowercase() }.thenBy { it.id })
+
     override fun observeFolder(folderId: Long): Flow<Folder?> = foldersFlow.map { folders ->
         folders.firstOrNull { it.id == folderId }
     }

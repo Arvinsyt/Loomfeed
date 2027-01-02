@@ -12,6 +12,9 @@ interface FolderDao {
     @Query("SELECT * FROM folders ORDER BY name COLLATE NOCASE ASC, id ASC")
     fun observeAll(): Flow<List<FolderEntity>>
 
+    @Query("SELECT * FROM folders ORDER BY name COLLATE NOCASE ASC, id ASC")
+    suspend fun getAll(): List<FolderEntity>
+
     @Query("SELECT * FROM folders WHERE id = :folderId LIMIT 1")
     fun observeById(folderId: Long): Flow<FolderEntity?>
 

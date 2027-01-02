@@ -5,16 +5,19 @@ import androidx.datastore.preferences.core.Preferences
 import com.arvinsyt.loomfeed.core.data.BackgroundSyncCoordinator
 import com.arvinsyt.loomfeed.core.data.BackgroundSyncScheduler
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
+import com.arvinsyt.loomfeed.core.data.DefaultOpmlTransferCoordinator
 import com.arvinsyt.loomfeed.core.data.DefaultUserPreferencesRepository
 import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.OpmlTransferCoordinator
 import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
 import com.arvinsyt.loomfeed.core.datastore.UserPreferencesDataSource
 import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
+import com.arvinsyt.loomfeed.core.feed.OpmlParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
@@ -88,6 +91,10 @@ class TestAppContainer(
         FeedParser(xmlPullParserFactory)
     }
 
+    private val opmlParser: OpmlParser by lazy {
+        OpmlParser(xmlPullParserFactory)
+    }
+
     override val articleBodyParser: ArticleBodyParser by lazy {
         ArticleBodyParser(dispatcherProvider = dispatcherProvider)
     }
@@ -138,6 +145,18 @@ class TestAppContainer(
             networkMonitor = networkMonitor,
             scheduler = backgroundSyncScheduler,
             clock = clock,
+        )
+    }
+
+    override val opmlTransferCoordinator: OpmlTransferCoordinator by lazy {
+        DefaultOpmlTransferCoordinator(
+            localDataSource = feedLocalDataSource,
+            opmlParser = opmlParser,
+            syncCoordinator = syncCoordinator,
+            networkMonitor = networkMonitor,
+            clock = clock,
+            dispatcherProvider = dispatcherProvider,
+            onSubscriptionsChanged = { backgroundSyncCoordinator.onSubscriptionsChanged() },
         )
     }
 

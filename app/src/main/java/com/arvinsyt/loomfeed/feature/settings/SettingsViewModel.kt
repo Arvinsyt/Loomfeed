@@ -4,13 +4,18 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.OpmlTransferCoordinator
 import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.ImageCacheManager
+import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
+import com.arvinsyt.loomfeed.core.model.OpmlExportResult
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ThemeMode
 import com.arvinsyt.loomfeed.core.model.UserPreferences
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,10 +54,16 @@ sealed interface SettingsSnackbarMessage {
     ) : SettingsSnackbarMessage
 
     @Immutable
-    data class ImportOpmlComingSoon(override val id: Long) : SettingsSnackbarMessage
+    data class OpmlExported(
+        override val id: Long,
+        val feedCount: Int,
+    ) : SettingsSnackbarMessage
 
     @Immutable
-    data class ExportOpmlComingSoon(override val id: Long) : SettingsSnackbarMessage
+    data class OpmlExportFailed(
+        override val id: Long,
+        val code: OpmlErrorCode,
+    ) : SettingsSnackbarMessage
 }
 
 @Immutable
@@ -62,6 +73,7 @@ data class SettingsUiState(
     val imageCacheSizeBytes: Long = 0L,
     val isClearingImageCache: Boolean = false,
     val isRunningRetentionCleanup: Boolean = false,
+    val isExportingOpml: Boolean = false,
     val supportsDynamicColor: Boolean = true,
     val versionName: String = "",
     val activePickerDialog: SettingsPickerDialog? = null,
@@ -74,13 +86,14 @@ data class SettingsUiState(
         get() = preferences.backgroundSyncInterval != BackgroundSyncInterval.OFF
 
     val canExportOpml: Boolean
-        get() = activeFeedCount > 0
+        get() = activeFeedCount > 0 && !isExportingOpml
 }
 
 private data class LocalSettingsState(
     val imageCacheSizeBytes: Long = 0L,
     val isClearingImageCache: Boolean = false,
     val isRunningRetentionCleanup: Boolean = false,
+    val isExportingOpml: Boolean = false,
     val activePickerDialog: SettingsPickerDialog? = null,
     val pendingShortenRetentionPolicy: ReadRetentionPolicy? = null,
     val showClearImageCacheConfirm: Boolean = false,
@@ -101,6 +114,7 @@ class SettingsViewModel(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val feedRepository: FeedRepository,
     private val imageCacheManager: ImageCacheManager,
+    private val opmlTransferCoordinator: OpmlTransferCoordinator,
     private val supportsDynamicColor: Boolean,
     private val versionName: String,
 ) : ViewModel() {
@@ -119,6 +133,7 @@ class SettingsViewModel(
             imageCacheSizeBytes = local.imageCacheSizeBytes,
             isClearingImageCache = local.isClearingImageCache,
             isRunningRetentionCleanup = local.isRunningRetentionCleanup,
+            isExportingOpml = local.isExportingOpml,
             supportsDynamicColor = supportsDynamicColor,
             versionName = versionName,
             activePickerDialog = local.activePickerDialog,
@@ -322,16 +337,42 @@ class SettingsViewModel(
         }
     }
 
-    fun onImportOpmlClick() {
-        localState.update {
-            it.copy(pendingMessage = SettingsSnackbarMessage.ImportOpmlComingSoon(nextMessageId()))
-        }
+    fun importOpml(openInputStream: () -> InputStream?) {
+        opmlTransferCoordinator.startImport(openInputStream)
     }
 
-    fun onExportOpmlClick() {
+    fun suggestedOpmlExportFileName(): String =
+        opmlTransferCoordinator.suggestedExportFileName()
+
+    fun exportOpml(openOutputStream: () -> OutputStream?) {
         if (!uiState.value.canExportOpml) return
-        localState.update {
-            it.copy(pendingMessage = SettingsSnackbarMessage.ExportOpmlComingSoon(nextMessageId()))
+        localState.update { it.copy(isExportingOpml = true) }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var exportResult: OpmlExportResult? = null
+            try {
+                exportResult = withContext(NonCancellable) {
+                    opmlTransferCoordinator.exportOpml(openOutputStream)
+                }
+            } finally {
+                val result = exportResult
+                localState.update { current ->
+                    val nextMessage = when (result) {
+                        is OpmlExportResult.Exported -> SettingsSnackbarMessage.OpmlExported(
+                            id = nextMessageId(),
+                            feedCount = result.feedCount,
+                        )
+                        is OpmlExportResult.Failure -> SettingsSnackbarMessage.OpmlExportFailed(
+                            id = nextMessageId(),
+                            code = result.code,
+                        )
+                        null -> current.pendingMessage
+                    }
+                    current.copy(
+                        isExportingOpml = false,
+                        pendingMessage = nextMessage,
+                    )
+                }
+            }
         }
     }
 
