@@ -4,6 +4,7 @@ import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.NetworkStatus
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
+import com.arvinsyt.loomfeed.core.model.UserPreferences
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
@@ -36,6 +37,7 @@ interface BackgroundSyncRunner {
 
 class BackgroundSyncCoordinator(
     private val feedRepository: FeedRepository,
+    private val syncCoordinator: SyncCoordinator,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val networkMonitor: NetworkMonitor,
     private val scheduler: BackgroundSyncScheduler,
@@ -46,49 +48,15 @@ class BackgroundSyncCoordinator(
     private val cleanupMutex = Mutex()
 
     suspend fun onSubscriptionsChanged() {
-        scheduleMutex.withLock {
-            val hasActiveFeeds = feedRepository.observeActiveFeedCount().first() > 0
-            val prefs = userPreferencesRepository.preferences.first()
-            if (!hasActiveFeeds || prefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
-                scheduler.cancelPeriodicSync()
-            } else {
-                scheduler.ensurePeriodicSyncScheduled(
-                    interval = prefs.backgroundSyncInterval,
-                    wifiOnly = prefs.syncWifiOnly,
-                )
-            }
-        }
+        reconcilePeriodicSchedule(replaceExisting = false)
     }
 
     suspend fun onSyncSettingsChanged() {
-        scheduleMutex.withLock {
-            val hasActiveFeeds = feedRepository.observeActiveFeedCount().first() > 0
-            val prefs = userPreferencesRepository.preferences.first()
-            if (!hasActiveFeeds || prefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
-                scheduler.cancelPeriodicSync()
-            } else {
-                scheduler.updatePeriodicSyncSchedule(
-                    interval = prefs.backgroundSyncInterval,
-                    wifiOnly = prefs.syncWifiOnly,
-                )
-            }
-        }
+        reconcilePeriodicSchedule(replaceExisting = true)
     }
 
     suspend fun onAppStartupIdle(): Int? {
-        val prefs = scheduleMutex.withLock {
-            val hasActiveFeeds = feedRepository.observeActiveFeedCount().first() > 0
-            val currentPrefs = userPreferencesRepository.preferences.first()
-            if (!hasActiveFeeds || currentPrefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
-                scheduler.cancelPeriodicSync()
-            } else {
-                scheduler.ensurePeriodicSyncScheduled(
-                    interval = currentPrefs.backgroundSyncInterval,
-                    wifiOnly = currentPrefs.syncWifiOnly,
-                )
-            }
-            currentPrefs
-        }
+        val prefs = reconcilePeriodicSchedule(replaceExisting = false)
         return if (prefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
             runThrottledRetentionCleanupIfDue()
         } else {
@@ -96,7 +64,7 @@ class BackgroundSyncCoordinator(
         }
     }
 
-    suspend fun onManualGlobalSyncFinished(result: SyncBatchResult): Int? {
+    suspend fun onManualGlobalSyncCompleted(result: SyncBatchResult): Int? {
         if (result !is SyncBatchResult.Completed) return null
         val prefs = userPreferencesRepository.preferences.first()
         return if (prefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
@@ -107,16 +75,18 @@ class BackgroundSyncCoordinator(
     }
 
     override suspend fun runBackgroundSyncCycle(): BackgroundSyncCycleResult {
-        val prefs = userPreferencesRepository.preferences.first()
-        if (prefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
-            scheduleMutex.withLock { scheduler.cancelPeriodicSync() }
-            return BackgroundSyncCycleResult.SkippedDisabled
-        }
-
-        val hasActiveFeeds = feedRepository.observeActiveFeedCount().first() > 0
-        if (!hasActiveFeeds) {
-            scheduleMutex.withLock { scheduler.cancelPeriodicSync() }
-            return BackgroundSyncCycleResult.SkippedNoActiveFeeds
+        val prefs = scheduleMutex.withLock {
+            val currentPrefs = userPreferencesRepository.preferences.first()
+            if (currentPrefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
+                scheduler.cancelPeriodicSync()
+                return BackgroundSyncCycleResult.SkippedDisabled
+            }
+            val hasActiveFeeds = feedRepository.observeActiveFeedCount().first() > 0
+            if (!hasActiveFeeds) {
+                scheduler.cancelPeriodicSync()
+                return BackgroundSyncCycleResult.SkippedNoActiveFeeds
+            }
+            currentPrefs
         }
 
         val nowMs = clock.now().toEpochMilli()
@@ -133,13 +103,38 @@ class BackgroundSyncCoordinator(
             return BackgroundSyncCycleResult.SkippedMeteredNetwork(cleanupPurgedCount = purged)
         }
 
-        val batchResult = feedRepository.syncAllFeeds()
+        val batchResult = syncCoordinator.syncAllFeeds()
+        if (batchResult is SyncBatchResult.Completed && batchResult.syncedFeedCount > 0) {
+            withContext(NonCancellable) {
+                userPreferencesRepository.recordGlobalSyncNow()
+            }
+        }
         val purged = runThrottledRetentionCleanupIfDue()
         return BackgroundSyncCycleResult.Executed(
             batchResult = batchResult,
             cleanupPurgedCount = purged,
         )
     }
+
+    private suspend fun reconcilePeriodicSchedule(replaceExisting: Boolean): UserPreferences =
+        scheduleMutex.withLock {
+            val hasActiveFeeds = feedRepository.observeActiveFeedCount().first() > 0
+            val prefs = userPreferencesRepository.preferences.first()
+            if (!hasActiveFeeds || prefs.backgroundSyncInterval == BackgroundSyncInterval.OFF) {
+                scheduler.cancelPeriodicSync()
+            } else if (replaceExisting) {
+                scheduler.updatePeriodicSyncSchedule(
+                    interval = prefs.backgroundSyncInterval,
+                    wifiOnly = prefs.syncWifiOnly,
+                )
+            } else {
+                scheduler.ensurePeriodicSyncScheduled(
+                    interval = prefs.backgroundSyncInterval,
+                    wifiOnly = prefs.syncWifiOnly,
+                )
+            }
+            prefs
+        }
 
     private suspend fun runThrottledRetentionCleanupIfDue(): Int? = cleanupMutex.withLock {
         val prefs = userPreferencesRepository.preferences.first()
@@ -157,7 +152,7 @@ class BackgroundSyncCoordinator(
         }
     }
 
-    companion object {
+    private companion object {
         const val BACKGROUND_SYNC_DEDUP_WINDOW_MILLIS: Long = 5L * 60L * 1_000L
         const val RETENTION_CLEANUP_THROTTLE_MILLIS: Long = 24L * 60L * 60L * 1_000L
     }

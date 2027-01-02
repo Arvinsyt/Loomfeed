@@ -24,11 +24,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val appContainer = (application as LoomfeedApplication).appContainer
-        if (savedInstanceState == null) {
-            Looper.myQueue().addIdleHandler {
-                appContainer.scheduleStartupIdleMaintenance()
-                false
-            }
+        Looper.myQueue().addIdleHandler {
+            appContainer.scheduleStartupIdleMaintenance()
+            false
         }
         val userPreferencesRepository = appContainer.userPreferencesRepository
         setContent {

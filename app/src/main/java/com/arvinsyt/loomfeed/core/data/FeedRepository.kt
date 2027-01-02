@@ -132,7 +132,7 @@ class DefaultFeedRepository(
     private val clock: Clock,
     private val onGlobalSyncCompleted: suspend () -> Unit = {},
     private val onSubscriptionsChanged: suspend () -> Unit = {},
-    private val onGlobalSyncFinished: suspend (SyncBatchResult) -> Unit = {},
+    private val onManualGlobalSyncCompleted: suspend (SyncBatchResult) -> Unit = {},
 ) : FeedRepository {
 
     override val inFlightFeedIds: StateFlow<Set<Long>> = syncCoordinator.inFlightFeedIds
@@ -295,7 +295,7 @@ class DefaultFeedRepository(
             }
         }
         withContext(NonCancellable) {
-            onGlobalSyncFinished(result)
+            onManualGlobalSyncCompleted(result)
         }
         return result
     }

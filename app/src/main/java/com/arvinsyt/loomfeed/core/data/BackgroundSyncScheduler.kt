@@ -15,17 +15,3 @@ interface BackgroundSyncScheduler {
 
     fun cancelPeriodicSync()
 }
-
-object NoOpBackgroundSyncScheduler : BackgroundSyncScheduler {
-    override fun ensurePeriodicSyncScheduled(
-        interval: BackgroundSyncInterval,
-        wifiOnly: Boolean,
-    ) = Unit
-
-    override fun updatePeriodicSyncSchedule(
-        interval: BackgroundSyncInterval,
-        wifiOnly: Boolean,
-    ) = Unit
-
-    override fun cancelPeriodicSync() = Unit
-}

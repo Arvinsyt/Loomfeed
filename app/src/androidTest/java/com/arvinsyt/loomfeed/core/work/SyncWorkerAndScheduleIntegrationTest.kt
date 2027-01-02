@@ -17,6 +17,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.arvinsyt.loomfeed.core.data.BackgroundSyncCoordinator
+import com.arvinsyt.loomfeed.core.data.BackgroundSyncCycleResult
 import com.arvinsyt.loomfeed.core.data.BackgroundSyncRunner
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
 import com.arvinsyt.loomfeed.core.data.DefaultUserPreferencesRepository
@@ -241,27 +242,44 @@ class SyncWorkerAndScheduleIntegrationTest {
             ),
         )
 
-        val workerFactory = LoomfeedWorkerFactory { harness.coordinator }
+        var lastRecordedCycleResult: BackgroundSyncCycleResult? = null
+        var onRunnerEntered: (() -> Unit)? = null
+        val recordingRunner = object : BackgroundSyncRunner {
+            override suspend fun runBackgroundSyncCycle(): BackgroundSyncCycleResult {
+                onRunnerEntered?.invoke()
+                val outcome = harness.coordinator.runBackgroundSyncCycle()
+                lastRecordedCycleResult = outcome
+                return outcome
+            }
+        }
+        val workerFactory = LoomfeedWorkerFactory { recordingRunner }
 
         // 1. Foreground manual Sync + background SyncWorker concurrently -> mutual exclusion (1 fetch total)
         val startedSignal = CompletableDeferred<Unit>()
+        val runnerEnteredSignal = CompletableDeferred<Unit>()
         val sharedGate = CompletableDeferred<Unit>()
         fetchStarted = startedSignal
         gate = sharedGate
+        onRunnerEntered = { runnerEnteredSignal.complete(Unit) }
         val fgDeferred = async(Dispatchers.Default) { harness.feedRepository.syncAllFeeds() }
         startedSignal.await()
         val bgWorker1 = TestListenableWorkerBuilder<SyncWorker>(context)
             .setWorkerFactory(workerFactory)
             .build()
         val bgDeferred = async(Dispatchers.Default) { bgWorker1.doWork() }
-        // Give background worker time to read prefs & attach to the shared in-flight Deferred before releasing
-        kotlinx.coroutines.delay(150L)
+        runnerEnteredSignal.await()
+        // Allow background worker to finish quick DataStore/Room reads and attach to in-flight Deferred
+        kotlinx.coroutines.delay(250L)
         sharedGate.complete(Unit)
 
         val fgOutcome = fgDeferred.await() as SyncBatchResult.Completed
         val bgOutcome1 = bgDeferred.await()
         assertEquals(1, fgOutcome.syncedFeedCount)
         assertEquals(ListenableWorker.Result.success(), bgOutcome1)
+        assertTrue(
+            "Expected background worker to attach in-flight and return Executed, got $lastRecordedCycleResult",
+            lastRecordedCycleResult is BackgroundSyncCycleResult.Executed,
+        )
         assertEquals(1, fetchCount.get())
         assertEquals(t0.toEpochMilli(), harness.preferencesRepository.preferences.first().lastGlobalSyncAtEpochMillis)
         // First background run also piggybacked 24h cleanup: purged bg-expired-1 while preserving newly synced unread item-1
@@ -272,6 +290,7 @@ class SyncWorkerAndScheduleIntegrationTest {
             localDataSource.getPurgedArticlesForFeed(feedId).mapNotNull { it.remoteId },
         )
         assertEquals(t0.toEpochMilli(), harness.preferencesRepository.preferences.first().lastCleanupAtEpochMillis)
+        onRunnerEntered = null
         fetchStarted = null
         gate = null
 
@@ -281,6 +300,10 @@ class SyncWorkerAndScheduleIntegrationTest {
             .setWorkerFactory(workerFactory)
             .build()
         assertEquals(ListenableWorker.Result.success(), bgWorkerSkipped.doWork())
+        assertTrue(
+            "Expected SkippedRecentGlobalSync within 5 minutes, got $lastRecordedCycleResult",
+            lastRecordedCycleResult is BackgroundSyncCycleResult.SkippedRecentGlobalSync,
+        )
         assertEquals(1, fetchCount.get())
 
         // 3. Exact 5m00s boundary -> SyncWorker executes sync; even on HTTP 500 failure it returns Result.success()
@@ -400,10 +423,11 @@ class SyncWorkerAndScheduleIntegrationTest {
             clock = clock,
             onGlobalSyncCompleted = { preferencesRepository.recordGlobalSyncNow() },
             onSubscriptionsChanged = { coordinator.onSubscriptionsChanged() },
-            onGlobalSyncFinished = { result -> coordinator.onManualGlobalSyncFinished(result) },
+            onManualGlobalSyncCompleted = { result -> coordinator.onManualGlobalSyncCompleted(result) },
         )
         coordinator = BackgroundSyncCoordinator(
             feedRepository = feedRepository,
+            syncCoordinator = syncCoordinator,
             userPreferencesRepository = preferencesRepository,
             networkMonitor = networkMonitor,
             scheduler = WorkManagerSyncScheduler(workManager),

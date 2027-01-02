@@ -18,18 +18,30 @@ class WorkManagerSyncScheduler(
         interval: BackgroundSyncInterval,
         wifiOnly: Boolean,
     ) {
-        val intervalMinutes = interval.intervalMinutes ?: run {
-            cancelPeriodicSync()
-            return
-        }
-        workManager.enqueueUniquePeriodicWork(
-            UNIQUE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
-            buildPeriodicRequest(intervalMinutes = intervalMinutes, wifiOnly = wifiOnly),
+        enqueuePeriodicSync(
+            policy = ExistingPeriodicWorkPolicy.KEEP,
+            interval = interval,
+            wifiOnly = wifiOnly,
         )
     }
 
     override fun updatePeriodicSyncSchedule(
+        interval: BackgroundSyncInterval,
+        wifiOnly: Boolean,
+    ) {
+        enqueuePeriodicSync(
+            policy = ExistingPeriodicWorkPolicy.UPDATE,
+            interval = interval,
+            wifiOnly = wifiOnly,
+        )
+    }
+
+    override fun cancelPeriodicSync() {
+        workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
+    }
+
+    private fun enqueuePeriodicSync(
+        policy: ExistingPeriodicWorkPolicy,
         interval: BackgroundSyncInterval,
         wifiOnly: Boolean,
     ) {
@@ -39,13 +51,9 @@ class WorkManagerSyncScheduler(
         }
         workManager.enqueueUniquePeriodicWork(
             UNIQUE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            policy,
             buildPeriodicRequest(intervalMinutes = intervalMinutes, wifiOnly = wifiOnly),
         )
-    }
-
-    override fun cancelPeriodicSync() {
-        workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
     }
 
     private fun buildPeriodicRequest(
@@ -69,6 +77,6 @@ class WorkManagerSyncScheduler(
 
     companion object {
         const val UNIQUE_WORK_NAME: String = "loomfeed_periodic_sync"
-        const val WORK_TAG: String = "loomfeed_periodic_sync"
+        private const val WORK_TAG: String = "loomfeed_periodic_sync"
     }
 }

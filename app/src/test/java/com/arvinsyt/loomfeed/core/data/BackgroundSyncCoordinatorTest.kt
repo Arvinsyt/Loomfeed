@@ -1,13 +1,14 @@
 package com.arvinsyt.loomfeed.core.data
 
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
-import com.arvinsyt.loomfeed.core.model.DefaultDispatcherProvider
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.NetworkStatus
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
+import com.arvinsyt.loomfeed.core.network.FeedFetchResult
+import com.arvinsyt.loomfeed.core.network.FeedFetcher
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.FakeNetworkMonitor
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
@@ -16,14 +17,15 @@ import com.arvinsyt.loomfeed.testing.RecordingBackgroundSyncScheduler
 import com.arvinsyt.loomfeed.testing.TestAppContainer
 import com.arvinsyt.loomfeed.testing.TestDispatcherProvider
 import com.arvinsyt.loomfeed.testing.sampleArticle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,9 +33,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.Instant
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BackgroundSyncCoordinatorTest {
 
     private lateinit var server: MockWebServer
@@ -196,36 +198,59 @@ class BackgroundSyncCoordinatorTest {
     @Test
     fun backgroundAndForegroundSync_shareInFlightSyncCoordinatorWithoutDuplicateHttpRequests() = runTest {
         val requestCounter = AtomicInteger(0)
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
+        val fetchStarted = CompletableDeferred<Unit>()
+        val fetchRelease = CompletableDeferred<Unit>()
+        val gatedFetcher = object : FeedFetcher {
+            override suspend fun fetch(
+                url: String,
+                etag: String?,
+                lastModified: String?,
+            ): FeedFetchResult {
                 val count = requestCounter.incrementAndGet()
-                return MockResponse()
-                    .setBodyDelay(150L, TimeUnit.MILLISECONDS)
-                    .setBody(rssXml("互斥源", itemGuid = "item-$count"))
+                fetchStarted.complete(Unit)
+                fetchRelease.await()
+                return FeedFetchResult.Success(
+                    canonicalUrlAfterPermanentRedirects = url,
+                    bytes = rssXml("互斥源", itemGuid = "item-$count").toByteArray(Charsets.UTF_8),
+                    contentTypeCharset = "UTF-8",
+                    etag = "\"etag-$count\"",
+                    lastModified = null,
+                )
             }
         }
 
         val t0 = Instant.parse("2026-12-30T08:00:00Z")
         val clock = FakeClock(t0)
         val local = InMemoryFeedLocalDataSource()
+        val dispatcher = StandardTestDispatcher(testScheduler)
         val container = TestAppContainer(
             clock = clock,
-            dispatcherProvider = DefaultDispatcherProvider(),
+            dispatcherProvider = TestDispatcherProvider(dispatcher),
             networkMonitor = FakeNetworkMonitor(NetworkStatus.UNMETERED),
             feedLocalDataSource = local,
             backgroundSyncScheduler = RecordingBackgroundSyncScheduler(),
+            feedFetcherOverride = gatedFetcher,
         )
-        local.insertFeed(
+        val feedId = local.insertFeed(
             Feed(
-                canonicalUrl = server.url("/shared.xml").toString(),
+                canonicalUrl = "https://shared.example.com/feed.xml",
                 remoteTitle = "互斥源",
                 createdAtEpochMillis = t0.toEpochMilli() - 10_000L,
             ),
         )
 
         val foreground = async { container.feedRepository.syncAllFeeds() }
-        val background = async { container.backgroundSyncCoordinator.runBackgroundSyncCycle() }
+        runCurrent()
+        fetchStarted.await()
+        assertTrue(feedId in container.feedRepository.inFlightFeedIds.value)
 
+        // Start background sync while foreground request is paused in-flight
+        val background = async { container.backgroundSyncCoordinator.runBackgroundSyncCycle() }
+        runCurrent()
+        assertEquals(1, requestCounter.get())
+
+        // Release the single shared fetch and confirm both callers complete with Executed
+        fetchRelease.complete(Unit)
         val fgResult = foreground.await() as SyncBatchResult.Completed
         val bgResult = background.await() as BackgroundSyncCycleResult.Executed
 

@@ -47,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicBoolean
 
 interface AppContainer {
     val clock: Clock
@@ -61,7 +62,6 @@ interface AppContainer {
     val articleImageExporter: ArticleImageExporter
     val imageCacheManager: ImageCacheManager
     val feedRepository: FeedRepository
-    val backgroundSyncScheduler: BackgroundSyncScheduler
     val backgroundSyncCoordinator: BackgroundSyncCoordinator
 
     fun scheduleStartupIdleMaintenance()
@@ -77,6 +77,7 @@ class DefaultAppContainer(
     private val maintenanceScope: CoroutineScope by lazy {
         CoroutineScope(SupervisorJob() + dispatcherProvider.io)
     }
+    private val startupIdleScheduled = AtomicBoolean(false)
 
     override val networkMonitor: NetworkMonitor by lazy {
         ConnectivityNetworkMonitor(appContext)
@@ -200,19 +201,20 @@ class DefaultAppContainer(
             clock = clock,
             onGlobalSyncCompleted = { userPreferencesRepository.recordGlobalSyncNow() },
             onSubscriptionsChanged = { backgroundSyncCoordinator.onSubscriptionsChanged() },
-            onGlobalSyncFinished = { result ->
-                backgroundSyncCoordinator.onManualGlobalSyncFinished(result)
+            onManualGlobalSyncCompleted = { result ->
+                backgroundSyncCoordinator.onManualGlobalSyncCompleted(result)
             },
         )
     }
 
-    override val backgroundSyncScheduler: BackgroundSyncScheduler by lazy {
+    private val backgroundSyncScheduler: BackgroundSyncScheduler by lazy {
         WorkManagerSyncScheduler(WorkManager.getInstance(appContext))
     }
 
     override val backgroundSyncCoordinator: BackgroundSyncCoordinator by lazy {
         BackgroundSyncCoordinator(
             feedRepository = feedRepository,
+            syncCoordinator = syncCoordinator,
             userPreferencesRepository = userPreferencesRepository,
             networkMonitor = networkMonitor,
             scheduler = backgroundSyncScheduler,
@@ -221,6 +223,7 @@ class DefaultAppContainer(
     }
 
     override fun scheduleStartupIdleMaintenance() {
+        if (!startupIdleScheduled.compareAndSet(false, true)) return
         maintenanceScope.launch {
             try {
                 backgroundSyncCoordinator.onAppStartupIdle()

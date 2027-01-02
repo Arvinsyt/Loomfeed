@@ -9,7 +9,6 @@ import com.arvinsyt.loomfeed.core.data.DefaultUserPreferencesRepository
 import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
-import com.arvinsyt.loomfeed.core.data.NoOpBackgroundSyncScheduler
 import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
@@ -18,11 +17,13 @@ import com.arvinsyt.loomfeed.core.feed.ArticleBodyParser
 import com.arvinsyt.loomfeed.core.feed.FeedParser
 import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
+import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.Clock
 import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.model.ImageCacheManager
 import com.arvinsyt.loomfeed.core.model.ImageSaveResult
 import com.arvinsyt.loomfeed.core.model.ImageShareResult
+import com.arvinsyt.loomfeed.core.network.FeedFetcher
 import com.arvinsyt.loomfeed.core.network.LoomfeedHttpClientFactory
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import com.arvinsyt.loomfeed.core.network.OkHttpDiscoveryFetcher
@@ -50,7 +51,12 @@ class TestAppContainer(
         override suspend fun getArticleImageCacheSizeBytes(): Long = 0L
         override suspend fun clearArticleImageCache(): Boolean = true
     },
-    override val backgroundSyncScheduler: BackgroundSyncScheduler = NoOpBackgroundSyncScheduler,
+    val backgroundSyncScheduler: BackgroundSyncScheduler = object : BackgroundSyncScheduler {
+        override fun ensurePeriodicSyncScheduled(interval: BackgroundSyncInterval, wifiOnly: Boolean) = Unit
+        override fun updatePeriodicSyncSchedule(interval: BackgroundSyncInterval, wifiOnly: Boolean) = Unit
+        override fun cancelPeriodicSync() = Unit
+    },
+    private val feedFetcherOverride: FeedFetcher? = null,
     preferencesFile: File? = null,
 ) : AppContainer {
 
@@ -90,7 +96,7 @@ class TestAppContainer(
     val syncCoordinator: SyncCoordinator by lazy {
         SyncCoordinator(
             localDataSource = feedLocalDataSource,
-            feedFetcher = OkHttpFeedFetcher(httpClient, dispatcherProvider),
+            feedFetcher = feedFetcherOverride ?: OkHttpFeedFetcher(httpClient, dispatcherProvider),
             feedParser = feedParser,
             networkMonitor = networkMonitor,
             clock = clock,
@@ -119,8 +125,8 @@ class TestAppContainer(
             clock = clock,
             onGlobalSyncCompleted = { userPreferencesRepository.recordGlobalSyncNow() },
             onSubscriptionsChanged = { backgroundSyncCoordinator.onSubscriptionsChanged() },
-            onGlobalSyncFinished = { result ->
-                backgroundSyncCoordinator.onManualGlobalSyncFinished(result)
+            onManualGlobalSyncCompleted = { result ->
+                backgroundSyncCoordinator.onManualGlobalSyncCompleted(result)
             },
         )
     }
@@ -128,6 +134,7 @@ class TestAppContainer(
     override val backgroundSyncCoordinator: BackgroundSyncCoordinator by lazy {
         BackgroundSyncCoordinator(
             feedRepository = feedRepository,
+            syncCoordinator = syncCoordinator,
             userPreferencesRepository = userPreferencesRepository,
             networkMonitor = networkMonitor,
             scheduler = backgroundSyncScheduler,
