@@ -19,7 +19,6 @@ import com.arvinsyt.loomfeed.core.feed.XmlPullParserFactory
 import com.arvinsyt.loomfeed.core.model.ArticleImageExporter
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.Clock
-import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.model.ImageCacheManager
 import com.arvinsyt.loomfeed.core.model.ImageSaveResult
 import com.arvinsyt.loomfeed.core.model.ImageShareResult
@@ -37,7 +36,7 @@ import java.nio.file.Files
 
 class TestAppContainer(
     override val clock: Clock = FakeClock(),
-    override val dispatcherProvider: DispatcherProvider = TestDispatcherProvider(),
+    override val dispatcherProvider: TestDispatcherProvider = TestDispatcherProvider(),
     override val networkMonitor: NetworkMonitor = FakeNetworkMonitor(),
     override val xmlPullParserFactory: XmlPullParserFactory = KxmlPullParserFactory(),
     override val httpClient: OkHttpClient = LoomfeedHttpClientFactory.createBaseClient("test"),

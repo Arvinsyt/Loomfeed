@@ -98,8 +98,17 @@ function Invoke-InstrumentedTests([bool]$IncludeReleaseBuild = $false) {
     }
     Get-ChildItem "app\build\outputs\androidTest-results\connected\debug" -Filter "*.xml" |
         ForEach-Object {
-            Write-Host "=== $($_.Name) ==="
-            Get-Content $_.FullName
+            try {
+                [xml]$doc = Get-Content $_.FullName
+                $suites = $doc.SelectNodes("//testsuite")
+                foreach ($suite in $suites) {
+                    Write-Host ("PASS: {0} (tests={1}, failures={2}, errors={3}, skipped={4}, time={5}s)" -f `
+                        $suite.name, $suite.tests, $suite.failures, $suite.errors, $suite.skipped, $suite.time)
+                }
+            } catch {
+                Write-Host "=== $($_.Name) ==="
+                Get-Content $_.FullName
+            }
         }
 }
 

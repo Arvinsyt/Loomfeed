@@ -12,6 +12,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - When deriving an open modal or sheet's `UiState` inside `combine` from live repository flows, validate the entity's precondition (such as `status == FeedStatus.FAILING`) in addition to existence so concurrent background updates dismiss stale sheets automatically.
 - Return structured `sealed interface` results for expected domain failures; keep user-facing Chinese copy in `strings.xml` and map errors in the UI layer.
 - Treat Compose `TextFieldState` as the single UI source of truth: push edits one-way to the `ViewModel` via `snapshotFlow { state.text.toString() }` and clear imperatively with `clearText()`, rather than mirroring async `StateFlow` text back inside `LaunchedEffect` (which races with fast typing and cancels active Chinese IME composition).
+- Drive live relative-time labels (`formatRelativeTime`) from a state timestamp refreshed inside `repeatOnLifecycle(Lifecycle.State.STARTED)` (on resume plus a 1-minute tick) and on data updates, rather than capturing `clock.now()` once at parent composition or inside `remember(dataKey)`.
 
 ## Compose Accessibility, TalkBack & Image Fallbacks
 
@@ -44,6 +45,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Run shared in-flight `Deferred` jobs (such as `SyncCoordinator` per-feed syncs) in an independent `SupervisorJob` scope so cancelling one caller does not abort attached callers; reset `ViewModel` busy flags (`isSyncing`, `isSubmitting`) inside `finally`.
 - Shield confirmed multi-step mutations in secondary-route `ViewModel`s (such as shortening retention policy + immediate Room cleanup, or clearing disk cache) with `CoroutineStart.UNDISPATCHED` + `withContext(NonCancellable)` or an app-scoped `SupervisorJob` scope so pressing Back immediately after confirmation cannot cancel the work mid-flight.
 - When a `ViewModel` persists debounced state that must also flush or clear on `onCleared()` or boundary events (such as **Reading Progress**), serialize all writes and clears through a single `Mutex` and per-entity monotonic generation counter on an injected-dispatcher scope so immediate back-navigation cannot drop clears and stale writes cannot overwrite newer clears or **Sync** resets.
+- When a `Mutex` serializes state-dependent side effects (such as WorkManager scheduling or cancellation), read the deciding state inside the same `mutex.withLock` block as the side effect so concurrent mutations cannot cause stale TOCTOU overwrites.
 - Inject `DispatcherProvider` and `Clock` into every database builder, DataStore factory, repository, coordinator, and `ViewModel`—including `TestAppContainer`—so unit tests execute deterministically.
 - Wire `ConnectivityManager.registerDefaultNetworkCallback` so `onLost` emits `NetworkStatus.OFFLINE` directly instead of re-reading `activeNetwork`, and require both `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_VALIDATED`.
 - When nesting concurrency permits (such as per-host and global `Semaphore`s), acquire the narrower per-resource permit before the global permit so queued work for one resource cannot hold global slots and starve others.
@@ -56,8 +58,9 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 
 - Whenever a manifest permission is declared with `maxSdkVersion` for `minSdk = 24` compatibility (e.g. `WRITE_EXTERNAL_STORAGE` on API 24–28), wire the runtime permission request and denial feedback path in the calling UI route.
 - Fullscreen `Dialog(properties = DialogProperties(decorFitsSystemWindows = false))` overlays must sync `WindowInsetsControllerCompat` light/dark status and navigation bar icon appearance to the dialog's surface luminance and restore the previous values on dispose.
+- Gate once-per-process cold-start hooks (such as startup idle maintenance) with a process-scoped `AtomicBoolean` in `AppContainer` rather than `savedInstanceState == null` in `Activity.onCreate`, so cold starts restored after Android process death still run while configuration changes stay skipped.
 
 ## API Surface & Domain Vocabulary
 
-- Keep production visibility driven by production callers; avoid adding public helper functions whose only caller is a unit test.
+- Keep production visibility driven by production callers; avoid adding public helper functions or test-only no-op doubles in `src/main` whose only caller is a test.
 - Use the exact entity, state, and process terms defined in `GLOSSARY.md` across types, parameters, test names, comments, and `strings.xml`, avoiding the listed `_Avoid_` synonyms.
