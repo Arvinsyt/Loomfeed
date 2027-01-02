@@ -7,11 +7,12 @@ import com.arvinsyt.loomfeed.core.model.DispatcherProvider
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlExportDocument
+import com.arvinsyt.loomfeed.core.model.OpmlExportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlExportFeed
 import com.arvinsyt.loomfeed.core.model.OpmlExportFolder
 import com.arvinsyt.loomfeed.core.model.OpmlExportResult
+import com.arvinsyt.loomfeed.core.model.OpmlImportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlImportResult
 import com.arvinsyt.loomfeed.core.model.OpmlInitialSyncState
 import com.arvinsyt.loomfeed.core.model.OpmlParseResult
@@ -42,8 +43,6 @@ interface OpmlTransferCoordinator {
     fun suggestedExportFileName(zoneId: ZoneId = ZoneId.systemDefault()): String
 
     fun startImport(openInputStream: () -> InputStream?)
-
-    suspend fun importOpml(openInputStream: () -> InputStream?): OpmlImportResult
 
     suspend fun exportOpml(openOutputStream: () -> OutputStream?): OpmlExportResult
 
@@ -81,7 +80,7 @@ class DefaultOpmlTransferCoordinator(
         }
     }
 
-    override suspend fun importOpml(openInputStream: () -> InputStream?): OpmlImportResult =
+    internal suspend fun importOpml(openInputStream: () -> InputStream?): OpmlImportResult =
         importMutex.withLock {
             _transferState.update {
                 it.copy(
@@ -92,21 +91,15 @@ class DefaultOpmlTransferCoordinator(
                 )
             }
 
+            var finalSummary: OpmlImportResult.Completed? = null
+            var finalError: OpmlImportResult.Failure? = null
             try {
                 val parseResult = withContext(dispatcherProvider.io) {
-                    val stream = try {
-                        openInputStream()
-                    } catch (e: IOException) {
-                        return@withContext OpmlParseResult.Failure(OpmlErrorCode.READ_FAILED, e.message)
-                    } catch (e: SecurityException) {
-                        return@withContext OpmlParseResult.Failure(OpmlErrorCode.READ_FAILED, e.message)
-                    }
-                    if (stream == null) {
-                        return@withContext OpmlParseResult.Failure(
-                            OpmlErrorCode.READ_FAILED,
+                    val stream = openInputStream()
+                        ?: return@withContext OpmlParseResult.Failure(
+                            OpmlImportErrorCode.READ_FAILED,
                             "Unable to open OPML input stream",
                         )
-                    }
                     stream.use { input ->
                         opmlParser.parse(input) { processed ->
                             _transferState.update { current ->
@@ -122,12 +115,7 @@ class DefaultOpmlTransferCoordinator(
                             code = parseResult.code,
                             detail = parseResult.detail,
                         )
-                        _transferState.update {
-                            it.copy(
-                                isImporting = false,
-                                importError = failure,
-                            )
-                        }
+                        finalError = failure
                         failure
                     }
 
@@ -154,39 +142,25 @@ class DefaultOpmlTransferCoordinator(
                             invalidCount = parseResult.invalidCount,
                             reattachedDetachedCount = persisted.reattachedDetachedCount,
                             initialSyncStarted = shouldStartInitialSync,
-                            importedFeedIds = persisted.importedFeedIds,
                         )
-                        _transferState.update {
-                            it.copy(
-                                isImporting = false,
-                                importSummary = completed,
-                                importError = null,
-                            )
-                        }
+                        finalSummary = completed
                         completed
                     }
                 }
             } catch (ce: CancellationException) {
-                _transferState.update { it.copy(isImporting = false) }
                 throw ce
-            } catch (e: IOException) {
-                val failure = OpmlImportResult.Failure(OpmlErrorCode.READ_FAILED, e.message)
-                _transferState.update {
-                    it.copy(
+            } catch (e: Exception) {
+                val failure = OpmlImportResult.Failure(OpmlImportErrorCode.READ_FAILED, e.message)
+                finalError = failure
+                failure
+            } finally {
+                _transferState.update { current ->
+                    current.copy(
                         isImporting = false,
-                        importError = failure,
+                        importSummary = finalSummary,
+                        importError = finalError,
                     )
                 }
-                failure
-            } catch (e: SecurityException) {
-                val failure = OpmlImportResult.Failure(OpmlErrorCode.READ_FAILED, e.message)
-                _transferState.update {
-                    it.copy(
-                        isImporting = false,
-                        importError = failure,
-                    )
-                }
-                failure
             }
         }
 
@@ -199,7 +173,7 @@ class DefaultOpmlTransferCoordinator(
         val folders = snapshot.first
         val feeds = snapshot.second
         if (feeds.isEmpty()) {
-            return OpmlExportResult.Failure(OpmlErrorCode.NO_ACTIVE_FEEDS)
+            return OpmlExportResult.Failure(OpmlExportErrorCode.NO_ACTIVE_FEEDS)
         }
 
         val sortedFeeds = feeds.sortedWith(
@@ -235,7 +209,7 @@ class DefaultOpmlTransferCoordinator(
             try {
                 val stream = openOutputStream()
                     ?: return@withContext OpmlExportResult.Failure(
-                        code = OpmlErrorCode.WRITE_FAILED,
+                        code = OpmlExportErrorCode.WRITE_FAILED,
                         detail = "Unable to open OPML output stream",
                     )
                 stream.use { output ->
@@ -245,16 +219,17 @@ class DefaultOpmlTransferCoordinator(
                         createdAt = clock.now(),
                     )
                 }
-                OpmlExportResult.Exported(
-                    feedCount = feeds.size,
-                    folderCount = exportFolders.size,
-                )
+                OpmlExportResult.Exported(feedCount = feeds.size)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: IOException) {
-                OpmlExportResult.Failure(OpmlErrorCode.WRITE_FAILED, e.message)
+                OpmlExportResult.Failure(OpmlExportErrorCode.WRITE_FAILED, e.message)
             } catch (e: SecurityException) {
-                OpmlExportResult.Failure(OpmlErrorCode.WRITE_FAILED, e.message)
+                OpmlExportResult.Failure(OpmlExportErrorCode.WRITE_FAILED, e.message)
+            } catch (e: IllegalArgumentException) {
+                OpmlExportResult.Failure(OpmlExportErrorCode.WRITE_FAILED, e.message)
+            } catch (e: IllegalStateException) {
+                OpmlExportResult.Failure(OpmlExportErrorCode.WRITE_FAILED, e.message)
             }
         }
     }

@@ -1,7 +1,7 @@
 package com.arvinsyt.loomfeed.core.feed
 
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlFeedOutline
+import com.arvinsyt.loomfeed.core.model.OpmlImportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlParseResult
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
@@ -15,20 +15,19 @@ import java.util.Locale
 
 class OpmlParser(
     private val xmlPullParserFactory: XmlPullParserFactory,
-    private val maxBytes: Long = MAX_OPML_BYTES,
 ) {
 
     fun parse(
         inputStream: InputStream,
         onOutlineProcessed: (Int) -> Unit = {},
     ): OpmlParseResult {
-        val bounded = BoundedOpmlInputStream(inputStream, maxBytes)
+        val bounded = BoundedOpmlInputStream(inputStream, MAX_OPML_BYTES)
         val buffered = BufferedInputStream(bounded, BUFFER_SIZE)
 
         return try {
             val sniffed = sniffEncoding(buffered)
             if (sniffed.isEmpty) {
-                return OpmlParseResult.Failure(OpmlErrorCode.INVALID_FORMAT, "Empty OPML input")
+                return OpmlParseResult.Failure(OpmlImportErrorCode.INVALID_FORMAT, "Empty OPML input")
             }
 
             val reader = SanitizingXmlReader(
@@ -40,11 +39,11 @@ class OpmlParser(
             }
             parsed
         } catch (_: OpmlTooLargeException) {
-            OpmlParseResult.Failure(OpmlErrorCode.FILE_TOO_LARGE)
+            OpmlParseResult.Failure(OpmlImportErrorCode.FILE_TOO_LARGE)
         } catch (e: XmlPullParserException) {
-            OpmlParseResult.Failure(OpmlErrorCode.INVALID_FORMAT, e.message)
+            OpmlParseResult.Failure(OpmlImportErrorCode.INVALID_FORMAT, e.message)
         } catch (e: IOException) {
-            OpmlParseResult.Failure(OpmlErrorCode.READ_FAILED, e.message)
+            OpmlParseResult.Failure(OpmlImportErrorCode.READ_FAILED, e.message)
         }
     }
 
@@ -61,11 +60,11 @@ class OpmlParser(
             eventType = parser.next()
         }
         if (eventType != XmlPullParser.START_TAG) {
-            return OpmlParseResult.Failure(OpmlErrorCode.INVALID_FORMAT, "No root XML element")
+            return OpmlParseResult.Failure(OpmlImportErrorCode.INVALID_FORMAT, "No root XML element")
         }
         if (!parser.name.equals("opml", ignoreCase = true)) {
             return OpmlParseResult.Failure(
-                OpmlErrorCode.INVALID_FORMAT,
+                OpmlImportErrorCode.INVALID_FORMAT,
                 "Unexpected root element: <${parser.name}>",
             )
         }
@@ -96,11 +95,12 @@ class OpmlParser(
                         val attrs = readOutlineAttributes(parser)
                         val outlineTitle = attrs.title?.trim()?.takeIf { it.isNotEmpty() }
                             ?: attrs.text?.trim()?.takeIf { it.isNotEmpty() }
+                        val nonBlankXmlUrl = attrs.xmlUrl?.trim()?.takeIf { it.isNotEmpty() }
 
-                        if (attrs.hasXmlUrl) {
+                        if (nonBlankXmlUrl != null) {
                             processedOutlines += 1
                             onOutlineProcessed(processedOutlines)
-                            val normalizedUrl = attrs.xmlUrl?.let(UrlNormalizer::normalize)
+                            val normalizedUrl = UrlNormalizer.normalize(nonBlankXmlUrl)
                             if (normalizedUrl == null) {
                                 invalidCount += 1
                             } else if (!seenCanonicalUrls.add(normalizedUrl)) {
@@ -122,11 +122,15 @@ class OpmlParser(
                             outlineStack.addLast(
                                 OutlineFrame(
                                     pushedFolderSegment = false,
-                                    isPotentialFeedWithoutUrl = false,
+                                    isInvalidIfLeaf = false,
                                 ),
                             )
                         } else {
-                            val isPotentialFeed = attrs.type?.trim()?.lowercase(Locale.ROOT) in FEED_TYPES
+                            // Some exporters emit xmlUrl="" or type="rss" on folder containers.
+                            // Push the folder path while descending; only count as invalid on END_TAG
+                            // if it turns out to be a leaf with no child <outline> elements.
+                            val isPotentialFeed = attrs.hasXmlUrl ||
+                                attrs.type?.trim()?.lowercase(Locale.ROOT) in FEED_TYPES
                             val pushedFolder = if (outlineTitle != null) {
                                 activeFolderSegments.addLast(outlineTitle)
                                 true
@@ -136,7 +140,7 @@ class OpmlParser(
                             outlineStack.addLast(
                                 OutlineFrame(
                                     pushedFolderSegment = pushedFolder,
-                                    isPotentialFeedWithoutUrl = isPotentialFeed,
+                                    isInvalidIfLeaf = isPotentialFeed,
                                 ),
                             )
                         }
@@ -153,7 +157,7 @@ class OpmlParser(
                                     if (frame.pushedFolderSegment && activeFolderSegments.isNotEmpty()) {
                                         activeFolderSegments.removeLast()
                                     }
-                                    if (frame.isPotentialFeedWithoutUrl && !frame.hadChildOutline) {
+                                    if (frame.isInvalidIfLeaf && !frame.hadChildOutline) {
                                         processedOutlines += 1
                                         onOutlineProcessed(processedOutlines)
                                         invalidCount += 1
@@ -172,7 +176,7 @@ class OpmlParser(
         }
 
         if (!sawBody) {
-            return OpmlParseResult.Failure(OpmlErrorCode.INVALID_FORMAT, "Missing <body> element")
+            return OpmlParseResult.Failure(OpmlImportErrorCode.INVALID_FORMAT, "Missing <body> element")
         }
 
         return OpmlParseResult.Success(
@@ -229,7 +233,7 @@ class OpmlParser(
             return SniffedEncoding(charset = Charsets.UTF_8, isEmpty = true)
         }
 
-        val bom = detectBom(header, readTotal)
+        val bom = FeedParsingSupport.detectBom(header, readTotal)
         if (bom != null) {
             skipExact(buffered, bom.bomLength)
             return SniffedEncoding(charset = bom.charset, isEmpty = false)
@@ -241,53 +245,22 @@ class OpmlParser(
         }
 
         val prolog = String(header, 0, readTotal, Charsets.ISO_8859_1)
-        val declaredName = XML_ENCODING_REGEX.find(prolog)?.groupValues?.getOrNull(1)
+        val declaredName = FeedParsingSupport.XML_ENCODING_REGEX.find(prolog)?.groupValues?.getOrNull(1)
         val charset = FeedParsingSupport.resolveCharset(declaredName) ?: Charsets.UTF_8
         return SniffedEncoding(charset = charset, isEmpty = false)
-    }
-
-    private fun detectBom(bytes: ByteArray, length: Int): BomMatch? {
-        if (length >= 4 &&
-            bytes[0] == 0x00.toByte() &&
-            bytes[1] == 0x00.toByte() &&
-            bytes[2] == 0xFE.toByte() &&
-            bytes[3] == 0xFF.toByte()
-        ) {
-            return BomMatch(Charset.forName("UTF-32BE"), 4)
-        }
-        if (length >= 4 &&
-            bytes[0] == 0xFF.toByte() &&
-            bytes[1] == 0xFE.toByte() &&
-            bytes[2] == 0x00.toByte() &&
-            bytes[3] == 0x00.toByte()
-        ) {
-            return BomMatch(Charset.forName("UTF-32LE"), 4)
-        }
-        if (length >= 3 &&
-            bytes[0] == 0xEF.toByte() &&
-            bytes[1] == 0xBB.toByte() &&
-            bytes[2] == 0xBF.toByte()
-        ) {
-            return BomMatch(Charsets.UTF_8, 3)
-        }
-        if (length >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            return BomMatch(Charsets.UTF_16BE, 2)
-        }
-        if (length >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
-            return BomMatch(Charsets.UTF_16LE, 2)
-        }
-        return null
     }
 
     private fun detectUtf16WithoutBom(bytes: ByteArray, length: Int): Charset? {
         if (length < 4) return null
         if (bytes[0] == 0x00.toByte() && bytes[1] == '<'.code.toByte() &&
-            bytes[2] == 0x00.toByte() && (bytes[3] == '?'.code.toByte() || bytes[3] == 'o'.code.toByte() || bytes[3] == 'O'.code.toByte())
+            bytes[2] == 0x00.toByte() &&
+            (bytes[3] == '?'.code.toByte() || bytes[3] == 'o'.code.toByte() || bytes[3] == 'O'.code.toByte())
         ) {
             return Charsets.UTF_16BE
         }
         if (bytes[0] == '<'.code.toByte() && bytes[1] == 0x00.toByte() &&
-            (bytes[2] == '?'.code.toByte() || bytes[2] == 'o'.code.toByte() || bytes[2] == 'O'.code.toByte()) && bytes[3] == 0x00.toByte()
+            (bytes[2] == '?'.code.toByte() || bytes[2] == 'o'.code.toByte() || bytes[2] == 'O'.code.toByte()) &&
+            bytes[3] == 0x00.toByte()
         ) {
             return Charsets.UTF_16LE
         }
@@ -310,14 +283,9 @@ class OpmlParser(
     private fun drainRemainingWithinLimit(stream: InputStream) {
         val scratch = ByteArray(4096)
         while (stream.read(scratch) != -1) {
-            // BoundedOpmlInputStream throws OpmlTooLargeException if total exceeds maxBytes.
+            // BoundedOpmlInputStream throws OpmlTooLargeException if total exceeds MAX_OPML_BYTES.
         }
     }
-
-    private data class BomMatch(
-        val charset: Charset,
-        val bomLength: Int,
-    )
 
     private data class SniffedEncoding(
         val charset: Charset,
@@ -335,19 +303,15 @@ class OpmlParser(
 
     private data class OutlineFrame(
         val pushedFolderSegment: Boolean,
-        val isPotentialFeedWithoutUrl: Boolean,
+        val isInvalidIfLeaf: Boolean,
         var hadChildOutline: Boolean = false,
     )
 
     companion object {
-        const val MAX_OPML_BYTES: Long = 5L * 1024L * 1024L
-        const val FOLDER_PATH_SEPARATOR: String = " / "
+        internal const val MAX_OPML_BYTES: Long = 5L * 1024L * 1024L
+        private const val FOLDER_PATH_SEPARATOR: String = " / "
         private const val BUFFER_SIZE: Int = 8192
         private const val HEADER_PROBE_BYTES: Int = 1024
-        private val XML_ENCODING_REGEX = Regex(
-            """<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']""",
-            RegexOption.IGNORE_CASE,
-        )
         private val FEED_TYPES = setOf("rss", "atom", "feed", "json")
     }
 }
@@ -389,14 +353,17 @@ private class BoundedOpmlInputStream(
 
 /**
  * Streaming [Reader] wrapper that:
- * - Drops leading whitespace before the XML prolog/root tag.
- * - Filters illegal XML 1.0 control characters while preserving UTF-16 surrogate pairs (emojis / CJK Ext B).
- * - Escapes unescaped stray '&' characters outside valid XML entity references.
+ * - Drops leading whitespace / BOM chars before the XML prolog or root tag.
+ * - Filters illegal XML 1.0 control characters while preserving UTF-16 surrogate pairs
+ *   (emojis and supplementary CJK characters) via code-point-aware reading.
+ * - Escapes unescaped stray '&' characters outside valid XML entity references without
+ *   corrupting subsequent valid entities.
  */
 private class SanitizingXmlReader(
     private val source: Reader,
 ) : Reader() {
     private val pending = ArrayDeque<Char>()
+    private var unreadChar: Int = -1
     private var sawNonWhitespace = false
     private var eof = false
 
@@ -415,13 +382,28 @@ private class SanitizingXmlReader(
         return if (written == 0) -1 else written
     }
 
+    private fun readNextChar(): Int {
+        if (unreadChar != -1) {
+            val ch = unreadChar
+            unreadChar = -1
+            return ch
+        }
+        val raw = source.read()
+        if (raw == -1) {
+            eof = true
+        }
+        return raw
+    }
+
+    private fun unread(rawChar: Int) {
+        unreadChar = rawChar
+        eof = false
+    }
+
     private fun fillNextToken() {
         while (!eof && pending.isEmpty()) {
-            val raw = source.read()
-            if (raw == -1) {
-                eof = true
-                return
-            }
+            val raw = readNextChar()
+            if (raw == -1) return
             val ch = raw.toChar()
 
             if (!sawNonWhitespace) {
@@ -432,19 +414,19 @@ private class SanitizingXmlReader(
             }
 
             if (Character.isHighSurrogate(ch)) {
-                val nextRaw = source.read()
-                if (nextRaw == -1) {
-                    eof = true
-                    return
-                }
+                val nextRaw = readNextChar()
+                if (nextRaw == -1) return
                 val low = nextRaw.toChar()
                 if (Character.isLowSurrogate(low)) {
                     val codePoint = Character.toCodePoint(ch, low)
-                    if (codePoint in 0x10000..0x10FFFF) {
+                    if (FeedParsingSupport.isValidXmlCodePoint(codePoint)) {
                         pending.addLast(ch)
                         pending.addLast(low)
                         return
                     }
+                } else {
+                    // Preserve the valid non-surrogate character after a lone high surrogate.
+                    unread(nextRaw)
                 }
                 continue
             }
@@ -453,8 +435,7 @@ private class SanitizingXmlReader(
                 continue
             }
 
-            val cp = ch.code
-            if (!isValidBmpXmlChar(cp)) {
+            if (!FeedParsingSupport.isValidXmlCodePoint(ch.code)) {
                 continue
             }
 
@@ -469,21 +450,35 @@ private class SanitizingXmlReader(
     }
 
     private fun handleAmpersand() {
-        val lookahead = StringBuilder(MAX_ENTITY_LOOKAHEAD)
+        val lookahead = StringBuilder(MAX_ENTITY_LOOKAHEAD + 2)
         var terminatedBySemicolon = false
         while (lookahead.length < MAX_ENTITY_LOOKAHEAD) {
-            val nextRaw = source.read()
-            if (nextRaw == -1) {
-                eof = true
+            val nextRaw = readNextChar()
+            if (nextRaw == -1) break
+            val nextCh = nextRaw.toChar()
+            if (nextCh == '&' || nextCh == '<' || nextCh == '>' || nextCh.isWhitespace()) {
+                // Push back delimiter so the next token (e.g. a valid &amp; immediately following
+                // a stray '&') is processed cleanly by fillNextToken().
+                unread(nextRaw)
                 break
             }
-            val nextCh = nextRaw.toChar()
+            if (Character.isHighSurrogate(nextCh)) {
+                val lowRaw = readNextChar()
+                if (lowRaw != -1) {
+                    val lowCh = lowRaw.toChar()
+                    if (Character.isLowSurrogate(lowCh)) {
+                        lookahead.append(nextCh)
+                        lookahead.append(lowCh)
+                    } else {
+                        unread(lowRaw)
+                    }
+                }
+                // Entity names are strictly ASCII; a supplementary character cannot be part of one.
+                break
+            }
             lookahead.append(nextCh)
             if (nextCh == ';') {
                 terminatedBySemicolon = true
-                break
-            }
-            if (nextCh == '&' || nextCh == '<' || nextCh == '>' || nextCh.isWhitespace()) {
                 break
             }
         }
@@ -491,41 +486,28 @@ private class SanitizingXmlReader(
         val body = lookahead.toString()
         if (terminatedBySemicolon && isValidXmlEntityBody(body.dropLast(1))) {
             pending.addLast('&')
-            for (c in body) {
-                enqueueSanitizedChar(c)
-            }
+            enqueueSanitizedCodePoints(body)
         } else {
             pending.addLast('&')
             pending.addLast('a')
             pending.addLast('m')
             pending.addLast('p')
             pending.addLast(';')
-            var i = 0
-            while (i < body.length) {
-                val c = body[i]
-                if (c == '&') {
-                    // Escape consecutive ampersands safely without recursion
-                    val remaining = body.substring(i + 1)
-                    if (remaining.endsWith(";") && isValidXmlEntityBody(remaining.dropLast(1))) {
-                        pending.addLast('&')
-                    } else {
-                        pending.addLast('&')
-                        pending.addLast('a')
-                        pending.addLast('m')
-                        pending.addLast('p')
-                        pending.addLast(';')
-                    }
-                } else {
-                    enqueueSanitizedChar(c)
-                }
-                i += 1
-            }
+            enqueueSanitizedCodePoints(body)
         }
     }
 
-    private fun enqueueSanitizedChar(ch: Char) {
-        if (Character.isHighSurrogate(ch) || Character.isLowSurrogate(ch) || isValidBmpXmlChar(ch.code)) {
-            pending.addLast(ch)
+    private fun enqueueSanitizedCodePoints(text: String) {
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            val charCount = Character.charCount(codePoint)
+            if (FeedParsingSupport.isValidXmlCodePoint(codePoint)) {
+                for (offset in 0 until charCount) {
+                    pending.addLast(text[index + offset])
+                }
+            }
+            index += charCount
         }
     }
 
@@ -546,13 +528,6 @@ private class SanitizingXmlReader(
             }
         }
     }
-
-    private fun isValidBmpXmlChar(codePoint: Int): Boolean =
-        codePoint == 0x09 ||
-            codePoint == 0x0A ||
-            codePoint == 0x0D ||
-            (codePoint in 0x20..0xD7FF) ||
-            (codePoint in 0xE000..0xFFFD)
 
     override fun close() {
         source.close()

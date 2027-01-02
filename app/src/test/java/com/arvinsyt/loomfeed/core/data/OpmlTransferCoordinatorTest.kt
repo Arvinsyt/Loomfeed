@@ -6,8 +6,9 @@ import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedStatus
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.model.NetworkStatus
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
+import com.arvinsyt.loomfeed.core.model.OpmlExportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlExportResult
+import com.arvinsyt.loomfeed.core.model.OpmlImportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlImportResult
 import com.arvinsyt.loomfeed.core.model.OpmlInitialSyncState
 import com.arvinsyt.loomfeed.core.network.FeedFetchResult
@@ -193,7 +194,6 @@ class OpmlTransferCoordinatorTest {
         assertEquals(1, completed.invalidCount)
         assertEquals(1, completed.reattachedDetachedCount)
         assertTrue(completed.initialSyncStarted)
-        assertEquals(2, completed.importedFeedIds.size)
 
         // Existing case-insensitive folder "Tech / Android" reused; empty & dup-only folders NOT created
         val allFolders = local.getAllFolders()
@@ -294,21 +294,28 @@ class OpmlTransferCoordinatorTest {
     }
 
     @Test
-    fun importOpml_surfacesReadFailureAndClearsImportingFlag() = runTest {
+    fun importOpml_surfacesReadAndProviderRuntimeFailuresAndAlwaysResetsImportingFlag() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val container = TestAppContainer(
             dispatcherProvider = TestDispatcherProvider(dispatcher),
         )
 
-        val result = container.opmlTransferCoordinator.importOpml {
+        val ioResult = container.opmlTransferCoordinator.importOpml {
             throw IOException("Storage disconnected")
         }
 
-        val failure = result as OpmlImportResult.Failure
-        assertEquals(OpmlErrorCode.READ_FAILED, failure.code)
-        val state = container.opmlTransferCoordinator.transferState.value
-        assertFalse(state.isImporting)
-        assertEquals(failure, state.importError)
+        val ioFailure = ioResult as OpmlImportResult.Failure
+        assertEquals(OpmlImportErrorCode.READ_FAILED, ioFailure.code)
+        assertFalse(container.opmlTransferCoordinator.transferState.value.isImporting)
+        assertEquals(ioFailure, container.opmlTransferCoordinator.transferState.value.importError)
+
+        val providerResult = container.opmlTransferCoordinator.importOpml {
+            throw IllegalArgumentException("Broken SAF DocumentsProvider URI")
+        }
+        val providerFailure = providerResult as OpmlImportResult.Failure
+        assertEquals(OpmlImportErrorCode.READ_FAILED, providerFailure.code)
+        assertFalse(container.opmlTransferCoordinator.transferState.value.isImporting)
+        assertEquals(providerFailure, container.opmlTransferCoordinator.transferState.value.importError)
     }
 
     @Test
@@ -323,7 +330,7 @@ class OpmlTransferCoordinatorTest {
         )
 
         val emptyExport = containerA.opmlTransferCoordinator.exportOpml { ByteArrayOutputStream() }
-        assertEquals(OpmlExportResult.Failure(OpmlErrorCode.NO_ACTIVE_FEEDS), emptyExport)
+        assertEquals(OpmlExportResult.Failure(OpmlExportErrorCode.NO_ACTIVE_FEEDS), emptyExport)
 
         val folderId = localSource.insertFolder(Folder(name = "深度阅读", createdAtEpochMillis = 100L))
         localSource.insertFolder(Folder(name = "空分组", createdAtEpochMillis = 101L))
@@ -350,7 +357,7 @@ class OpmlTransferCoordinatorTest {
 
         val exportedBytes = ByteArrayOutputStream()
         val exportResult = containerA.opmlTransferCoordinator.exportOpml { exportedBytes }
-        assertEquals(OpmlExportResult.Exported(feedCount = 2, folderCount = 1), exportResult)
+        assertEquals(OpmlExportResult.Exported(feedCount = 2), exportResult)
 
         // Import exported OPML into a completely fresh container B (offline) and verify directory structure
         val localTarget = InMemoryFeedLocalDataSource()

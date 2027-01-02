@@ -18,39 +18,64 @@ internal object FeedParsingSupport {
         ".bmp",
     )
 
-    fun decodeBytes(
-        bytes: ByteArray,
-        contentTypeCharset: String?,
-        extractDeclaredCharset: (ByteArray) -> String?,
-    ): String {
-        if (bytes.size >= 4 &&
+    val XML_ENCODING_REGEX = Regex(
+        """<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    data class BomMatch(
+        val charset: Charset,
+        val bomLength: Int,
+    )
+
+    fun detectBom(bytes: ByteArray, length: Int = bytes.size): BomMatch? {
+        if (length >= 4 &&
             bytes[0] == 0x00.toByte() &&
             bytes[1] == 0x00.toByte() &&
             bytes[2] == 0xFE.toByte() &&
             bytes[3] == 0xFF.toByte()
         ) {
-            return String(bytes, 4, bytes.size - 4, Charset.forName("UTF-32BE"))
+            return BomMatch(Charset.forName("UTF-32BE"), 4)
         }
-        if (bytes.size >= 4 &&
+        if (length >= 4 &&
             bytes[0] == 0xFF.toByte() &&
             bytes[1] == 0xFE.toByte() &&
             bytes[2] == 0x00.toByte() &&
             bytes[3] == 0x00.toByte()
         ) {
-            return String(bytes, 4, bytes.size - 4, Charset.forName("UTF-32LE"))
+            return BomMatch(Charset.forName("UTF-32LE"), 4)
         }
-        if (bytes.size >= 3 &&
+        if (length >= 3 &&
             bytes[0] == 0xEF.toByte() &&
             bytes[1] == 0xBB.toByte() &&
             bytes[2] == 0xBF.toByte()
         ) {
-            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+            return BomMatch(Charsets.UTF_8, 3)
         }
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        if (length >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return BomMatch(Charsets.UTF_16BE, 2)
         }
-        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        if (length >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return BomMatch(Charsets.UTF_16LE, 2)
+        }
+        return null
+    }
+
+    fun isValidXmlCodePoint(codePoint: Int): Boolean =
+        codePoint == 0x09 ||
+            codePoint == 0x0A ||
+            codePoint == 0x0D ||
+            (codePoint in 0x20..0xD7FF) ||
+            (codePoint in 0xE000..0xFFFD) ||
+            (codePoint in 0x10000..0x10FFFF)
+
+    fun decodeBytes(
+        bytes: ByteArray,
+        contentTypeCharset: String?,
+        extractDeclaredCharset: (ByteArray) -> String?,
+    ): String {
+        detectBom(bytes)?.let { bom ->
+            return String(bytes, bom.bomLength, bytes.size - bom.bomLength, bom.charset)
         }
 
         resolveCharset(contentTypeCharset)?.let { return String(bytes, it) }

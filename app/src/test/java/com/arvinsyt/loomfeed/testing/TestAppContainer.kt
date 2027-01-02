@@ -148,7 +148,7 @@ class TestAppContainer(
         )
     }
 
-    override val opmlTransferCoordinator: OpmlTransferCoordinator by lazy {
+    override val opmlTransferCoordinator: DefaultOpmlTransferCoordinator by lazy {
         DefaultOpmlTransferCoordinator(
             localDataSource = feedLocalDataSource,
             opmlParser = opmlParser,

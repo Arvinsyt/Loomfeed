@@ -1,10 +1,10 @@
 package com.arvinsyt.loomfeed.core.feed
 
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlExportDocument
 import com.arvinsyt.loomfeed.core.model.OpmlExportFeed
 import com.arvinsyt.loomfeed.core.model.OpmlExportFolder
 import com.arvinsyt.loomfeed.core.model.OpmlFeedOutline
+import com.arvinsyt.loomfeed.core.model.OpmlImportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlParseResult
 import com.arvinsyt.loomfeed.testing.KxmlPullParserFactory
 import org.junit.Assert.assertEquals
@@ -170,17 +170,42 @@ class OpmlParserAndWriterTest {
 
         val result = parser.parse(overLimitStream)
         val failure = result as OpmlParseResult.Failure
-        assertEquals(OpmlErrorCode.FILE_TOO_LARGE, failure.code)
+        assertEquals(OpmlImportErrorCode.FILE_TOO_LARGE, failure.code)
     }
 
     @Test
     fun parse_rejectsNonOpmlOrEmptyDocumentsWithInvalidFormat() {
         val rssXml = """<rss version="2.0"><channel><title>Not OPML</title></channel></rss>"""
         val rssFailure = parser.parse(ByteArrayInputStream(rssXml.toByteArray())) as OpmlParseResult.Failure
-        assertEquals(OpmlErrorCode.INVALID_FORMAT, rssFailure.code)
+        assertEquals(OpmlImportErrorCode.INVALID_FORMAT, rssFailure.code)
 
         val emptyFailure = parser.parse(ByteArrayInputStream(ByteArray(0))) as OpmlParseResult.Failure
-        assertEquals(OpmlErrorCode.INVALID_FORMAT, emptyFailure.code)
+        assertEquals(OpmlImportErrorCode.INVALID_FORMAT, emptyFailure.code)
+    }
+
+    @Test
+    fun parse_preservesValidEntitiesAfterStrayAmpersandAndSupplementaryUnicodeAtLookaheadBoundary() {
+        // 15 ASCII chars after stray '&' followed by a surrogate-pair emoji right on char 16 boundary,
+        // plus valid XML entities immediately following stray ampersands, plus blank xmlUrl="" on folder vs leaf.
+        val opml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <opml version="2.0">
+              <body>
+                <outline text="带空属性分组" xmlUrl="">
+                  <outline text="AT&T&apos;s &123456789012345🚀 A&&amp;B" xmlUrl="https://entity.example.com/rss?a=1&b=2&amp;c=3" />
+                </outline>
+                <outline text="空地址叶节点" xmlUrl="" />
+              </body>
+            </opml>
+        """.trimIndent()
+
+        val success = parser.parse(ByteArrayInputStream(opml.toByteArray(Charsets.UTF_8))) as OpmlParseResult.Success
+        assertEquals(1, success.invalidCount)
+        assertEquals(1, success.outlines.size)
+        val entry = success.outlines.single()
+        assertEquals("带空属性分组", entry.folderName)
+        assertEquals("AT&T's &123456789012345🚀 A&&B", entry.title)
+        assertEquals("https://entity.example.com/rss?a=1&b=2&c=3", entry.canonicalUrl)
     }
 
     @Test
@@ -203,7 +228,7 @@ class OpmlParserAndWriterTest {
                             siteUrl = "https://blog.jetbrains.com/kotlin/",
                         ),
                         OpmlExportFeed(
-                            displayTitle = "无站点源",
+                            displayTitle = "无站点源\t第二段\n换行",
                             canonicalUrl = "https://nosite.example.com/rss",
                             siteUrl = null,
                         ),
@@ -233,6 +258,8 @@ class OpmlParserAndWriterTest {
         assertFalse("Empty folders should not be written", xmlText.contains("空分组应跳过"))
         assertTrue(xmlText.contains("&amp;"))
         assertTrue(xmlText.contains("&quot;"))
+        assertTrue(xmlText.contains("&#9;"))
+        assertTrue(xmlText.contains("&#10;"))
 
         // Round-trip parse must faithfully recover Unfiled + Folders + Display Title + Canonical Feed URL + htmlUrl
         val reparsed = parser.parse(ByteArrayInputStream(output.toByteArray())) as OpmlParseResult.Success
@@ -251,7 +278,7 @@ class OpmlParserAndWriterTest {
         assertEquals("https://blog.jetbrains.com/kotlin/", reparsed.outlines[1].siteUrl)
 
         assertEquals("技术 / Android", reparsed.outlines[2].folderName)
-        assertEquals("无站点源", reparsed.outlines[2].title)
+        assertEquals("无站点源\t第二段\n换行", reparsed.outlines[2].title)
         assertNull(reparsed.outlines[2].siteUrl)
     }
 

@@ -3,7 +3,7 @@ package com.arvinsyt.loomfeed.feature.settings
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.ImageCacheManager
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
+import com.arvinsyt.loomfeed.core.model.OpmlExportErrorCode
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
@@ -150,12 +150,14 @@ class SettingsViewModelTest {
         assertEquals(listOf(RecordedScheduleAction.Cancel), scheduler.actions)
         scheduler.clear()
 
-        // Export OPML is disabled when 0 feeds and enabled once a feed exists
+        // Export OPML with 0 feeds does not open stream and reports NO_ACTIVE_FEEDS
         val emptyOutput = ByteArrayOutputStream()
         viewModel.exportOpml { emptyOutput }
         runCurrent()
-        assertNull(viewModel.uiState.value.pendingMessage)
+        val noFeedsMessage = viewModel.uiState.value.pendingMessage as SettingsSnackbarMessage.OpmlExportFailed
+        assertEquals(OpmlExportErrorCode.NO_ACTIVE_FEEDS, noFeedsMessage.code)
         assertEquals(0, emptyOutput.size())
+        viewModel.onMessageShown(noFeedsMessage.id)
 
         local.insertFeed(
             Feed(
@@ -190,7 +192,22 @@ class SettingsViewModelTest {
         viewModel.exportOpml { throw IOException("Disk full") }
         runCurrent()
         val failedMessage = viewModel.uiState.value.pendingMessage as SettingsSnackbarMessage.OpmlExportFailed
-        assertEquals(OpmlErrorCode.WRITE_FAILED, failedMessage.code)
+        assertEquals(OpmlExportErrorCode.WRITE_FAILED, failedMessage.code)
+
+        // Even on a fresh ViewModel before uiState's WhileSubscribed flow is collected
+        // (e.g. Activity recreation right when SAF CreateDocument returns), exportOpml still succeeds.
+        val recreatedViewModel = SettingsViewModel(
+            userPreferencesRepository = container.userPreferencesRepository,
+            feedRepository = container.feedRepository,
+            imageCacheManager = container.imageCacheManager,
+            opmlTransferCoordinator = container.opmlTransferCoordinator,
+            supportsDynamicColor = false,
+            versionName = "1.0.0",
+        )
+        val recreatedOutput = ByteArrayOutputStream()
+        recreatedViewModel.exportOpml { recreatedOutput }
+        runCurrent()
+        assertTrue(recreatedOutput.toString(Charsets.UTF_8.name()).contains("https://export.example.com/feed.xml"))
 
         collector.cancel()
     }

@@ -23,10 +23,13 @@ data class OpmlExportDocument(
     val folders: List<OpmlExportFolder>,
 )
 
-enum class OpmlErrorCode {
+enum class OpmlImportErrorCode {
     FILE_TOO_LARGE,
     INVALID_FORMAT,
     READ_FAILED,
+}
+
+enum class OpmlExportErrorCode {
     WRITE_FAILED,
     NO_ACTIVE_FEEDS,
 }
@@ -39,7 +42,7 @@ sealed interface OpmlParseResult {
     ) : OpmlParseResult
 
     data class Failure(
-        val code: OpmlErrorCode,
+        val code: OpmlImportErrorCode,
         val detail: String? = null,
     ) : OpmlParseResult
 }
@@ -51,11 +54,10 @@ sealed interface OpmlImportResult {
         val invalidCount: Int,
         val reattachedDetachedCount: Int,
         val initialSyncStarted: Boolean,
-        val importedFeedIds: List<Long>,
     ) : OpmlImportResult
 
     data class Failure(
-        val code: OpmlErrorCode,
+        val code: OpmlImportErrorCode,
         val detail: String? = null,
     ) : OpmlImportResult
 }
@@ -63,11 +65,10 @@ sealed interface OpmlImportResult {
 sealed interface OpmlExportResult {
     data class Exported(
         val feedCount: Int,
-        val folderCount: Int,
     ) : OpmlExportResult
 
     data class Failure(
-        val code: OpmlErrorCode,
+        val code: OpmlExportErrorCode,
         val detail: String? = null,
     ) : OpmlExportResult
 }

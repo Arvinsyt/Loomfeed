@@ -19,6 +19,7 @@ import com.arvinsyt.loomfeed.core.network.FeedFetchResult
 import com.arvinsyt.loomfeed.core.network.FeedFetcher
 import com.arvinsyt.loomfeed.core.network.NetworkMonitor
 import com.arvinsyt.loomfeed.di.AndroidXmlPullParserFactory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,11 +108,13 @@ class OpmlRoomIntegrationTest {
         assertTrue(localDataSource.unsubscribeFeed(originalFeedId))
         assertEquals(1, localDataSource.observeDetachedArticleCount().first())
 
+        val initialSyncGate = CompletableDeferred<Unit>()
         val fakeFetcher = object : FeedFetcher {
             override suspend fun fetch(url: String, etag: String?, lastModified: String?): FeedFetchResult {
+                initialSyncGate.await()
                 val rss = """
                     <?xml version="1.0" encoding="UTF-8"?>
-                    <rss version="2.0"><channel><title>新星云技术周刊</title>
+                    <rss version="2.0"><channel><title>首轮同步后远端标题</title>
                       <item>
                         <guid>post-starred-1</guid>
                         <title>离线阅读器架构笔记</title>
@@ -159,7 +162,7 @@ class OpmlRoomIntegrationTest {
               <body>
                 <outline text="工程">
                   <outline text="移动端">
-                    <outline text="新星云技术周刊" xmlUrl="https://loom.example.com/feed.xml" htmlUrl="https://loom.example.com/" />
+                    <outline text="OPML重连标题" xmlUrl="https://loom.example.com/feed.xml" htmlUrl="https://loom.example.com/" />
                   </outline>
                 </outline>
               </body>
@@ -173,18 +176,25 @@ class OpmlRoomIntegrationTest {
         assertTrue(completed.initialSyncStarted)
         assertEquals(0, localDataSource.observeDetachedArticleCount().first())
 
-        // Wait for async initial sync on real Dispatchers.IO using real-time timeout
+        // Verify article_fts was updated in the SAME import transaction BEFORE initial sync finishes
+        val ftsImmediatelyAfterImport = localDataSource.observePagedSearchResults("OPML重连标题").asSnapshot()
+        assertEquals(1, ftsImmediatelyAfterImport.size)
+        assertEquals("离线阅读器架构笔记", ftsImmediatelyAfterImport.single().article.title)
+        assertTrue(ftsImmediatelyAfterImport.single().article.isStarred)
+
+        // Release async initial sync and wait on real Dispatchers.IO clock
+        initialSyncGate.complete(Unit)
         withContext(Dispatchers.Default) {
             withTimeout(10_000L) {
                 coordinator.transferState.first { it.initialSyncState == null }
             }
         }
 
-        // FTS5 index was updated with the new feed's Display Title ("新星云技术周刊")
-        val ftsMatches = localDataSource.observePagedSearchResults("新星云技术周刊").asSnapshot()
-        assertEquals(2, ftsMatches.size)
-        assertTrue(ftsMatches.any { it.article.title == "离线阅读器架构笔记" && it.article.isStarred })
-        assertTrue(ftsMatches.any { it.article.title == "首轮同步新文章" })
+        // Initial sync deduplicated cleanly and refreshed FTS5 with the remote feed title
+        val ftsAfterInitialSync = localDataSource.observePagedSearchResults("首轮同步后远端标题").asSnapshot()
+        assertEquals(2, ftsAfterInitialSync.size)
+        assertTrue(ftsAfterInitialSync.any { it.article.title == "离线阅读器架构笔记" && it.article.isStarred })
+        assertTrue(ftsAfterInitialSync.any { it.article.title == "首轮同步新文章" })
 
         // Now test offline import in the same Room database -> stays Healthy and defers sync
         networkFlow.value = NetworkStatus.OFFLINE

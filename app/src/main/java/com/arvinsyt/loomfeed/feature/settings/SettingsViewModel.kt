@@ -8,13 +8,12 @@ import com.arvinsyt.loomfeed.core.data.OpmlTransferCoordinator
 import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
 import com.arvinsyt.loomfeed.core.model.ImageCacheManager
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
+import com.arvinsyt.loomfeed.core.model.OpmlExportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlExportResult
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ThemeMode
 import com.arvinsyt.loomfeed.core.model.UserPreferences
-import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -62,7 +61,7 @@ sealed interface SettingsSnackbarMessage {
     @Immutable
     data class OpmlExportFailed(
         override val id: Long,
-        val code: OpmlErrorCode,
+        val code: OpmlExportErrorCode,
     ) : SettingsSnackbarMessage
 }
 
@@ -337,15 +336,8 @@ class SettingsViewModel(
         }
     }
 
-    fun importOpml(openInputStream: () -> InputStream?) {
-        opmlTransferCoordinator.startImport(openInputStream)
-    }
-
-    fun suggestedOpmlExportFileName(): String =
-        opmlTransferCoordinator.suggestedExportFileName()
-
     fun exportOpml(openOutputStream: () -> OutputStream?) {
-        if (!uiState.value.canExportOpml) return
+        if (localState.value.isExportingOpml) return
         localState.update { it.copy(isExportingOpml = true) }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var exportResult: OpmlExportResult? = null

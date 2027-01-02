@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
 import com.arvinsyt.loomfeed.core.model.BackgroundSyncInterval
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
+import com.arvinsyt.loomfeed.core.model.OpmlExportErrorCode
 import com.arvinsyt.loomfeed.core.model.ReadRetentionPolicy
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ThemeMode
@@ -799,10 +799,9 @@ private fun formatSettingsSnackbarMessage(message: SettingsSnackbarMessage): Str
     is SettingsSnackbarMessage.OpmlExported ->
         stringResource(R.string.snackbar_opml_exported, message.feedCount)
 
-    is SettingsSnackbarMessage.OpmlExportFailed -> if (message.code == OpmlErrorCode.NO_ACTIVE_FEEDS) {
-        stringResource(R.string.snackbar_opml_export_no_feeds)
-    } else {
-        stringResource(R.string.snackbar_opml_export_failed)
+    is SettingsSnackbarMessage.OpmlExportFailed -> when (message.code) {
+        OpmlExportErrorCode.NO_ACTIVE_FEEDS -> stringResource(R.string.snackbar_opml_export_no_feeds)
+        OpmlExportErrorCode.WRITE_FAILED -> stringResource(R.string.snackbar_opml_export_failed)
     }
 }
 

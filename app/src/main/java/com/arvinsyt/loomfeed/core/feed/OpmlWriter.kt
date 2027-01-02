@@ -31,14 +31,13 @@ object OpmlWriter {
         document: OpmlExportDocument,
         outputStream: OutputStream,
         createdAt: Instant,
-        title: String = DEFAULT_TITLE,
     ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, Charsets.UTF_8))
         writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         writer.write("<opml version=\"2.0\">\n")
         writer.write("  <head>\n")
         writer.write("    <title>")
-        writer.write(escapeXmlText(title))
+        writer.write(escapeXmlText(DEFAULT_TITLE))
         writer.write("</title>\n")
         writer.write("    <dateCreated>")
         writer.write(escapeXmlText(RFC_1123_UTC_FORMATTER.format(createdAt)))
@@ -93,11 +92,11 @@ object OpmlWriter {
         writer.write(" />\n")
     }
 
-    private fun escapeXmlText(input: String): String = escapeXml(input, escapeQuotes = false)
+    private fun escapeXmlText(input: String): String = escapeXml(input, isAttribute = false)
 
-    private fun escapeXmlAttribute(input: String): String = escapeXml(input, escapeQuotes = true)
+    private fun escapeXmlAttribute(input: String): String = escapeXml(input, isAttribute = true)
 
-    private fun escapeXml(input: String, escapeQuotes: Boolean): String = buildString(input.length) {
+    private fun escapeXml(input: String, isAttribute: Boolean): String = buildString(input.length) {
         var index = 0
         while (index < input.length) {
             val codePoint = input.codePointAt(index)
@@ -106,21 +105,16 @@ object OpmlWriter {
                 codePoint == '&'.code -> append("&amp;")
                 codePoint == '<'.code -> append("&lt;")
                 codePoint == '>'.code -> append("&gt;")
-                escapeQuotes && codePoint == '"'.code -> append("&quot;")
-                escapeQuotes && codePoint == '\''.code -> append("&apos;")
-                isValidXmlCodePoint(codePoint) -> appendCodePoint(codePoint)
+                isAttribute && codePoint == '"'.code -> append("&quot;")
+                isAttribute && codePoint == '\''.code -> append("&apos;")
+                isAttribute && codePoint == '\t'.code -> append("&#9;")
+                isAttribute && codePoint == '\n'.code -> append("&#10;")
+                isAttribute && codePoint == '\r'.code -> append("&#13;")
+                FeedParsingSupport.isValidXmlCodePoint(codePoint) -> appendCodePoint(codePoint)
             }
             index += charCount
         }
     }
-
-    private fun isValidXmlCodePoint(codePoint: Int): Boolean =
-        codePoint == 0x09 ||
-            codePoint == 0x0A ||
-            codePoint == 0x0D ||
-            (codePoint in 0x20..0xD7FF) ||
-            (codePoint in 0xE000..0xFFFD) ||
-            (codePoint in 0x10000..0x10FFFF)
 
     private const val DEFAULT_TITLE = "Loomfeed Subscriptions"
 }

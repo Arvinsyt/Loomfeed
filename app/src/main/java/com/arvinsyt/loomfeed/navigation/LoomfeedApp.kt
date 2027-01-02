@@ -362,6 +362,8 @@ fun LoomfeedApp(
             settingsRoute = { onNavigateBack ->
                 SettingsRoute(
                     clock = clock,
+                    onImportOpmlClick = { importOpmlLauncher.launch(arrayOf("*/*")) },
+                    suggestedOpmlExportFileName = appContainer.opmlTransferCoordinator::suggestedExportFileName,
                     onNavigateBack = onNavigateBack,
                 )
             },

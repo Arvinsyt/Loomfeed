@@ -26,6 +26,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun SettingsRoute(
     clock: Clock,
+    onImportOpmlClick: () -> Unit,
+    suggestedOpmlExportFileName: () -> String,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -43,15 +45,6 @@ internal fun SettingsRoute(
     )
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     var nowEpochMillis by remember { mutableLongStateOf(clock.now().toEpochMilli()) }
-
-    val importOpmlLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            val resolver = context.contentResolver
-            settingsViewModel.importOpml { resolver.openInputStream(uri) }
-        }
-    }
 
     val exportOpmlLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(OPML_EXPORT_MIME_TYPE),
@@ -83,7 +76,13 @@ internal fun SettingsRoute(
         settingsViewModel.refreshImageCacheSize()
     }
 
-    val callbacks = remember(settingsViewModel, onNavigateBack, importOpmlLauncher, exportOpmlLauncher) {
+    val callbacks = remember(
+        settingsViewModel,
+        onNavigateBack,
+        onImportOpmlClick,
+        suggestedOpmlExportFileName,
+        exportOpmlLauncher,
+    ) {
         SettingsScreenCallbacks(
             onNavigateBack = onNavigateBack,
             onOpenPicker = settingsViewModel::openPicker,
@@ -104,10 +103,10 @@ internal fun SettingsRoute(
             onRequestClearImageCache = settingsViewModel::requestClearImageCache,
             onConfirmClearImageCache = settingsViewModel::confirmClearImageCache,
             onDismissClearImageCache = settingsViewModel::dismissClearImageCacheDialog,
-            onImportOpmlClick = { importOpmlLauncher.launch(arrayOf("*/*")) },
+            onImportOpmlClick = onImportOpmlClick,
             onExportOpmlClick = {
                 if (settingsViewModel.uiState.value.canExportOpml) {
-                    exportOpmlLauncher.launch(settingsViewModel.suggestedOpmlExportFileName())
+                    exportOpmlLauncher.launch(suggestedOpmlExportFileName())
                 }
             },
             onOpenLicenses = settingsViewModel::openLicensesDialog,

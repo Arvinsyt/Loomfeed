@@ -12,7 +12,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.arvinsyt.loomfeed.core.designsystem.LoomfeedTheme
 import com.arvinsyt.loomfeed.core.model.ArticleListItem
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
+import com.arvinsyt.loomfeed.core.model.OpmlImportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlImportResult
 import com.arvinsyt.loomfeed.core.model.OpmlInitialSyncState
 import com.arvinsyt.loomfeed.core.model.OpmlTransferUiState
@@ -74,7 +74,6 @@ class OpmlTransferUiTest {
                 invalidCount = 1,
                 reattachedDetachedCount = 1,
                 initialSyncStarted = true,
-                importedFeedIds = listOf(1L, 2L, 3L, 4L),
             ),
             initialSyncState = OpmlInitialSyncState(
                 totalCount = 4,
@@ -96,7 +95,7 @@ class OpmlTransferUiTest {
 
         // 3. Offline summary & 5 MB error dialog
         transferState = OpmlTransferUiState(
-            importError = OpmlImportResult.Failure(OpmlErrorCode.FILE_TOO_LARGE),
+            importError = OpmlImportResult.Failure(OpmlImportErrorCode.FILE_TOO_LARGE),
         )
         composeRule.onNodeWithText("无法导入 OPML").assertIsDisplayed()
         composeRule.onNodeWithText("所选 OPML 文件超过 5 MB 上限，无法导入。").assertIsDisplayed()

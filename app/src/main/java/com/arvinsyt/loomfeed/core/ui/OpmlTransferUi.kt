@@ -26,7 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.arvinsyt.loomfeed.R
-import com.arvinsyt.loomfeed.core.model.OpmlErrorCode
+import com.arvinsyt.loomfeed.core.model.OpmlImportErrorCode
 import com.arvinsyt.loomfeed.core.model.OpmlInitialSyncState
 import com.arvinsyt.loomfeed.core.model.OpmlTransferUiState
 
@@ -48,7 +48,7 @@ fun OpmlInitialSyncProgressBar(
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -189,12 +189,9 @@ fun OpmlTransferDialogsHost(
     val error = state.importError
     if (error != null) {
         val messageRes = when (error.code) {
-            OpmlErrorCode.FILE_TOO_LARGE -> R.string.opml_error_file_too_large
-            OpmlErrorCode.INVALID_FORMAT -> R.string.opml_error_invalid_format
-            OpmlErrorCode.READ_FAILED,
-            OpmlErrorCode.WRITE_FAILED,
-            OpmlErrorCode.NO_ACTIVE_FEEDS,
-            -> R.string.opml_error_read_failed
+            OpmlImportErrorCode.FILE_TOO_LARGE -> R.string.opml_error_file_too_large
+            OpmlImportErrorCode.INVALID_FORMAT -> R.string.opml_error_invalid_format
+            OpmlImportErrorCode.READ_FAILED -> R.string.opml_error_read_failed
         }
         AlertDialog(
             onDismissRequest = onDismissError,

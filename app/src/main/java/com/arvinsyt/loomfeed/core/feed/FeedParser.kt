@@ -28,7 +28,7 @@ class FeedParser(
             contentTypeCharset = contentTypeCharset,
             extractDeclaredCharset = { raw ->
                 val prologProbe = String(raw, 0, minOf(raw.size, 512), Charsets.ISO_8859_1)
-                XML_ENCODING_REGEX.find(prologProbe)?.groupValues?.getOrNull(1)
+                FeedParsingSupport.XML_ENCODING_REGEX.find(prologProbe)?.groupValues?.getOrNull(1)
             },
         )
         val trimmedDecoded = decoded.trimStart()
@@ -1000,13 +1000,7 @@ class FeedParser(
             var index = 0
             while (index < input.length) {
                 val codePoint = input.codePointAt(index)
-                val valid = codePoint == 0x09 ||
-                    codePoint == 0x0A ||
-                    codePoint == 0x0D ||
-                    (codePoint in 0x20..0xD7FF) ||
-                    (codePoint in 0xE000..0xFFFD) ||
-                    (codePoint in 0x10000..0x10FFFF)
-                if (valid) {
+                if (FeedParsingSupport.isValidXmlCodePoint(codePoint)) {
                     appendCodePoint(codePoint)
                 }
                 index += Character.charCount(codePoint)
@@ -1044,7 +1038,6 @@ class FeedParser(
         const val RSS10_NAMESPACE = "http://purl.org/rss/1.0/"
         const val RSS090_NAMESPACE = "http://my.netscape.com/rdf/simple/0.9/"
         const val RDF_NAMESPACE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-        val XML_ENCODING_REGEX = Regex("""<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         val STRAY_AMPERSAND_REGEX = Regex("""&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)""")
     }
 }
