@@ -37,7 +37,7 @@ Non-obvious API differences from Room 2.x and Material 3 1.3.x that do not show 
 
 ## Coil 3 (`coil3:3.6.3`) & WebView (`androidx.webkit:1.17.1`)
 
-- **Freezing GIFs on frame 0 under Reduce Motion**: `coil-gif`'s `repeatCount(0)` means zero repeats (plays the animation once and stops on the last frame). Force static frame-0 decoding with `decoderFactory(BitmapFactoryDecoder.Factory())` on `ImageRequest`.
+- **Freezing GIFs on frame 0 under Reduce Motion**: `coil-gif`'s `repeatCount(0)` means zero repeats (plays the animation once and stops on the last frame). Force static frame-0 decoding with `decoderFactory(BitmapFactoryDecoder.Factory())` on `ImageRequest`, and pair it with `memoryCacheKeyExtra(...)` because Coil 3 excludes `decoderFactory` from `MemoryCache.Key` (otherwise runtime Reduce Motion toggles collide with cached animated drawables).
 - **`CachePolicy.DISABLED` (`only-if-cached`) in Coil 3**: On a disk-cache miss, Coil 3 `NetworkFetcher` still invokes the OkHttp client with `Cache-Control: only-if-cached, max-stale=2147483647`. `LoomfeedHttpClientFactory.createCoilClient` short-circuits `request.cacheControl.onlyIfCached` with `504` before downstream application interceptors or network I/O run.
 - **`DiskCache.Builder.maxSizePercent` floor**: Coil 3 defaults `minimumMaxSizeBytes` to `10 MB` (which exceeds a 5% cap below `200 MB` free space) and requires `> 0`; pass `minimumMaxSizeBytes(1L)` when enforcing a strict percentage ceiling.
 - **Offline `AsyncImage` seeding in Compose UI tests**: Writing only `editor.data` to Coil's `DiskCache` without HTTP `editor.metadata` makes `OkHttpNetworkFetcher` reject the cache entry and attempt network I/O. Seed `SingletonImageLoader.get(context).memoryCache` with `MemoryCache.Key(url)` for offline UI tests, and test `DiskCache` raw-byte readers directly via `DiskCache.openSnapshot(url)`.
@@ -52,3 +52,7 @@ Non-obvious API differences from Room 2.x and Material 3 1.3.x that do not show 
 
 - **`withTimeout` inside `runTest` with real dispatchers**: Inside `runTest`, bare `withTimeout(...)` advances virtual test time and expires immediately before real-dispatcher work (`Dispatchers.IO`, `Dispatchers.Default`, or Room/WorkManager callbacks) completes; wrap real-time waits in `withContext(Dispatchers.Default) { withTimeout(...) { ... } }` or use `runBlocking`.
 - **SAF `CreateDocument` for custom extensions (`.opml`)**: Passing `"text/xml"` or `"application/xml"` makes DocumentsUI append `.xml` onto `.opml` filenames, and some providers reject `"wt"` mode on `openOutputStream`; pass `"text/x-opml"` and fall back from `openOutputStream(uri, "wt")` to `openOutputStream(uri)`.
+
+## AGP 9 (`9.5.3`) R8 Optimization
+
+- **Keep rules source folder**: Enable full Release optimization with `optimization { enable = true }` and place R8 keep rules under `app/src/main/keepRules/*.keep`. `optimization { keepRules { files.add(...) } }` is deprecated in AGP 9.5.3, and `:app:minifyReleaseWithR8` rejects non-`.keep` extensions (such as `.pro`) inside `keepRules` folders.

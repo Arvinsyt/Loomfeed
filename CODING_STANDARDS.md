@@ -32,6 +32,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - When snapping back with underdamped `MotionScheme.expressive()` spatial springs, gate directional reveal backgrounds on the active gesture direction so spring overshoot past `0f` cannot flash the opposite edge's reveal content.
 - When building `remember`-cached objects that hold event callbacks (such as `AnnotatedString` `LinkAnnotation.Clickable`), read callbacks through `rememberUpdatedState` instead of closing over raw lambda parameters so parent recompositions never invoke stale handlers.
 - When coordinating programmatic `LazyListState.scrollToItem` (silent restore or live typography re-anchoring) with `snapshotFlow` observers, seed anchor state immediately after restore, gate observers on `!isParsing` and settled layout keys, and scroll evicted anchor indices back into view before measuring new heights on layout shrink.
+- Key reused per-entity feedback `Animatable`s (such as reader toolbar toggle pulses) on entity identity and reset them to resting scale in `finally` and under Reduce Motion; avoid keying entrance `remember { Animatable(...) }` on runtime-observable flags such as `reduceMotion`, and read live flags inside long-lived `pointerInput` blocks via `rememberUpdatedState`.
 
 ## Navigation 3 State Preservation
 
@@ -39,6 +40,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Guard `NavBackStack.add(target)` with `backStack.lastOrNull() != target` so rapid double-taps cannot push duplicate `NavKey` entries.
 - Consume one-shot UI triggers (such as scroll-to-section or focus requests) via an explicit callback once handled; leaving a non-zero trigger key in parent state replays its `LaunchedEffect` every time `NavDisplay` re-enters the destination and overwrites saved scroll state.
 - Cross-feature navigation passes through `@Serializable` `NavKey` destinations in `navigation/`.
+- Place top-level tab `Scaffold` chrome inside each top-level tab `NavEntry` so `NavDisplay` transitions full-screen scenes cleanly during Predictive Back and push/pop animations, rather than gating an outer `Scaffold`'s top/bottom bars on `backStack.size <= 1`.
 
 ## Coroutines, Concurrency & Text Safety
 
@@ -52,6 +54,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - When nesting concurrency permits (such as per-host and global `Semaphore`s), acquire the narrower per-resource permit before the global permit so queued work for one resource cannot hold global slots and starve others.
 - When scanning bounded streams (such as `5 MB` feeds/OPML or `1 MB` HTML `<head>`), match boundary markers with a fixed-size overlap window instead of copying `ByteArrayOutputStream.toByteArray()` inside the read loop.
 - Iterate by Unicode code points (`codePointAt` + `Character.charCount`), not UTF-16 `Char`, whenever filtering or sanitizing feed or user text so emojis and supplementary CJK characters survive intact.
+- Reserve zero-width space (`\u200B`) URL soft-breaking for non-selectable text surfaces; inside `SelectionContainer`, wrap long URLs with `LineBreak.Simple` so clipboard copies remain clean and valid.
 - Stored `bodyHtml` is sanitized during **Sync** against `xml:base`, `feed.canonicalUrl`, or an empty base URL, which may differ from `article.canonicalLink`; read-time HTML and link consumers (AST parsing, sandboxed table link interception) must tolerate same-host base differences and bare `#fragment` anchors rather than requiring exact `canonicalLink` prefix equality.
 - When wiring a newly populated derived table or index (such as `article_fts`) over an existing Room table on a shipped schema version, provide a migration or idempotent lazy backfill so pre-existing rows from earlier installs stay searchable and consistent.
 
@@ -60,6 +63,7 @@ Judgement-based review standards for Loomfeed. Mechanical rules (package import 
 - Whenever a manifest permission is declared with `maxSdkVersion` for `minSdk = 24` compatibility (e.g. `WRITE_EXTERNAL_STORAGE` on API 24–28), wire the runtime permission request and denial feedback path in the calling UI route.
 - Fullscreen `Dialog(properties = DialogProperties(decorFitsSystemWindows = false))` overlays must sync `WindowInsetsControllerCompat` light/dark status and navigation bar icon appearance to the dialog's surface luminance and restore the previous values on dispose.
 - Gate once-per-process cold-start hooks (such as startup idle maintenance) with a process-scoped `AtomicBoolean` in `AppContainer` rather than `savedInstanceState == null` in `Activity.onCreate`, so cold starts restored after Android process death still run while configuration changes stay skipped.
+- Latch initial `ModalBottomSheet` focus transfer once per entity when observing `sheetState.currentValue` so expanding or dragging the sheet does not re-steal focus; wait for `hostView.hasWindowFocus()` before restoring focus after sheet dismissal, and animate explicit Close buttons via `sheetState.hide()` before invoking `onDismissRequest()`.
 
 ## API Surface & Domain Vocabulary
 

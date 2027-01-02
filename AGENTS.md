@@ -22,7 +22,7 @@ Read `CODING_STANDARDS.md` during code review; mechanical rules live in `Archite
 
 ### Toolchain gotchas
 
-Read `docs/agents/toolchain-gotchas.md` when authoring Room 3 DAOs/migrations, Paging 3 tests, DataStore tests, Compose `TextFieldState` / Material 3 Expressive 1.5.0 / Dialog UI tests, Coil 3, sandboxed WebView, WorkManager, Coroutines `runTest` / SAF document I/O, or MockWebServer HTTP tests.
+Read `docs/agents/toolchain-gotchas.md` when authoring Room 3 DAOs/migrations, Paging 3 tests, DataStore tests, Compose `TextFieldState` / Material 3 Expressive 1.5.0 / Dialog UI tests, Coil 3, sandboxed WebView, WorkManager, Coroutines `runTest` / SAF document I/O, AGP 9 R8 keepRules, or MockWebServer HTTP tests.
 
 ### Android verification
 

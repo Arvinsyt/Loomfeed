@@ -398,6 +398,35 @@ class ArchitectureBoundariesTest {
         )
     }
 
+    @Test
+    fun manifest_enablesPredictiveBackCallback() {
+        val manifestFile = repoRoot.resolve("app/src/main/AndroidManifest.xml")
+        val content = manifestFile.readText()
+        assertTrue(
+            "AndroidManifest.xml must declare android:enableOnBackInvokedCallback=\"true\" so Predictive Back works on Android 13-14",
+            Regex("""android:enableOnBackInvokedCallback\s*=\s*"true"""").containsMatchIn(content),
+        )
+    }
+
+    @Test
+    fun productionCode_pairsBitmapFactoryGifFreezeWithMemoryCacheKeyExtra() {
+        val decoderRegex = Regex("""\bdecoderFactory\s*\(\s*BitmapFactoryDecoder\.Factory\s*\(\s*\)\s*\)""")
+        val cacheKeyExtraRegex = Regex("""\bmemoryCacheKeyExtra\s*\(""")
+        val violations = kotlinFilesIn(mainJavaRoot).mapNotNull { file ->
+            val content = file.readText()
+            if (decoderRegex.containsMatchIn(content) && !cacheKeyExtraRegex.containsMatchIn(content)) {
+                "${file.relativeTo(repoRoot)} uses BitmapFactoryDecoder.Factory() without memoryCacheKeyExtra(...); Coil 3 excludes decoderFactory from MemoryCache.Key"
+            } else {
+                null
+            }
+        }
+
+        assertTrue(
+            "Coil 3 GIF freeze MemoryCache key collisions:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun splitTopLevelArgs(args: String): List<String> {
         val parts = mutableListOf<String>()
         val current = StringBuilder()
