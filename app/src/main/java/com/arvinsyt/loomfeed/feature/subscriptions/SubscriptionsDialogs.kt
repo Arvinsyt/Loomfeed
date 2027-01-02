@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -43,11 +42,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
-import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.model.Feed
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.Folder
 import com.arvinsyt.loomfeed.core.ui.FolderPickerChips
+import com.arvinsyt.loomfeed.core.ui.MotionAwareProgressIndicator
 import com.arvinsyt.loomfeed.core.ui.formatFeedBackoffRemaining
 import com.arvinsyt.loomfeed.core.ui.formatFeedDiagnosticSummary
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
@@ -165,7 +164,6 @@ fun EditFeedModalBottomSheet(
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-    val reduceMotion = LocalReduceMotion.current
     LaunchedEffect(sheetState.currentValue) {
         if (sheetState.currentValue == SheetValue.PartiallyExpanded) {
             sheetState.expand()
@@ -243,19 +241,10 @@ fun EditFeedModalBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.isSubmitting) {
-                    if (reduceMotion) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_refresh),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
+                    MotionAwareProgressIndicator(
+                        staticIconRes = R.drawable.ic_refresh,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Text(text = stringResource(R.string.action_save))
@@ -304,7 +293,6 @@ fun FeedDiagnosticsModalBottomSheet(
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-    val reduceMotion = LocalReduceMotion.current
     LaunchedEffect(sheetState.currentValue) {
         if (sheetState.currentValue == SheetValue.PartiallyExpanded) {
             sheetState.expand()
@@ -495,19 +483,10 @@ fun FeedDiagnosticsModalBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (isRetrying) {
-                    if (reduceMotion) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_refresh),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = colorScheme.onPrimary,
-                        )
-                    }
+                    MotionAwareProgressIndicator(
+                        staticIconRes = R.drawable.ic_refresh,
+                        color = colorScheme.onPrimary,
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = stringResource(R.string.action_retrying_sync))
                 } else {

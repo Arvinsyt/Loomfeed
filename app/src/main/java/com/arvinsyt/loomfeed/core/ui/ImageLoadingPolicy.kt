@@ -40,10 +40,14 @@ fun buildArticleImageRequest(
     .apply {
         if (freezeAnimatedFirstFrame) {
             // Force static bitmap decode so animated GIF/WebP freezes strictly on frame 0
+            // and keep a distinct memory cache key so runtime Reduce Motion toggles never collide.
             decoderFactory(BitmapFactoryDecoder.Factory())
+            memoryCacheKeyExtra(FREEZE_FIRST_FRAME_CACHE_EXTRA_KEY, "1")
         }
     }
     .build()
+
+internal const val FREEZE_FIRST_FRAME_CACHE_EXTRA_KEY = "freeze_first_frame"
 
 fun buildFaviconImageRequest(
     context: Context,

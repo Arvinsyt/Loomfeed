@@ -2,6 +2,7 @@ package com.arvinsyt.loomfeed.navigation
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -507,80 +508,130 @@ internal fun LoomfeedAppContent(
         }
     }
 
+    val openSettingsFromSubscriptions: () -> Unit = {
+        if (settingsRoute != null &&
+            subscriptionsBackStack.lastOrNull() != LoomfeedDestination.Settings
+        ) {
+            subscriptionsBackStack.add(LoomfeedDestination.Settings)
+        }
+    }
+
     val decorators = listOf(
         rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
         rememberViewModelStoreNavEntryDecorator(),
     )
     val provider = entryProvider<NavKey> {
         entry<LoomfeedDestination.Feed>(
-            metadata = navTierMetadata(NavDestinationTier.TOP_LEVEL_TAB),
+            metadata = navTierMetadata(LoomfeedDestination.Feed::class),
         ) {
-            FeedScreen(
-                uiState = feedUiState,
-                articles = feedArticles,
-                nowEpochMillis = nowEpochMillis,
-                onSelectFilter = callbacks.onSelectFilter,
-                onManualSync = callbacks.onManualSync,
-                onAddFeedClick = callbacks.onOpenAddFeedSheet,
-                onImportOpmlClick = callbacks.onImportOpmlClick,
-                onArticleClick = { article ->
-                    callbacks.onArticleClick(article)
-                    openArticleInTab(
-                        TopLevelTab.FEED,
-                        article.id,
-                        ReaderQueueSource.AllArticles(feedUiState.selectedFilter),
-                    )
-                },
-                onArticleLongPress = callbacks.onArticleLongPress,
-                onSwipeToggleRead = callbacks.onSwipeToggleRead,
-                onSwipeToggleStarred = callbacks.onSwipeToggleStarred,
-            )
+            TopLevelTabScaffold(
+                tab = TopLevelTab.FEED,
+                currentTab = currentTab,
+                onSelectTab = { currentTab = it },
+                feedUiState = feedUiState,
+                starredUiState = starredUiState,
+                opmlTransferState = opmlTransferState,
+                snackbarHostState = snackbarHostState,
+                callbacks = callbacks,
+                subscriptionsCallbacks = subscriptionsCallbacks,
+                onOpenSearch = openSearchInTab,
+                onOpenSettings = openSettingsFromSubscriptions,
+            ) {
+                FeedScreen(
+                    uiState = feedUiState,
+                    articles = feedArticles,
+                    nowEpochMillis = nowEpochMillis,
+                    onSelectFilter = callbacks.onSelectFilter,
+                    onManualSync = callbacks.onManualSync,
+                    onAddFeedClick = callbacks.onOpenAddFeedSheet,
+                    onImportOpmlClick = callbacks.onImportOpmlClick,
+                    onArticleClick = { article ->
+                        callbacks.onArticleClick(article)
+                        openArticleInTab(
+                            TopLevelTab.FEED,
+                            article.id,
+                            ReaderQueueSource.AllArticles(feedUiState.selectedFilter),
+                        )
+                    },
+                    onArticleLongPress = callbacks.onArticleLongPress,
+                    onSwipeToggleRead = callbacks.onSwipeToggleRead,
+                    onSwipeToggleStarred = callbacks.onSwipeToggleStarred,
+                )
+            }
         }
         entry<LoomfeedDestination.Starred>(
-            metadata = navTierMetadata(NavDestinationTier.TOP_LEVEL_TAB),
+            metadata = navTierMetadata(LoomfeedDestination.Starred::class),
         ) {
-            StarredScreen(
-                uiState = starredUiState,
-                articles = resolvedStarredArticles,
-                nowEpochMillis = nowEpochMillis,
-                onArticleClick = { article ->
-                    starredCallbacks.onArticleClick(article)
-                    openArticleInTab(
-                        TopLevelTab.STARRED,
-                        article.id,
-                        ReaderQueueSource.StarredArticles,
-                    )
-                },
-                onArticleLongPress = starredCallbacks.onArticleLongPress,
-                onSwipeToggleRead = starredCallbacks.onSwipeToggleRead,
-                onSwipeToggleStarred = starredCallbacks.onSwipeToggleStarred,
-            )
+            TopLevelTabScaffold(
+                tab = TopLevelTab.STARRED,
+                currentTab = currentTab,
+                onSelectTab = { currentTab = it },
+                feedUiState = feedUiState,
+                starredUiState = starredUiState,
+                opmlTransferState = opmlTransferState,
+                snackbarHostState = snackbarHostState,
+                callbacks = callbacks,
+                subscriptionsCallbacks = subscriptionsCallbacks,
+                onOpenSearch = openSearchInTab,
+                onOpenSettings = openSettingsFromSubscriptions,
+            ) {
+                StarredScreen(
+                    uiState = starredUiState,
+                    articles = resolvedStarredArticles,
+                    nowEpochMillis = nowEpochMillis,
+                    onArticleClick = { article ->
+                        starredCallbacks.onArticleClick(article)
+                        openArticleInTab(
+                            TopLevelTab.STARRED,
+                            article.id,
+                            ReaderQueueSource.StarredArticles,
+                        )
+                    },
+                    onArticleLongPress = starredCallbacks.onArticleLongPress,
+                    onSwipeToggleRead = starredCallbacks.onSwipeToggleRead,
+                    onSwipeToggleStarred = starredCallbacks.onSwipeToggleStarred,
+                )
+            }
         }
         entry<LoomfeedDestination.Subscriptions>(
-            metadata = navTierMetadata(NavDestinationTier.TOP_LEVEL_TAB),
+            metadata = navTierMetadata(LoomfeedDestination.Subscriptions::class),
         ) {
-            SubscriptionsScreen(
-                uiState = subscriptionsUiState,
-                onAddFeedClick = callbacks.onOpenAddFeedSheet,
-                onImportOpmlClick = callbacks.onImportOpmlClick,
-                onFolderClick = { folder ->
-                    val target = LoomfeedDestination.FolderArticles(folder.id)
-                    if (subscriptionsBackStack.lastOrNull() != target) {
-                        subscriptionsBackStack.add(target)
-                    }
-                },
-                onRenameFolderClick = subscriptionsCallbacks.onOpenRenameFolder,
-                onDeleteFolderClick = subscriptionsCallbacks.onOpenDeleteFolder,
-                onFeedClick = navigateToFeedArticles,
-                onEditFeedClick = subscriptionsCallbacks.onOpenEditFeed,
-                focusFailingSectionRequestId = focusFailingSectionRequestId,
-                onFocusFailingSectionConsumed = { focusFailingSectionRequestId = 0 },
-                onOpenFeedDiagnostics = { feed -> subscriptionsCallbacks.onOpenFeedDiagnostics(feed.id) },
-                onRetryFeed = { feed -> subscriptionsCallbacks.onRetryFeed(feed.id) },
-            )
+            TopLevelTabScaffold(
+                tab = TopLevelTab.SUBSCRIPTIONS,
+                currentTab = currentTab,
+                onSelectTab = { currentTab = it },
+                feedUiState = feedUiState,
+                starredUiState = starredUiState,
+                opmlTransferState = opmlTransferState,
+                snackbarHostState = snackbarHostState,
+                callbacks = callbacks,
+                subscriptionsCallbacks = subscriptionsCallbacks,
+                onOpenSearch = openSearchInTab,
+                onOpenSettings = openSettingsFromSubscriptions,
+            ) {
+                SubscriptionsScreen(
+                    uiState = subscriptionsUiState,
+                    onAddFeedClick = callbacks.onOpenAddFeedSheet,
+                    onImportOpmlClick = callbacks.onImportOpmlClick,
+                    onFolderClick = { folder ->
+                        val target = LoomfeedDestination.FolderArticles(folder.id)
+                        if (subscriptionsBackStack.lastOrNull() != target) {
+                            subscriptionsBackStack.add(target)
+                        }
+                    },
+                    onRenameFolderClick = subscriptionsCallbacks.onOpenRenameFolder,
+                    onDeleteFolderClick = subscriptionsCallbacks.onOpenDeleteFolder,
+                    onFeedClick = navigateToFeedArticles,
+                    onEditFeedClick = subscriptionsCallbacks.onOpenEditFeed,
+                    focusFailingSectionRequestId = focusFailingSectionRequestId,
+                    onFocusFailingSectionConsumed = { focusFailingSectionRequestId = 0 },
+                    onOpenFeedDiagnostics = { feed -> subscriptionsCallbacks.onOpenFeedDiagnostics(feed.id) },
+                    onRetryFeed = { feed -> subscriptionsCallbacks.onRetryFeed(feed.id) },
+                )
+            }
         }
         entry<LoomfeedDestination.FolderArticles>(
-            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+            metadata = navTierMetadata(LoomfeedDestination.FolderArticles::class),
         ) { key ->
             scopedArticlesRoute?.invoke(
                 ArticleListScope.Folder(key.folderId),
@@ -595,7 +646,7 @@ internal fun LoomfeedAppContent(
             )
         }
         entry<LoomfeedDestination.FeedArticles>(
-            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+            metadata = navTierMetadata(LoomfeedDestination.FeedArticles::class),
         ) { key ->
             scopedArticlesRoute?.invoke(
                 ArticleListScope.Feed(key.feedId),
@@ -610,7 +661,7 @@ internal fun LoomfeedAppContent(
             )
         }
         entry<LoomfeedDestination.ArticleReader>(
-            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+            metadata = navTierMetadata(LoomfeedDestination.ArticleReader::class),
         ) { key ->
             readerRoute?.invoke(
                 key.initialArticleId,
@@ -619,7 +670,7 @@ internal fun LoomfeedAppContent(
             )
         }
         entry<LoomfeedDestination.Search>(
-            metadata = navTierMetadata(NavDestinationTier.SEARCH_VERTICAL),
+            metadata = navTierMetadata(LoomfeedDestination.Search::class),
         ) { key ->
             searchRoute?.invoke(
                 key.scope,
@@ -629,7 +680,7 @@ internal fun LoomfeedAppContent(
             }
         }
         entry<LoomfeedDestination.Settings>(
-            metadata = navTierMetadata(NavDestinationTier.SECONDARY_HORIZONTAL),
+            metadata = navTierMetadata(LoomfeedDestination.Settings::class),
         ) {
             settingsRoute?.invoke(popActiveStack)
         }
@@ -654,196 +705,40 @@ internal fun LoomfeedAppContent(
     val motionScheme = MaterialTheme.motionScheme
     val reduceMotion = LocalReduceMotion.current
 
-    Scaffold(
+    NavDisplay(
+        entries = activeEntries,
+        onBack = {
+            val stack = tabBackStacks.getValue(currentTab)
+            if (stack.size > 1) {
+                stack.removeAt(stack.lastIndex)
+            } else if (currentTab != TopLevelTab.FEED) {
+                currentTab = TopLevelTab.FEED
+            }
+        },
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
-        topBar = {
-            if (isTopLevelRoute) {
-                MediumFlexibleTopAppBar(
-                    title = {
-                        Text(
-                            text = stringResource(currentTab.labelRes),
-                            modifier = Modifier.semantics { heading() },
-                        )
-                    },
-                    actions = {
-                        if (currentTab == TopLevelTab.FEED && feedUiState.canSearch) {
-                            IconButton(
-                                onClick = { openSearchInTab(TopLevelTab.FEED, SearchScope.All) },
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_search),
-                                    contentDescription = stringResource(R.string.cd_search),
-                                )
-                            }
-                        }
-                        if (currentTab == TopLevelTab.FEED && feedUiState.hasActiveFeeds) {
-                            IconButton(
-                                onClick = callbacks.onOpenMarkAllAsRead,
-                                enabled = feedUiState.unreadCount > 0,
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_done_all),
-                                    contentDescription = stringResource(R.string.cd_mark_all_as_read),
-                                )
-                            }
-                        }
-                        if (currentTab == TopLevelTab.FEED) {
-                            IconButton(onClick = callbacks.onOpenAddFeedSheet) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_add),
-                                    contentDescription = stringResource(R.string.cd_add_feed),
-                                )
-                            }
-                        }
-                        if (currentTab == TopLevelTab.STARRED && starredUiState.hasStarredArticles) {
-                            IconButton(
-                                onClick = { openSearchInTab(TopLevelTab.STARRED, SearchScope.Starred) },
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_search),
-                                    contentDescription = stringResource(R.string.cd_search),
-                                )
-                            }
-                        }
-                        if (currentTab == TopLevelTab.SUBSCRIPTIONS) {
-                            IconButton(onClick = subscriptionsCallbacks.onOpenCreateFolder) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_create_new_folder),
-                                    contentDescription = stringResource(R.string.cd_create_folder),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (settingsRoute != null &&
-                                        subscriptionsBackStack.lastOrNull() != LoomfeedDestination.Settings
-                                    ) {
-                                        subscriptionsBackStack.add(LoomfeedDestination.Settings)
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_settings),
-                                    contentDescription = stringResource(R.string.cd_open_settings),
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
-                )
-            }
-        },
-        snackbarHost = {
-            if (isTopLevelRoute) {
-                SnackbarHost(hostState = snackbarHostState)
-            }
-        },
-        bottomBar = {
-            if (isTopLevelRoute) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    TopLevelTab.entries.forEach { tab ->
-                        val selected = tab == currentTab
-                        val label = stringResource(tab.labelRes)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { currentTab = tab },
-                            icon = {
-                                if (tab == TopLevelTab.FEED && feedUiState.unreadCount > 0) {
-                                    val badgeLabel = if (feedUiState.unreadCount > 99) {
-                                        stringResource(R.string.badge_overflow_99)
-                                    } else {
-                                        feedUiState.unreadCount.toString()
-                                    }
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            ) {
-                                                Text(text = badgeLabel)
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(
-                                                id = if (selected) tab.selectedIconRes else tab.unselectedIconRes,
-                                            ),
-                                            contentDescription = null,
-                                        )
-                                    }
-                                } else {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (selected) tab.selectedIconRes else tab.unselectedIconRes,
-                                        ),
-                                        contentDescription = null,
-                                    )
-                                }
-                            },
-                            label = {
-                                Text(text = label)
-                            },
-                        )
-                    }
-                }
-            }
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            val initialSync = opmlTransferState.initialSyncState
-            if (isTopLevelRoute && initialSync != null) {
-                OpmlInitialSyncProgressBar(state = initialSync)
-            }
-            NavDisplay(
-                entries = activeEntries,
-                onBack = {
-                    val stack = tabBackStacks.getValue(currentTab)
-                    if (stack.size > 1) {
-                        stack.removeAt(stack.lastIndex)
-                    } else if (currentTab != TopLevelTab.FEED) {
-                        currentTab = TopLevelTab.FEED
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                transitionSpec = {
-                    buildNavPushTransition(
-                        initialTier = initialState.destinationTier(),
-                        targetTier = targetState.destinationTier(),
-                        motionScheme = motionScheme,
-                        reduceMotion = reduceMotion,
-                    )
-                },
-                popTransitionSpec = {
-                    buildNavPopTransition(
-                        initialTier = initialState.destinationTier(),
-                        targetTier = targetState.destinationTier(),
-                        motionScheme = motionScheme,
-                        reduceMotion = reduceMotion,
-                    )
-                },
-                predictivePopTransitionSpec = { swipeEdge ->
-                    buildNavPredictivePopTransition(
-                        initialTier = initialState.destinationTier(),
-                        targetTier = targetState.destinationTier(),
-                        swipeEdge = swipeEdge,
-                        motionScheme = motionScheme,
-                        reduceMotion = reduceMotion,
-                    )
-                },
+        transitionSpec = {
+            buildNavPushTransition(
+                targetTier = targetState.destinationTier(),
+                motionScheme = motionScheme,
+                reduceMotion = reduceMotion,
             )
-        }
-    }
+        },
+        popTransitionSpec = {
+            buildNavPopTransition(
+                initialTier = initialState.destinationTier(),
+                motionScheme = motionScheme,
+                reduceMotion = reduceMotion,
+            )
+        },
+        predictivePopTransitionSpec = { swipeEdge ->
+            buildNavPredictivePopTransition(
+                initialTier = initialState.destinationTier(),
+                swipeEdge = swipeEdge,
+                motionScheme = motionScheme,
+                reduceMotion = reduceMotion,
+            )
+        },
+    )
 
     LoomfeedModalHost(
         feedUiState = feedUiState,
@@ -861,6 +756,178 @@ internal fun LoomfeedAppContent(
             navigateToFeedArticles(targetFeed)
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TopLevelTabScaffold(
+    tab: TopLevelTab,
+    currentTab: TopLevelTab,
+    onSelectTab: (TopLevelTab) -> Unit,
+    feedUiState: FeedUiState,
+    starredUiState: StarredUiState,
+    opmlTransferState: OpmlTransferUiState,
+    snackbarHostState: SnackbarHostState,
+    callbacks: FeedAppCallbacks,
+    subscriptionsCallbacks: SubscriptionsAppCallbacks,
+    onOpenSearch: (TopLevelTab, SearchScope) -> Unit,
+    onOpenSettings: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            MediumFlexibleTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                actions = {
+                    if (tab == TopLevelTab.FEED && feedUiState.canSearch) {
+                        IconButton(
+                            onClick = { onOpenSearch(TopLevelTab.FEED, SearchScope.All) },
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_search),
+                                contentDescription = stringResource(R.string.cd_search),
+                            )
+                        }
+                    }
+                    if (tab == TopLevelTab.FEED && feedUiState.hasActiveFeeds) {
+                        IconButton(
+                            onClick = callbacks.onOpenMarkAllAsRead,
+                            enabled = feedUiState.unreadCount > 0,
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_done_all),
+                                contentDescription = stringResource(R.string.cd_mark_all_as_read),
+                            )
+                        }
+                    }
+                    if (tab == TopLevelTab.FEED) {
+                        IconButton(onClick = callbacks.onOpenAddFeedSheet) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_add),
+                                contentDescription = stringResource(R.string.cd_add_feed),
+                            )
+                        }
+                    }
+                    if (tab == TopLevelTab.STARRED && starredUiState.hasStarredArticles) {
+                        IconButton(
+                            onClick = { onOpenSearch(TopLevelTab.STARRED, SearchScope.Starred) },
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_search),
+                                contentDescription = stringResource(R.string.cd_search),
+                            )
+                        }
+                    }
+                    if (tab == TopLevelTab.SUBSCRIPTIONS) {
+                        IconButton(onClick = subscriptionsCallbacks.onOpenCreateFolder) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_create_new_folder),
+                                contentDescription = stringResource(R.string.cd_create_folder),
+                            )
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_settings),
+                                contentDescription = stringResource(R.string.cd_open_settings),
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            )
+        },
+        snackbarHost = {
+            if (tab == currentTab) {
+                SnackbarHost(hostState = snackbarHostState)
+            }
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                TopLevelTab.entries.forEach { destinationTab ->
+                    val selected = destinationTab == tab
+                    val label = stringResource(destinationTab.labelRes)
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { onSelectTab(destinationTab) },
+                        icon = {
+                            if (destinationTab == TopLevelTab.FEED && feedUiState.unreadCount > 0) {
+                                val badgeLabel = if (feedUiState.unreadCount > 99) {
+                                    stringResource(R.string.badge_overflow_99)
+                                } else {
+                                    feedUiState.unreadCount.toString()
+                                }
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        ) {
+                                            Text(text = badgeLabel)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (selected) {
+                                                destinationTab.selectedIconRes
+                                            } else {
+                                                destinationTab.unselectedIconRes
+                                            },
+                                        ),
+                                        contentDescription = null,
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (selected) {
+                                            destinationTab.selectedIconRes
+                                        } else {
+                                            destinationTab.unselectedIconRes
+                                        },
+                                    ),
+                                    contentDescription = null,
+                                )
+                            }
+                        },
+                        label = {
+                            Text(text = label)
+                        },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            val initialSync = opmlTransferState.initialSyncState
+            if (initialSync != null) {
+                OpmlInitialSyncProgressBar(state = initialSync)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                content()
+            }
+        }
+    }
 }
 
 @Composable

@@ -76,6 +76,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -108,6 +109,7 @@ import com.arvinsyt.loomfeed.core.ui.FeedFaviconOrMonogram
 import com.arvinsyt.loomfeed.core.ui.FullscreenImageViewerDialog
 import com.arvinsyt.loomfeed.core.ui.ReaderTypographyBottomSheet
 import com.arvinsyt.loomfeed.core.ui.formatRelativeTime
+import com.arvinsyt.loomfeed.core.ui.insertUrlSoftBreaks
 import com.arvinsyt.loomfeed.core.ui.toComposeFontFamily
 import kotlin.math.roundToInt
 
@@ -212,16 +214,33 @@ fun ReaderScreen(
 
     val activeArticle = uiState.article
     val listState = key(activeArticle?.id) { rememberLazyListState() }
+    val hostView = LocalView.current
     val readerBodyFocusRequester = remember(activeArticle?.id) { FocusRequester() }
+    val blockFocusRequesters = remember(activeArticle?.id) { mutableMapOf<Int, FocusRequester>() }
+    var lastFootnoteBlockIndex by remember(activeArticle?.id) { mutableStateOf<Int?>(null) }
     var hadActiveFootnote by remember(activeArticle?.id) { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.activeFootnote) {
+    LaunchedEffect(activeArticle?.id, uiState.activeFootnote) {
         if (uiState.activeFootnote != null) {
             hadActiveFootnote = true
         } else if (hadActiveFootnote) {
             hadActiveFootnote = false
+            // Wait for the dismissed ModalBottomSheet dialog window to return window focus to the host Activity
+            var waitedFrames = 0
+            while (!hostView.hasWindowFocus() && waitedFrames < WINDOW_FOCUS_WAIT_MAX_FRAMES) {
+                withFrameNanos { }
+                waitedFrames += 1
+            }
             withFrameNanos { }
-            runCatching { readerBodyFocusRequester.requestFocus() }
+            val targetRequester = lastFootnoteBlockIndex?.let { blockFocusRequesters[it] }
+            lastFootnoteBlockIndex = null
+            val focusedBlock = targetRequester != null && runCatching {
+                targetRequester.requestFocus()
+                true
+            }.getOrDefault(false)
+            if (!focusedBlock) {
+                runCatching { readerBodyFocusRequester.requestFocus() }
+            }
         }
     }
     val isScrolledAway by remember(listState) {
@@ -585,17 +604,26 @@ fun ReaderScreen(
                     itemsIndexed(
                         items = blocks,
                         key = { index, _ -> "block_${activeArticle.id}_$index" },
-                    ) { _, block ->
+                    ) { blockIndex, block ->
+                        val blockRequester = remember(activeArticle.id, blockIndex) {
+                            blockFocusRequesters.getOrPut(blockIndex) { FocusRequester() }
+                        }
                         ArticleBodyBlockView(
                             block = block,
                             bodyTextStyle = bodyTextStyle,
                             onOpenLink = callbacks.onOpenLink,
-                            onOpenFootnote = callbacks.onOpenFootnote,
+                            onOpenFootnote = { footnoteId ->
+                                lastFootnoteBlockIndex = blockIndex
+                                callbacks.onOpenFootnote(footnoteId)
+                            },
                             onCodeCopied = callbacks.onCodeCopied,
                             onOpenComplexTable = callbacks.onOpenComplexTable,
                             onOpenImage = callbacks.onOpenImage,
                             onLongPressImage = { imageBlock -> callbacks.onLongPressImage(imageBlock.toGalleryImage()) },
-                            modifier = Modifier.padding(horizontal = READER_HORIZONTAL_MARGIN),
+                            modifier = Modifier
+                                .padding(horizontal = READER_HORIZONTAL_MARGIN)
+                                .focusRequester(blockRequester)
+                                .focusable(),
                         )
                     }
                 } else if (!uiState.isParsingBody) {
@@ -663,6 +691,7 @@ fun ReaderScreen(
                     .padding(bottom = 16.dp),
             ) {
                 ReaderImmersiveFloatingToolbar(
+                    articleId = activeArticle.id,
                     isRead = activeArticle.isRead,
                     isStarred = activeArticle.isStarred,
                     isTypographySheetOpen = uiState.isTypographySheetOpen,
@@ -822,7 +851,7 @@ private fun PaperJournalHeader(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = article.title,
+            text = insertUrlSoftBreaks(article.title),
             style = typography.headlineSmallEmphasized.copy(fontFamily = titleFontFamily),
             color = colorScheme.onSurface,
             modifier = Modifier
@@ -941,7 +970,10 @@ private fun ArticleEndZone(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (displayHost != null) {
-                        stringResource(R.string.reader_open_original_with_host, displayHost)
+                        stringResource(
+                            R.string.reader_open_original_with_host,
+                            insertUrlSoftBreaks(displayHost),
+                        )
                     } else {
                         stringResource(R.string.reader_open_original)
                     },
@@ -1045,7 +1077,7 @@ private fun ArticleNeighborCard(
                 }
             }
             Text(
-                text = title,
+                text = insertUrlSoftBreaks(title),
                 style = MaterialTheme.typography.titleSmall,
                 color = titleColor,
                 textAlign = textAlign,
@@ -1074,6 +1106,7 @@ private val TOOLBAR_REVEAL_SCROLL_THRESHOLD = 24.dp
 private const val TOP_BAR_ELEVATE_OFFSET_PX = 16
 private val DetachedChipShape = RoundedCornerShape(6.dp)
 private val EndZoneButtonShape = RoundedCornerShape(16.dp)
+private const val WINDOW_FOCUS_WAIT_MAX_FRAMES = 30
 internal const val READER_BODY_FOCUS_TARGET_TAG = "reader_body_focus_target"
 
 @LoomfeedScreenPreviews

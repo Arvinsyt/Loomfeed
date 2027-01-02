@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,9 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -37,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -47,7 +43,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
-import com.arvinsyt.loomfeed.core.designsystem.LocalReduceMotion
 import com.arvinsyt.loomfeed.core.model.DiscoveredFeedCandidate
 import com.arvinsyt.loomfeed.core.model.FeedErrorCode
 import com.arvinsyt.loomfeed.core.model.Folder
@@ -93,7 +88,6 @@ fun AddFeedModalBottomSheet(
     onSelectFolder: (Long?) -> Unit = {},
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-    val reduceMotion = LocalReduceMotion.current
     val errorText = state.errorCode?.let { formatFeedErrorMessage(it, state.errorDetail) }
     LaunchedEffect(sheetState.currentValue, state.hasCandidates) {
         if (state.hasCandidates && sheetState.currentValue == SheetValue.PartiallyExpanded) {
@@ -156,19 +150,10 @@ fun AddFeedModalBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (state.isDiscovering) {
-                        if (reduceMotion) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_search),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        } else {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        }
+                        MotionAwareProgressIndicator(
+                            staticIconRes = R.drawable.ic_search,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(R.string.action_discovering_feeds))
                     } else {
@@ -218,19 +203,10 @@ fun AddFeedModalBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (state.isSubmitting) {
-                        if (reduceMotion) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_empty_rss),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        } else {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        }
+                        MotionAwareProgressIndicator(
+                            staticIconRes = R.drawable.ic_empty_rss,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(R.string.action_subscribing))
                     } else if (state.selectedCount > 0) {

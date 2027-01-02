@@ -28,6 +28,7 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +50,7 @@ import com.arvinsyt.loomfeed.core.designsystem.LoomfeedLightColorScheme
 import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
 import com.arvinsyt.loomfeed.core.model.UserPreferences
+import kotlinx.coroutines.launch
 
 fun ReaderFontFamily.toComposeFontFamily(): FontFamily = when (this) {
     ReaderFontFamily.SANS -> FontFamily.SansSerif
@@ -70,6 +72,7 @@ fun ReaderTypographyBottomSheet(
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
 
@@ -108,7 +111,12 @@ fun ReaderTypographyBottomSheet(
                     modifier = Modifier.semantics { heading() },
                 )
                 TextButton(
-                    onClick = onDismissRequest,
+                    onClick = {
+                        scope.launch {
+                            runCatching { sheetState.hide() }
+                            onDismissRequest()
+                        }
+                    },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(text = stringResource(R.string.reader_action_close))

@@ -17,9 +17,10 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.Scene
 import androidx.navigationevent.NavigationEvent
 import kotlin.math.roundToInt
+import kotlin.reflect.KClass
 
-internal const val NAV_TIER_METADATA_KEY: String = "loomfeed_nav_tier"
-internal const val PREDICTIVE_BACK_TARGET_SCALE: Float = 0.92f
+private const val NAV_TIER_METADATA_KEY: String = "loomfeed_nav_tier"
+private const val PREDICTIVE_BACK_TARGET_SCALE: Float = 0.92f
 private const val HORIZONTAL_PUSH_SLIDE_FRACTION: Float = 0.24f
 private const val HORIZONTAL_PARALLAX_FRACTION: Float = 0.08f
 private const val PREDICTIVE_EXIT_SLIDE_FRACTION: Float = 0.16f
@@ -39,35 +40,35 @@ internal enum class NavTransitionStyle {
     SEARCH_VERTICAL,
 }
 
-internal fun LoomfeedDestination.transitionTier(): NavDestinationTier = when (this) {
-    LoomfeedDestination.Feed,
-    LoomfeedDestination.Starred,
-    LoomfeedDestination.Subscriptions,
-    -> NavDestinationTier.TOP_LEVEL_TAB
+internal fun destinationTierFor(destinationClass: KClass<out LoomfeedDestination>): NavDestinationTier =
+    when (destinationClass) {
+        LoomfeedDestination.Feed::class,
+        LoomfeedDestination.Starred::class,
+        LoomfeedDestination.Subscriptions::class,
+        -> NavDestinationTier.TOP_LEVEL_TAB
 
-    is LoomfeedDestination.FolderArticles,
-    is LoomfeedDestination.FeedArticles,
-    is LoomfeedDestination.ArticleReader,
-    LoomfeedDestination.Settings,
-    -> NavDestinationTier.SECONDARY_HORIZONTAL
+        LoomfeedDestination.FolderArticles::class,
+        LoomfeedDestination.FeedArticles::class,
+        LoomfeedDestination.ArticleReader::class,
+        LoomfeedDestination.Settings::class,
+        -> NavDestinationTier.SECONDARY_HORIZONTAL
 
-    is LoomfeedDestination.Search -> NavDestinationTier.SEARCH_VERTICAL
-}
+        LoomfeedDestination.Search::class -> NavDestinationTier.SEARCH_VERTICAL
 
-internal fun navTierMetadata(tier: NavDestinationTier): Map<String, Any> =
-    mapOf(NAV_TIER_METADATA_KEY to tier)
+        else -> NavDestinationTier.TOP_LEVEL_TAB
+    }
+
+internal fun navTierMetadata(destinationClass: KClass<out LoomfeedDestination>): Map<String, Any> =
+    mapOf(NAV_TIER_METADATA_KEY to destinationTierFor(destinationClass))
 
 internal fun Scene<NavKey>.destinationTier(): NavDestinationTier? =
     entries.lastOrNull()?.metadata?.get(NAV_TIER_METADATA_KEY) as? NavDestinationTier
 
 internal fun classifyNavTransition(
-    initialTier: NavDestinationTier?,
-    targetTier: NavDestinationTier?,
-    isPop: Boolean,
+    drivingTier: NavDestinationTier?,
     reduceMotion: Boolean,
 ): NavTransitionStyle {
     if (reduceMotion) return NavTransitionStyle.INSTANT
-    val drivingTier = if (isPop) initialTier else targetTier
     return when (drivingTier) {
         NavDestinationTier.SEARCH_VERTICAL -> NavTransitionStyle.SEARCH_VERTICAL
         NavDestinationTier.SECONDARY_HORIZONTAL -> NavTransitionStyle.HORIZONTAL_SLIDE
@@ -79,18 +80,10 @@ internal fun classifyNavTransition(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal fun buildNavPushTransition(
-    initialTier: NavDestinationTier?,
     targetTier: NavDestinationTier?,
     motionScheme: MotionScheme,
     reduceMotion: Boolean,
-): ContentTransform = when (
-    classifyNavTransition(
-        initialTier = initialTier,
-        targetTier = targetTier,
-        isPop = false,
-        reduceMotion = reduceMotion,
-    )
-) {
+): ContentTransform = when (classifyNavTransition(drivingTier = targetTier, reduceMotion = reduceMotion)) {
     NavTransitionStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
 
     NavTransitionStyle.TAB_CROSSFADE ->
@@ -119,17 +112,9 @@ internal fun buildNavPushTransition(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal fun buildNavPopTransition(
     initialTier: NavDestinationTier?,
-    targetTier: NavDestinationTier?,
     motionScheme: MotionScheme,
     reduceMotion: Boolean,
-): ContentTransform = when (
-    classifyNavTransition(
-        initialTier = initialTier,
-        targetTier = targetTier,
-        isPop = true,
-        reduceMotion = reduceMotion,
-    )
-) {
+): ContentTransform = when (classifyNavTransition(drivingTier = initialTier, reduceMotion = reduceMotion)) {
     NavTransitionStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
 
     NavTransitionStyle.TAB_CROSSFADE ->
@@ -158,18 +143,10 @@ internal fun buildNavPopTransition(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal fun buildNavPredictivePopTransition(
     initialTier: NavDestinationTier?,
-    targetTier: NavDestinationTier?,
     swipeEdge: Int,
     motionScheme: MotionScheme,
     reduceMotion: Boolean,
-): ContentTransform = when (
-    classifyNavTransition(
-        initialTier = initialTier,
-        targetTier = targetTier,
-        isPop = true,
-        reduceMotion = reduceMotion,
-    )
-) {
+): ContentTransform = when (classifyNavTransition(drivingTier = initialTier, reduceMotion = reduceMotion)) {
     NavTransitionStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
 
     NavTransitionStyle.TAB_CROSSFADE ->

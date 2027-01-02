@@ -22,7 +22,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,9 +36,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import com.arvinsyt.loomfeed.R
 import com.arvinsyt.loomfeed.core.feed.ArticleFootnote
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,8 +50,10 @@ internal fun FootnotePreviewBottomSheet(
     onDismissRequest: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val sheetFocusRequester = remember(footnote.id) { FocusRequester() }
+    var hasMovedInitialFocus by remember(footnote.id) { mutableStateOf(false) }
     val annotated = rememberRichTextAnnotatedString(
         richText = footnote.content,
         onOpenLink = onOpenLink,
@@ -53,7 +61,8 @@ internal fun FootnotePreviewBottomSheet(
     )
 
     LaunchedEffect(footnote.id, sheetState.currentValue) {
-        if (sheetState.currentValue != SheetValue.Hidden) {
+        if (!hasMovedInitialFocus && sheetState.currentValue != SheetValue.Hidden) {
+            hasMovedInitialFocus = true
             withFrameNanos { }
             runCatching { sheetFocusRequester.requestFocus() }
         }
@@ -87,7 +96,12 @@ internal fun FootnotePreviewBottomSheet(
                     modifier = Modifier.semantics { heading() },
                 )
                 TextButton(
-                    onClick = onDismissRequest,
+                    onClick = {
+                        scope.launch {
+                            runCatching { sheetState.hide() }
+                            onDismissRequest()
+                        }
+                    },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(text = stringResource(R.string.reader_action_close))
@@ -99,7 +113,7 @@ internal fun FootnotePreviewBottomSheet(
             SelectionContainer {
                 Text(
                     text = annotated,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Simple),
                     color = colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()

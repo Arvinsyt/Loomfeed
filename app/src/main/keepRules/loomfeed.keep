@@ -3,17 +3,15 @@
 # Preserve source file names and line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# kotlinx.serialization (Navigation 3 NavKey state restoration & JSON Feed DTOs)
+# kotlinx.serialization (Navigation 3 NavKey state restoration)
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault
 -keep,includedescriptorclasses class com.arvinsyt.loomfeed.navigation.LoomfeedDestination** { *; }
 -keep,includedescriptorclasses class com.arvinsyt.loomfeed.core.model.ReaderQueueSource** { *; }
 -keep,includedescriptorclasses class com.arvinsyt.loomfeed.core.model.SearchScope** { *; }
 -keep,includedescriptorclasses class com.arvinsyt.loomfeed.core.model.FeedFilter { *; }
--keep,includedescriptorclasses class com.arvinsyt.loomfeed.core.feed.JsonFeed* { *; }
 
-# Room 3 generated database implementations & RoomDatabaseConstructor
+# Room 3 generated database implementations
 -keep class com.arvinsyt.loomfeed.core.database.LoomfeedDatabase* { *; }
--keep class * implements androidx.room3.RoomDatabaseConstructor { *; }
 
 # Bundled SQLite JNI bindings
 -keep class androidx.sqlite.driver.bundled.** { *; }

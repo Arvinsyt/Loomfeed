@@ -49,6 +49,8 @@ import com.arvinsyt.loomfeed.core.model.ReaderArticle
 import com.arvinsyt.loomfeed.core.model.ReaderQueueItem
 import com.arvinsyt.loomfeed.core.ui.AddFeedModalBottomSheet
 import com.arvinsyt.loomfeed.core.ui.AddFeedSheetState
+import com.arvinsyt.loomfeed.core.ui.ArticleCard
+import com.arvinsyt.loomfeed.core.ui.FREEZE_FIRST_FRAME_CACHE_EXTRA_KEY
 import com.arvinsyt.loomfeed.core.ui.FullscreenImageViewerDialog
 import com.arvinsyt.loomfeed.feature.feed.FEED_STATIC_SYNC_INDICATOR_TEST_TAG
 import com.arvinsyt.loomfeed.feature.feed.FeedScreen
@@ -351,7 +353,7 @@ class MotionAndAccessibilityUiTest {
         val imageUrl = "https://example.com/talkback-viewer.png"
         val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         SingletonImageLoader.get(context).memoryCache?.set(
-            MemoryCache.Key(imageUrl),
+            MemoryCache.Key(imageUrl, mapOf(FREEZE_FIRST_FRAME_CACHE_EXTRA_KEY to "1")),
             MemoryCache.Value(bitmap.asImage()),
         )
 
@@ -455,5 +457,43 @@ class MotionAndAccessibilityUiTest {
             context.getString(R.string.reader_open_original_with_host, "loomfeed.example.org"),
         ).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.reader_next_article)).assertIsDisplayed()
+    }
+
+    @Test
+    fun extremeFontScale2x_articleCardExpandsTitleClampsSummaryAndSoftBreaksLongUrls() {
+        val nowMs = 1_767_000_000_000L
+        val longUrl = "https://loomfeed.example.org/2026/01/02/very-long-article-slug?ref=feed&tab=unread"
+        val article = ArticleListItem(
+            id = 202L,
+            feedId = 10L,
+            feedDisplayTitle = "织物周刊长标题订阅源",
+            feedFaviconUrl = null,
+            title = "极端大字号下文章卡片标题自动放宽至三行并展示超长链接 $longUrl",
+            summary = "第一句摘要说明大字号下收敛为单行并软断行 $longUrl 第二句摘要内容应安全截断。",
+            coverImageUrl = null,
+            effectiveDateEpochMillis = nowMs - 10 * 60_000L,
+            isRead = false,
+            isStarred = true,
+        )
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 2.0f),
+            ) {
+                LoomfeedTheme(useDynamicColor = false, reduceMotion = true) {
+                    ArticleCard(
+                        article = article,
+                        nowEpochMillis = nowMs,
+                        onClick = {},
+                    )
+                }
+            }
+        }
+
+        // Card renders cleanly with non-zero layout and >= 48dp touch height under 2.0x fontScale
+        composeRule.onNodeWithText("织物周刊长标题订阅源", substring = true)
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
     }
 }

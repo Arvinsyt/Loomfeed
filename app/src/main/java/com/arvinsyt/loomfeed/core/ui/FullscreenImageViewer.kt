@@ -159,14 +159,14 @@ fun FullscreenImageViewerDialog(
         val currentImage = images[currentPage]
         val activeScale = pageScales[currentPage] ?: ImageViewerZoomMath.MIN_ZOOM
         val showChrome = chromeVisible || talkBackEnabled
-        val entranceScale = remember(reduceMotion) { Animatable(if (reduceMotion) 1f else VIEWER_ENTRANCE_INITIAL_SCALE) }
-        val entranceAlpha = remember(reduceMotion) { Animatable(if (reduceMotion) 1f else 0f) }
+        val entranceScale = remember { Animatable(if (reduceMotion) 1f else VIEWER_ENTRANCE_INITIAL_SCALE) }
+        val entranceAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
 
         LaunchedEffect(reduceMotion) {
             if (reduceMotion) {
                 entranceScale.snapTo(1f)
                 entranceAlpha.snapTo(1f)
-            } else {
+            } else if (entranceAlpha.value < 1f) {
                 launch {
                     entranceScale.animateTo(1f, animationSpec = motionScheme.slowSpatialSpec())
                 }
@@ -176,13 +176,14 @@ fun FullscreenImageViewerDialog(
             }
         }
 
+        val clampedEntranceScale = entranceScale.value.coerceAtMost(1f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    alpha = entranceAlpha.value
-                    scaleX = entranceScale.value
-                    scaleY = entranceScale.value
+                    alpha = entranceAlpha.value.coerceIn(0f, 1f)
+                    scaleX = clampedEntranceScale
+                    scaleY = clampedEntranceScale
                 }
                 .background(Color.Black),
         ) {
@@ -276,6 +277,7 @@ private fun ZoomableGalleryImagePage(
     val currentOnScaleChanged by rememberUpdatedState(onScaleChanged)
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnResetZoomConsumed by rememberUpdatedState(onResetZoomConsumed)
+    val currentReduceMotion by rememberUpdatedState(reduceMotion)
 
     var allowMeteredBypass by remember(image.imageUrl) { mutableStateOf(false) }
     val effectiveBlockRemote = imagePolicy.shouldBlockRemoteArticleImages && !allowMeteredBypass
@@ -585,7 +587,7 @@ private fun ZoomableGalleryImagePage(
                                 else -> pagerState.currentPage
                             }
                             scope.launch {
-                                if (reduceMotion) {
+                                if (currentReduceMotion) {
                                     pagerState.scrollToPage(targetPage)
                                 } else {
                                     pagerState.animateScrollToPage(targetPage)

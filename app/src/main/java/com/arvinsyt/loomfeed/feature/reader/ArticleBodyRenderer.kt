@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -187,7 +188,8 @@ private fun HeadingBlockView(
         3 -> typography.titleMediumEmphasized
         else -> typography.titleMedium
     }
-    val style = if (fontFamily != null) baseStyle.copy(fontFamily = fontFamily) else baseStyle
+    val style = (if (fontFamily != null) baseStyle.copy(fontFamily = fontFamily) else baseStyle)
+        .copy(lineBreak = LineBreak.Simple)
     val annotated = rememberRichTextAnnotatedString(
         richText = block.text,
         onOpenLink = onOpenLink,
@@ -229,7 +231,7 @@ private fun ParagraphGroupView(
                 )
                 Text(
                     text = annotated,
-                    style = bodyTextStyle,
+                    style = bodyTextStyle.copy(lineBreak = LineBreak.Simple),
                     color = textColor,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -540,7 +542,7 @@ private fun ImageBlockView(
         val caption = block.caption
         if (!caption.isNullOrBlank()) {
             Text(
-                text = caption,
+                text = insertUrlSoftBreaks(caption),
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
@@ -730,8 +732,11 @@ private fun SimpleTableView(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val cellStyle = MaterialTheme.typography.bodyMedium
-    val headerStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val cellStyle = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Simple)
+    val headerStyle = MaterialTheme.typography.labelLarge.copy(
+        fontWeight = FontWeight.SemiBold,
+        lineBreak = LineBreak.Simple,
+    )
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -869,13 +874,11 @@ internal fun rememberRichTextAnnotatedString(
     val currentOnOpenLink by rememberUpdatedState(onOpenLink)
     val currentOnOpenFootnote by rememberUpdatedState(onOpenFootnote)
     return remember(richText, colorScheme) {
-        insertUrlSoftBreaks(
-            buildRichTextAnnotatedString(
-                richText = richText,
-                colorScheme = colorScheme,
-                onOpenLink = { url -> currentOnOpenLink(url) },
-                onOpenFootnote = { id -> currentOnOpenFootnote(id) },
-            ),
+        buildRichTextAnnotatedString(
+            richText = richText,
+            colorScheme = colorScheme,
+            onOpenLink = { url -> currentOnOpenLink(url) },
+            onOpenFootnote = { id -> currentOnOpenFootnote(id) },
         )
     }
 }

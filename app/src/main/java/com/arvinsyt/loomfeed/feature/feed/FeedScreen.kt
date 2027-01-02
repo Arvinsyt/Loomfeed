@@ -103,7 +103,7 @@ fun FeedScreen(
             state = pullToRefreshState,
             indicator = {
                 if (reduceMotion) {
-                    if (uiState.isSyncing || pullToRefreshState.distanceFraction > 0.05f) {
+                    if (uiState.isSyncing) {
                         StaticSyncIndicatorPill(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)

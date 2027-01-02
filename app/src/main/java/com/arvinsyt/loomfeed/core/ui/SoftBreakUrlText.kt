@@ -22,26 +22,26 @@ private fun isUrlSoftBreakDelimiter(codePoint: Int): Boolean = when (codePoint) 
 
 /**
  * Inserts zero-width soft line-break opportunities after URL delimiters inside `http(s)://` and
- * `www.` tokens so ultra-long URLs wrap cleanly under large `fontScale` without clipping or
- * pushing onto awkward blank lines.
+ * `www.` tokens for non-selectable text surfaces so ultra-long URLs wrap cleanly under large
+ * `fontScale` without clipping or awkward line gaps.
  */
 fun insertUrlSoftBreaks(text: String): String {
-    if (text.isEmpty() || !URL_TOKEN_REGEX.containsMatchIn(text)) {
-        return text
-    }
-    return buildSoftBrokenTextAndIndexMap(text).first
+    if (text.isEmpty()) return text
+    val matches = URL_TOKEN_REGEX.findAll(text).toList()
+    if (matches.isEmpty()) return text
+    return buildSoftBrokenTextAndIndexMap(text, matches).first
 }
 
 /**
- * Same as [insertUrlSoftBreaks] for [AnnotatedString], remapping all span, paragraph, and link
- * annotation ranges accurately while leaving link target URLs untouched.
+ * Same as [insertUrlSoftBreaks] for non-selectable [AnnotatedString] surfaces, remapping all span,
+ * paragraph, and link annotation ranges accurately while leaving link target URLs untouched.
  */
 fun insertUrlSoftBreaks(annotated: AnnotatedString): AnnotatedString {
     val raw = annotated.text
-    if (raw.isEmpty() || !URL_TOKEN_REGEX.containsMatchIn(raw)) {
-        return annotated
-    }
-    val (newText, indexMap) = buildSoftBrokenTextAndIndexMap(raw)
+    if (raw.isEmpty()) return annotated
+    val matches = URL_TOKEN_REGEX.findAll(raw).toList()
+    if (matches.isEmpty()) return annotated
+    val (newText, indexMap) = buildSoftBrokenTextAndIndexMap(raw, matches)
     if (newText == raw) return annotated
 
     return buildAnnotatedString {
@@ -73,61 +73,49 @@ fun insertUrlSoftBreaks(annotated: AnnotatedString): AnnotatedString {
     }
 }
 
-private fun buildSoftBrokenTextAndIndexMap(raw: String): Pair<String, IntArray> {
-    val matches = URL_TOKEN_REGEX.findAll(raw).toList()
-    if (matches.isEmpty()) {
-        return raw to IntArray(raw.length + 1) { it }
-    }
-
+private fun buildSoftBrokenTextAndIndexMap(
+    raw: String,
+    matches: List<MatchResult>,
+): Pair<String, IntArray> {
     val indexMap = IntArray(raw.length + 1)
     val builder = StringBuilder(raw.length + 16)
     var cursor = 0
+
+    fun appendNextCodePoint(): Int {
+        indexMap[cursor] = builder.length
+        val cp = raw.codePointAt(cursor)
+        val count = Character.charCount(cp)
+        val nextCursor = cursor + count
+        builder.append(raw, cursor, nextCursor)
+        for (offset in 1 until count) {
+            indexMap[cursor + offset] = builder.length
+        }
+        cursor = nextCursor
+        return cp
+    }
 
     for (match in matches) {
         val matchStart = match.range.first
         val matchEndExclusive = match.range.last + 1
 
         while (cursor < matchStart) {
-            indexMap[cursor] = builder.length
-            val cp = raw.codePointAt(cursor)
-            val count = Character.charCount(cp)
-            builder.append(raw, cursor, cursor + count)
-            for (offset in 1 until count) {
-                indexMap[cursor + offset] = builder.length
-            }
-            cursor += count
+            appendNextCodePoint()
         }
 
         while (cursor < matchEndExclusive) {
-            indexMap[cursor] = builder.length
-            val cp = raw.codePointAt(cursor)
-            val count = Character.charCount(cp)
-            val nextCursor = cursor + count
-            builder.append(raw, cursor, nextCursor)
-            for (offset in 1 until count) {
-                indexMap[cursor + offset] = builder.length
-            }
-
-            if (isUrlSoftBreakDelimiter(cp) && nextCursor < matchEndExclusive) {
-                val nextCp = raw.codePointAt(nextCursor)
+            val cp = appendNextCodePoint()
+            if (isUrlSoftBreakDelimiter(cp) && cursor < matchEndExclusive) {
+                val nextCp = raw.codePointAt(cursor)
                 val isDoubleSlash = cp == '/'.code && nextCp == '/'.code
                 if (!isDoubleSlash && nextCp != ZERO_WIDTH_SPACE.code) {
                     builder.append(ZERO_WIDTH_SPACE)
                 }
             }
-            cursor = nextCursor
         }
     }
 
     while (cursor < raw.length) {
-        indexMap[cursor] = builder.length
-        val cp = raw.codePointAt(cursor)
-        val count = Character.charCount(cp)
-        builder.append(raw, cursor, cursor + count)
-        for (offset in 1 until count) {
-            indexMap[cursor + offset] = builder.length
-        }
-        cursor += count
+        appendNextCodePoint()
     }
     indexMap[raw.length] = builder.length
     return builder.toString() to indexMap

@@ -29,7 +29,7 @@ val LocalReduceMotion = compositionLocalOf { false }
 val LocalTalkBackEnabled = compositionLocalOf { false }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-object ReduceMotionScheme : MotionScheme {
+private object ReduceMotionScheme : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = snap()
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = snap()
@@ -44,13 +44,13 @@ object ReduceMotionScheme : MotionScheme {
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun resolveLoomfeedMotionScheme(reduceMotion: Boolean): MotionScheme =
+internal fun resolveLoomfeedMotionScheme(reduceMotion: Boolean): MotionScheme =
     if (reduceMotion) ReduceMotionScheme else MotionScheme.expressive()
 
-fun isReduceMotionFromAnimatorScale(scale: Float): Boolean =
+internal fun isReduceMotionFromAnimatorScale(scale: Float): Boolean =
     !scale.isNaN() && scale == 0f
 
-fun isSystemReduceMotionEnabled(context: Context): Boolean =
+private fun isSystemReduceMotionEnabled(context: Context): Boolean =
     runCatching {
         val scale = Settings.Global.getFloat(
             context.contentResolver,
@@ -60,7 +60,7 @@ fun isSystemReduceMotionEnabled(context: Context): Boolean =
         isReduceMotionFromAnimatorScale(scale)
     }.getOrDefault(false)
 
-fun isTalkBackTouchExplorationEnabled(context: Context): Boolean =
+private fun isTalkBackTouchExplorationEnabled(context: Context): Boolean =
     runCatching {
         val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         manager != null && manager.isEnabled && manager.isTouchExplorationEnabled
