@@ -327,7 +327,7 @@ fun LoomfeedApp(
             },
             settingsRoute = { onNavigateBack ->
                 SettingsRoute(
-                    nowEpochMillis = clock.now().toEpochMilli(),
+                    clock = clock,
                     onNavigateBack = onNavigateBack,
                 )
             },

@@ -8,7 +8,9 @@ import com.arvinsyt.loomfeed.core.model.ReaderFontFamily
 import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
 import com.arvinsyt.loomfeed.core.model.ThemeMode
 import com.arvinsyt.loomfeed.core.model.UserPreferences
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 interface UserPreferencesRepository {
     val preferences: Flow<UserPreferences>
@@ -45,6 +47,7 @@ interface UserPreferencesRepository {
 class DefaultUserPreferencesRepository(
     private val dataSource: UserPreferencesDataSource,
     private val clock: Clock,
+    private val onBackgroundSyncSettingsChanged: suspend () -> Unit = {},
 ) : UserPreferencesRepository {
 
     override val preferences: Flow<UserPreferences> = dataSource.preferences
@@ -82,11 +85,17 @@ class DefaultUserPreferencesRepository(
     }
 
     override suspend fun setBackgroundSyncInterval(interval: BackgroundSyncInterval) {
-        dataSource.setBackgroundSyncInterval(interval)
+        withContext(NonCancellable) {
+            dataSource.setBackgroundSyncInterval(interval)
+            onBackgroundSyncSettingsChanged()
+        }
     }
 
     override suspend fun setSyncWifiOnly(enabled: Boolean) {
-        dataSource.setSyncWifiOnly(enabled)
+        withContext(NonCancellable) {
+            dataSource.setSyncWifiOnly(enabled)
+            onBackgroundSyncSettingsChanged()
+        }
     }
 
     override suspend fun setLoadImagesWifiOnly(enabled: Boolean) {

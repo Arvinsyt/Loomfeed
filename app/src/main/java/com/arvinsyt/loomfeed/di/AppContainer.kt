@@ -3,8 +3,11 @@ package com.arvinsyt.loomfeed.di
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.work.WorkManager
 import coil3.SingletonImageLoader
 import com.arvinsyt.loomfeed.BuildConfig
+import com.arvinsyt.loomfeed.core.data.BackgroundSyncCoordinator
+import com.arvinsyt.loomfeed.core.data.BackgroundSyncScheduler
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
 import com.arvinsyt.loomfeed.core.data.DefaultUserPreferencesRepository
 import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
@@ -38,6 +41,11 @@ import com.arvinsyt.loomfeed.core.ui.CoilImageCacheManager
 import com.arvinsyt.loomfeed.core.ui.FileProviderShareImageLauncher
 import com.arvinsyt.loomfeed.core.ui.MediaStoreGalleryImageSink
 import com.arvinsyt.loomfeed.core.ui.RawByteArticleImageExporter
+import com.arvinsyt.loomfeed.core.work.WorkManagerSyncScheduler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 interface AppContainer {
@@ -53,6 +61,10 @@ interface AppContainer {
     val articleImageExporter: ArticleImageExporter
     val imageCacheManager: ImageCacheManager
     val feedRepository: FeedRepository
+    val backgroundSyncScheduler: BackgroundSyncScheduler
+    val backgroundSyncCoordinator: BackgroundSyncCoordinator
+
+    fun scheduleStartupIdleMaintenance()
 }
 
 class DefaultAppContainer(
@@ -62,6 +74,9 @@ class DefaultAppContainer(
 ) : AppContainer {
 
     private val appContext = context.applicationContext
+    private val maintenanceScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + dispatcherProvider.io)
+    }
 
     override val networkMonitor: NetworkMonitor by lazy {
         ConnectivityNetworkMonitor(appContext)
@@ -87,6 +102,9 @@ class DefaultAppContainer(
         DefaultUserPreferencesRepository(
             dataSource = UserPreferencesDataSource(preferencesDataStore),
             clock = clock,
+            onBackgroundSyncSettingsChanged = {
+                backgroundSyncCoordinator.onSyncSettingsChanged()
+            },
         )
     }
 
@@ -181,6 +199,36 @@ class DefaultAppContainer(
             discoveryCoordinator = feedDiscoveryCoordinator,
             clock = clock,
             onGlobalSyncCompleted = { userPreferencesRepository.recordGlobalSyncNow() },
+            onSubscriptionsChanged = { backgroundSyncCoordinator.onSubscriptionsChanged() },
+            onGlobalSyncFinished = { result ->
+                backgroundSyncCoordinator.onManualGlobalSyncFinished(result)
+            },
         )
+    }
+
+    override val backgroundSyncScheduler: BackgroundSyncScheduler by lazy {
+        WorkManagerSyncScheduler(WorkManager.getInstance(appContext))
+    }
+
+    override val backgroundSyncCoordinator: BackgroundSyncCoordinator by lazy {
+        BackgroundSyncCoordinator(
+            feedRepository = feedRepository,
+            userPreferencesRepository = userPreferencesRepository,
+            networkMonitor = networkMonitor,
+            scheduler = backgroundSyncScheduler,
+            clock = clock,
+        )
+    }
+
+    override fun scheduleStartupIdleMaintenance() {
+        maintenanceScope.launch {
+            try {
+                backgroundSyncCoordinator.onAppStartupIdle()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Best-effort startup schedule reconciliation and 24h fallback cleanup.
+            }
+        }
     }
 }

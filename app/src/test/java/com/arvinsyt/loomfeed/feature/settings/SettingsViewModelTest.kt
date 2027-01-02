@@ -9,6 +9,8 @@ import com.arvinsyt.loomfeed.core.model.ReaderThemeOption
 import com.arvinsyt.loomfeed.core.model.ThemeMode
 import com.arvinsyt.loomfeed.testing.FakeClock
 import com.arvinsyt.loomfeed.testing.InMemoryFeedLocalDataSource
+import com.arvinsyt.loomfeed.testing.RecordedScheduleAction
+import com.arvinsyt.loomfeed.testing.RecordingBackgroundSyncScheduler
 import com.arvinsyt.loomfeed.testing.TestAppContainer
 import com.arvinsyt.loomfeed.testing.TestDispatcherProvider
 import com.arvinsyt.loomfeed.testing.sampleArticle
@@ -98,9 +100,11 @@ class SettingsViewModelTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val local = InMemoryFeedLocalDataSource()
+        val scheduler = RecordingBackgroundSyncScheduler()
         val container = TestAppContainer(
             dispatcherProvider = TestDispatcherProvider(dispatcher),
             feedLocalDataSource = local,
+            backgroundSyncScheduler = scheduler,
         )
         val viewModel = SettingsViewModel(
             userPreferencesRepository = container.userPreferencesRepository,
@@ -120,19 +124,26 @@ class SettingsViewModelTest {
         viewModel.setBackgroundSyncInterval(BackgroundSyncInterval.OFF)
         runCurrent()
         assertFalse(viewModel.uiState.value.isSyncWifiOnlyEnabled)
+        assertEquals(listOf(RecordedScheduleAction.Cancel), scheduler.actions)
+        scheduler.clear()
         viewModel.setSyncWifiOnly(true)
         runCurrent()
         assertFalse(viewModel.uiState.value.preferences.syncWifiOnly)
+        assertTrue(scheduler.actions.isEmpty())
 
-        // Re-enabling background sync allows toggling syncWifiOnly
+        // Re-enabling background sync with 0 active feeds stays cancelled (never schedules)
         viewModel.setBackgroundSyncInterval(BackgroundSyncInterval.HOURS_4)
         runCurrent()
         assertTrue(viewModel.uiState.value.isSyncWifiOnlyEnabled)
+        assertEquals(listOf(RecordedScheduleAction.Cancel), scheduler.actions)
+        scheduler.clear()
         viewModel.setSyncWifiOnly(true)
         viewModel.setLoadImagesWifiOnly(true)
         runCurrent()
         assertTrue(viewModel.uiState.value.preferences.syncWifiOnly)
         assertTrue(viewModel.uiState.value.preferences.loadImagesWifiOnly)
+        assertEquals(listOf(RecordedScheduleAction.Cancel), scheduler.actions)
+        scheduler.clear()
 
         // Export OPML is disabled when 0 feeds and enabled once a feed exists
         viewModel.onExportOpmlClick()
@@ -148,6 +159,19 @@ class SettingsViewModelTest {
         )
         runCurrent()
         assertTrue(viewModel.uiState.value.canExportOpml)
+
+        // Updating interval & Wi-Fi toggle once an active feed exists emits UPDATE
+        viewModel.setBackgroundSyncInterval(BackgroundSyncInterval.HOURS_12)
+        viewModel.setSyncWifiOnly(false)
+        runCurrent()
+        assertEquals(
+            listOf(
+                RecordedScheduleAction.Update(BackgroundSyncInterval.HOURS_12, wifiOnly = true),
+                RecordedScheduleAction.Update(BackgroundSyncInterval.HOURS_12, wifiOnly = false),
+            ),
+            scheduler.actions,
+        )
+
         viewModel.onExportOpmlClick()
         runCurrent()
         assertTrue(viewModel.uiState.value.pendingMessage is SettingsSnackbarMessage.ExportOpmlComingSoon)

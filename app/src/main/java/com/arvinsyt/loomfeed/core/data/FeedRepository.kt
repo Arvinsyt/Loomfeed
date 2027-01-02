@@ -24,8 +24,10 @@ import com.arvinsyt.loomfeed.core.model.SubscribeResult
 import com.arvinsyt.loomfeed.core.model.SyncBatchResult
 import com.arvinsyt.loomfeed.core.model.SyncSingleResult
 import com.arvinsyt.loomfeed.core.model.UpdateFeedResult
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 interface FeedRepository {
     val inFlightFeedIds: StateFlow<Set<Long>>
@@ -129,6 +131,8 @@ class DefaultFeedRepository(
     private val discoveryCoordinator: FeedDiscoveryCoordinator,
     private val clock: Clock,
     private val onGlobalSyncCompleted: suspend () -> Unit = {},
+    private val onSubscriptionsChanged: suspend () -> Unit = {},
+    private val onGlobalSyncFinished: suspend (SyncBatchResult) -> Unit = {},
 ) : FeedRepository {
 
     override val inFlightFeedIds: StateFlow<Set<Long>> = syncCoordinator.inFlightFeedIds
@@ -244,8 +248,15 @@ class DefaultFeedRepository(
         }
     }
 
-    override suspend fun unsubscribeFeed(feedId: Long): Boolean =
-        localDataSource.unsubscribeFeed(feedId)
+    override suspend fun unsubscribeFeed(feedId: Long): Boolean {
+        val removed = localDataSource.unsubscribeFeed(feedId)
+        if (removed) {
+            withContext(NonCancellable) {
+                onSubscriptionsChanged()
+            }
+        }
+        return removed
+    }
 
     override suspend fun discoverFeeds(rawInput: String): FeedDiscoveryResult =
         discoveryCoordinator.discoverFeeds(rawInput)
@@ -253,17 +264,38 @@ class DefaultFeedRepository(
     override suspend fun subscribeDiscoveredFeeds(
         candidates: List<DiscoveredFeedCandidate>,
         folderId: Long?,
-    ): SubscribeBatchResult = discoveryCoordinator.subscribeDiscoveredFeeds(candidates, folderId)
+    ): SubscribeBatchResult {
+        val result = discoveryCoordinator.subscribeDiscoveredFeeds(candidates, folderId)
+        if (result.subscribed.isNotEmpty()) {
+            withContext(NonCancellable) {
+                onSubscriptionsChanged()
+            }
+        }
+        return result
+    }
 
     override suspend fun subscribeFeed(
         rawUrl: String,
         folderId: Long?,
-    ): SubscribeResult = syncCoordinator.subscribeFeed(rawUrl = rawUrl, folderId = folderId)
+    ): SubscribeResult {
+        val result = syncCoordinator.subscribeFeed(rawUrl = rawUrl, folderId = folderId)
+        if (result is SubscribeResult.Subscribed) {
+            withContext(NonCancellable) {
+                onSubscriptionsChanged()
+            }
+        }
+        return result
+    }
 
     override suspend fun syncAllFeeds(): SyncBatchResult {
         val result = syncCoordinator.syncAllFeeds()
         if (result is SyncBatchResult.Completed && result.syncedFeedCount > 0) {
-            onGlobalSyncCompleted()
+            withContext(NonCancellable) {
+                onGlobalSyncCompleted()
+            }
+        }
+        withContext(NonCancellable) {
+            onGlobalSyncFinished(result)
         }
         return result
     }

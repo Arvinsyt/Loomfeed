@@ -163,10 +163,30 @@ class SettingsScreenUiTest {
         // Scroll to Sync & Data group
         composeRule.onNode(hasScrollToKeyAction()).performScrollToKey("group_sync_data")
         composeRule.onNodeWithText("同步与数据").assertIsDisplayed()
+        // Never-synced subtitle shown before first global Sync
+        composeRule.onNodeWithText("关闭 · 尚未同步").assertIsDisplayed()
         // Background sync OFF disables syncWifiOnly toggle
         composeRule.onNodeWithText("仅 Wi-Fi 下后台同步").assertIsNotEnabled()
         // Zero active feeds disables OPML export
         composeRule.onNodeWithText("导出 OPML").assertIsNotEnabled()
+
+        // Enabling background sync with lastGlobalSyncAt shows relative time subtitle & enables Wi-Fi toggle
+        state = state.copy(
+            preferences = state.preferences.copy(
+                backgroundSyncInterval = BackgroundSyncInterval.HOURS_1,
+                lastGlobalSyncAtEpochMillis = 1_767_000_000_000L - 15 * 60_000L,
+            ),
+        )
+        composeRule.onNodeWithText("每 1 小时 · 上次同步：15 分钟前").assertIsDisplayed()
+        composeRule.onNodeWithText("仅 Wi-Fi 下后台同步").assertIsEnabled()
+
+        // Restore OFF for remainder of assertions
+        state = state.copy(
+            preferences = state.preferences.copy(
+                backgroundSyncInterval = BackgroundSyncInterval.OFF,
+            ),
+        )
+        composeRule.onNodeWithText("仅 Wi-Fi 下后台同步").assertIsNotEnabled()
 
         // Shortening retention period shows selectable radio semantics and confirmation dialog
         composeRule.onNodeWithText("历史已读文章清理周期").performClick()

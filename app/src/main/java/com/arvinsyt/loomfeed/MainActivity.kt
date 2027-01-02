@@ -2,6 +2,7 @@ package com.arvinsyt.loomfeed
 
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -22,9 +23,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val userPreferencesRepository = (application as LoomfeedApplication)
-            .appContainer
-            .userPreferencesRepository
+        val appContainer = (application as LoomfeedApplication).appContainer
+        if (savedInstanceState == null) {
+            Looper.myQueue().addIdleHandler {
+                appContainer.scheduleStartupIdleMaintenance()
+                false
+            }
+        }
+        val userPreferencesRepository = appContainer.userPreferencesRepository
         setContent {
             val preferences by userPreferencesRepository.preferences
                 .collectAsStateWithLifecycle(initialValue = UserPreferences())

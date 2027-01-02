@@ -2,11 +2,14 @@ package com.arvinsyt.loomfeed.testing
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import com.arvinsyt.loomfeed.core.data.BackgroundSyncCoordinator
+import com.arvinsyt.loomfeed.core.data.BackgroundSyncScheduler
 import com.arvinsyt.loomfeed.core.data.DefaultFeedRepository
 import com.arvinsyt.loomfeed.core.data.DefaultUserPreferencesRepository
 import com.arvinsyt.loomfeed.core.data.FeedDiscoveryCoordinator
 import com.arvinsyt.loomfeed.core.data.FeedLocalDataSource
 import com.arvinsyt.loomfeed.core.data.FeedRepository
+import com.arvinsyt.loomfeed.core.data.NoOpBackgroundSyncScheduler
 import com.arvinsyt.loomfeed.core.data.RequestConcurrencyLimiter
 import com.arvinsyt.loomfeed.core.data.SyncCoordinator
 import com.arvinsyt.loomfeed.core.data.UserPreferencesRepository
@@ -47,6 +50,7 @@ class TestAppContainer(
         override suspend fun getArticleImageCacheSizeBytes(): Long = 0L
         override suspend fun clearArticleImageCache(): Boolean = true
     },
+    override val backgroundSyncScheduler: BackgroundSyncScheduler = NoOpBackgroundSyncScheduler,
     preferencesFile: File? = null,
 ) : AppContainer {
 
@@ -65,6 +69,9 @@ class TestAppContainer(
         DefaultUserPreferencesRepository(
             dataSource = UserPreferencesDataSource(preferencesDataStore),
             clock = clock,
+            onBackgroundSyncSettingsChanged = {
+                backgroundSyncCoordinator.onSyncSettingsChanged()
+            },
         )
     }
 
@@ -111,6 +118,22 @@ class TestAppContainer(
             discoveryCoordinator = feedDiscoveryCoordinator,
             clock = clock,
             onGlobalSyncCompleted = { userPreferencesRepository.recordGlobalSyncNow() },
+            onSubscriptionsChanged = { backgroundSyncCoordinator.onSubscriptionsChanged() },
+            onGlobalSyncFinished = { result ->
+                backgroundSyncCoordinator.onManualGlobalSyncFinished(result)
+            },
         )
     }
+
+    override val backgroundSyncCoordinator: BackgroundSyncCoordinator by lazy {
+        BackgroundSyncCoordinator(
+            feedRepository = feedRepository,
+            userPreferencesRepository = userPreferencesRepository,
+            networkMonitor = networkMonitor,
+            scheduler = backgroundSyncScheduler,
+            clock = clock,
+        )
+    }
+
+    override fun scheduleStartupIdleMaintenance() = Unit
 }

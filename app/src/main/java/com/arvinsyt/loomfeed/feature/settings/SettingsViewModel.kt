@@ -204,14 +204,14 @@ class SettingsViewModel(
 
     fun setBackgroundSyncInterval(interval: BackgroundSyncInterval) {
         localState.update { it.copy(activePickerDialog = null) }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             userPreferencesRepository.setBackgroundSyncInterval(interval)
         }
     }
 
     fun setSyncWifiOnly(enabled: Boolean) {
         if (!uiState.value.isSyncWifiOnlyEnabled) return
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             userPreferencesRepository.setSyncWifiOnly(enabled)
         }
     }
